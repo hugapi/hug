@@ -809,7 +809,7 @@ fn app_words(
                 pending = command.flags.get(key).and_then(Option::as_ref);
                 attach = format!("{key}=");
                 value = start;
-            } else {
+            } else if prefix.starts_with('-') || positional >= command.positional.len() {
                 out.extend(command.flags.keys().cloned());
                 out.insert("--help".into());
             }
@@ -895,5 +895,41 @@ fn paths(root: &Path, value: &str, attach: &str, out: &mut BTreeSet<String>) {
         } else if kind.is_file() {
             out.insert(format!("{attach}{parent}{name}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn positional_completion_waits_for_a_dash_before_offering_flags() {
+        let complete = |args: &[&str], prefix: &str| {
+            let commands = serde_json::from_str(
+                r#"{
+                    "delete":{"flags":{"--force":null,"--no-force":null},"positional":[[]]},
+                    "select":{"flags":{"--all":null},"positional":[["Ada","Lin"]]}
+                }"#,
+            )
+            .unwrap();
+            let context: Vec<_> = args.iter().map(|word| word.to_string()).collect();
+            app_words(
+                Path::new("."),
+                commands,
+                &context,
+                prefix,
+                &mut BTreeMap::new(),
+            )
+        };
+        let flags = BTreeSet::from(["--force".into(), "--no-force".into(), "--help".into()]);
+        assert!(complete(&["delete"], "").is_empty());
+        assert!(complete(&["delete", "--force"], "").is_empty());
+        assert_eq!(complete(&["delete"], "-"), flags);
+        assert_eq!(complete(&["delete", "Ada"], ""), flags);
+        assert!(complete(&["delete", "--", "Ada"], "-").is_empty());
+        assert_eq!(
+            complete(&["select"], ""),
+            BTreeSet::from(["Ada".into(), "Lin".into()])
+        );
     }
 }

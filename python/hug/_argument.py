@@ -378,6 +378,7 @@ def option(
             "--help",
             "--version",
             "--completion",
+            "--install-completion",
             "--traceback",
             "--no-input",
         }:

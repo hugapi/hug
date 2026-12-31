@@ -199,6 +199,91 @@ check inventory users list data
         self.assertEqual(export(disabled, "bash").exit_code, 2)
         self.assertEqual(set(self.root.iterdir()), before)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX autoload directories")
+    def test_user_completion_install_is_explicit_and_non_destructive(self):
+        profile = self.root / ".bashrc"
+        profile.write_text("keep")
+        fake = self.root / "bash"
+        fake.write_text("#!/bin/sh\ntouch ran\n")
+        fake.chmod(0o700)
+        env = {
+            "HOME": str(self.root),
+            "SHELL": str(fake),
+            "XDG_DATA_HOME": "",
+            "XDG_CONFIG_HOME": str(self.root / "settings"),
+            "BASH_COMPLETION_USER_DIR": "",
+        }
+        runner = hug.CliRunner(self.group)
+
+        def invoke(*words):
+            return runner.invoke(list(words), prog_name="inventory", env=env)
+
+        for shell, path, args in (
+            ("bash", ".local/share/bash-completion/completions/inventory", ()),
+            ("fish", "settings/fish/completions/inventory.fish", ("fish",)),
+        ):
+            target = self.root / path
+            expected = invoke("--completion", shell)
+            self.assertEqual(expected.exit_code, 0)
+            self.assertFalse(target.exists())
+            result = invoke("--install-completion", *args)
+            self.assertEqual((result.exit_code, result.stderr), (0, ""), result)
+            self.assertIn(str(target), result.stdout)
+            self.assertEqual(target.read_text(), expected.stdout)
+            self.assertEqual(target.stat().st_mode & 0o077, 0)
+            identity = target.stat().st_ino
+            self.assertEqual(invoke("--install-completion", *args).exit_code, 0)
+            self.assertEqual(target.stat().st_ino, identity)
+            target.write_text("other")
+            denied = invoke("--install-completion", *args)
+            self.assertEqual((denied.exit_code, denied.stdout), (2, ""))
+            self.assertEqual(target.read_text(), "other")
+            target.unlink()
+            target.symlink_to(profile)
+            self.assertEqual(invoke("--install-completion", *args).exit_code, 2)
+            self.assertEqual(list(target.parent.iterdir()), [target])
+        self.assertEqual(profile.read_text(), "keep")
+        self.assertFalse((self.root / "ran").exists())
+
+    def test_completion_install_denials_leave_the_filesystem_alone(self):
+        def main(name: str):
+            self.fail("Unexpected dispatch")
+
+        def conflicting(install_completion: bool = False):
+            self.fail("Unexpected dispatch")
+
+        disabled = hug.CLI(completion=False)
+        disabled.cli(main)
+        link = self.root / "config"
+        if os.name == "posix":
+            link.symlink_to(self.root, target_is_directory=True)
+        env = {
+            "HOME": str(self.root),
+            "SHELL": "private",
+            "XDG_DATA_HOME": "",
+            "BASH_COMPLETION_USER_DIR": "",
+            "XDG_CONFIG_HOME": str(link),
+        }
+        before = set(self.root.rglob("*"))
+        for app, args in (
+            (main, []),
+            (main, ["fish"]),
+            (main, ["bash", "--stdin"]),
+            (main, ["xshell"]),
+            (main, ["zsh"]),
+            (disabled, ["bash"]),
+            (conflicting, ["bash"]),
+        ):
+            result = hug.CliRunner(app).invoke(
+                ["--install-completion", *args], prog_name="inventory", env=env
+            )
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+            self.assertTrue(result.stderr)
+            self.assertNotIn("private", result.stderr)
+            self.assertEqual(set(self.root.rglob("*")), before)
+        with self.assertRaises(ValueError):
+            hug.Option("--install-completion")
+
     def test_public_descriptions_are_inert(self):
         for invalid in (
             "/",

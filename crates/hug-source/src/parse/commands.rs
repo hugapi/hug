@@ -950,7 +950,13 @@ fn optional_base(base: &Expr) -> (&Expr, bool) {
 fn valid_flag(flag: &str) -> bool {
     if matches!(
         flag,
-        "--no-input" | "-h" | "--help" | "--completion" | "--version" | "--traceback"
+        "--no-input"
+            | "-h"
+            | "--help"
+            | "--completion"
+            | "--install-completion"
+            | "--version"
+            | "--traceback"
     ) {
         return false;
     }
@@ -1592,8 +1598,14 @@ fn read_commands(root: &Path, file: &Path, docs: bool) -> Result<Contract> {
         }
         let parent = selected.docs.get(selection.prefix.trim_end());
         let command = reader.command(&file, &function, selection, parent)?;
-        let mut flags =
-            BTreeSet::from(["--help", "-h", "--version", "--completion", "--traceback"]);
+        let mut flags = BTreeSet::from([
+            "--help",
+            "-h",
+            "--version",
+            "--completion",
+            "--install-completion",
+            "--traceback",
+        ]);
         let fields = command["parameters"].as_array().unwrap();
         let hidden = hidden_bindings(fields);
         for field in fields {

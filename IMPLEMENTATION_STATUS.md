@@ -1,5 +1,10 @@
 # Implementation status
 
+**Shell completion.** On POSIX, an explicit `--install-completion`
+writes a user autoload file for Fish or Bash with bash-completion.
+It never updates a profile or replaces an existing file. While waiting
+for a positional value, suggestions offer options once you type a dash.
+
 **Command guides.** `hug docs FILE.py --commands` writes Markdown to
 stdout or a new `.md` file. It reads literal CLI declarations without
 imports and accepts a console name and document title.

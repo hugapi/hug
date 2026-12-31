@@ -1072,7 +1072,13 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     # Only change the wire description. Preserve positional-only calls.
     options = {}
     aliases = {}
-    reserved = {"--help", "--version", "--completion", "--traceback"}
+    reserved = {
+        "--help",
+        "--version",
+        "--completion",
+        "--install-completion",
+        "--traceback",
+    }
     for key, kind, _, _, _, nullable, required in fields:
         flag = "--" + key.replace("_", "-")
         reserved.add(flag)
@@ -1799,6 +1805,14 @@ def _print_options(width, flags, markup, *, completion=False, root=False):
                 "Print a script (defaults to $SHELL) or query suggestions.",
             )
         )
+        if os.name == "posix":
+            flags.append(
+                _help_layout.option(
+                    width,
+                    "--install-completion [SHELL]",
+                    "Save a Bash or Fish autoload file for this user.",
+                )
+            )
     if root:
         flags.append(_help_layout.option(width, "--no-input", "Disable prompts."))
         flags.append(
@@ -2021,7 +2035,14 @@ def _tuple_options(tokens, conversions, options, fields, switches):
     }
     if not groups:
         return tokens
-    reserved = {"--help", "--version", "--completion", "--traceback", "--no-input"}
+    reserved = {
+        "--help",
+        "--version",
+        "--completion",
+        "--install-completion",
+        "--traceback",
+        "--no-input",
+    }
     reserved.update(switches)
     reserved.update("--" + key.replace("_", "-") for key, *_ in fields)
     seen = set()
@@ -2253,7 +2274,7 @@ def _query_completion(manifest, shell, *, trace):
     return _output(result.stdout.decode("utf-8").removesuffix("\n"))
 
 
-def _completion(paths, prog, shell, *, query=False):
+def _completion(paths, prog, shell, *, query=False, installing=False):
     """Export public choices once. No app discovery or execution on Tab."""
 
     def inert(word):
@@ -2353,6 +2374,17 @@ def _completion(paths, prog, shell, *, query=False):
         raise _Usage(
             "Use --completion bash, zsh, fish or powershell on a named console script."
         )
+    if installing:
+        from ._completion_install import install
+
+        try:
+            path = install(shell, prog.removesuffix(".exe"), script + "\n")
+        except ValueError as error:
+            raise _Usage(str(error)) from None
+        loader = " with bash-completion enabled" if shell == "bash" else ""
+        return _output(
+            f"{shell} completion installed in {path}. Restart your shell{loader}."
+        )
     return _query_completion(manifest, shell, trace=trace) if query else _output(script)
 
 
@@ -2378,6 +2410,7 @@ def _split_root(args, plan, aliases, options):
         "--version",
         "--no-input",
         "--completion",
+        "--install-completion",
         "--traceback",
     }:
         raise _Usage(f"Reserved root option {min(reserved)}.")
@@ -2985,18 +3018,42 @@ def _dispatch(
     if not standalone and inspect.ismodule(group) and getattr(group, "__file__", None):
         prog = f"hug run {Path(group.__file__).name}"
     root = isinstance(group, Group)
-    if args[:1] == ["--completion"]:
+    if args and args[0] in ("--completion", "--install-completion"):
+        installing = args[0] == "--install-completion"
         if root and not group.completion:
             raise _Usage("Completion is disabled for this application.")
+        if installing and len(args) > 2:
+            raise _Usage("Use --install-completion [bash|fish].")
         query = args[2:] == ["--stdin"]
         if len(args) > 2 and not query:
             raise _Usage(
                 "Choose bash, zsh, fish or powershell, optionally followed by --stdin."
             )
-        # SHELL is a hint for export only. Never run it or inspect the path.
+        # SHELL is only a name hint. Never run it or inspect the path.
         shell = (
             args[1] if len(args) > 1 else os.path.basename(os.environ.get("SHELL", ""))
         )
+        if installing:
+            if shell not in ("bash", "fish"):
+                label = (
+                    f"Shell {shell}"
+                    if len(args) == 2 and re.fullmatch(r"[a-zA-Z0-9.-]{1,32}", shell)
+                    else "Shell"
+                )
+                raise _Usage(
+                    f"{label} is not supported or SHELL is unset. Use --install-completion bash or fish."
+                )
+            # An existing application option must never turn into a file write.
+            target = (
+                inferred.function
+                if standalone
+                else (group.callbacks[0] if root and group.callbacks else None)
+            )
+            if (
+                target is not None
+                and "install_completion" in inspect.signature(target).parameters
+            ):
+                raise _Usage("Reserved option --install-completion.")
         if shell in ("pwsh", "pwsh.exe", "powershell.exe"):
             shell = "powershell"
         if len(args) == 1 and shell not in ("bash", "zsh", "fish", "powershell"):
@@ -3004,7 +3061,11 @@ def _dispatch(
                 "Unsupported or missing SHELL. Use --completion bash, zsh, fish or powershell."
             )
         return _completion(
-            {(): inferred} if standalone else paths, prog, shell, query=query
+            {(): inferred} if standalone else paths,
+            prog,
+            shell,
+            query=query,
+            installing=installing,
         )
     if root and args == ["--version"]:
         return _output(prog, group.version)
