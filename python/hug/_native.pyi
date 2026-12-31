@@ -123,6 +123,7 @@ def run_command(
     spellings: dict[str, str] | None = None,
     *,
     show_extra: bool = False,
+    env_hints: dict[str, tuple[str, ...]] | None = None,
 ) -> tuple[int, str]: ...
 def execute(
     action: str,

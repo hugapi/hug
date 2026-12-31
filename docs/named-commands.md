@@ -707,7 +707,11 @@ Both `hug.Option` and `hug.Argument` support these help settings.
 - `metavar="USER"` labels a value without renaming the Python parameter.
 - `default_label="current folder"` supplies public text in place of the
   default. Keep sensitive values out of the label.
-- `show_env=False` omits environment names from help while retaining lookup.
+- `show_env=False` omits environment names from help and error hints while
+  retaining lookup. When a named public option fails native type or range
+  validation, the error can list its declared fallback names. This does
+  not indicate which source supplied the input. Hidden and sensitive
+  names are omitted from error hints, and values stay private.
 - `hidden=True` omits a parameter from the detail section and completion
   suggestions. Positional slots stay in the usage line. Hidden inputs
   still bind and remain inspectable. Use a provider for private authority.
@@ -924,7 +928,40 @@ for exit 2. Other exceptions lose their details. Keep checks free of
 effects and avoid putting private input in messages. Use `hug.Argument`
 for the positional equivalent. Direct Python calls bypass CLI checks.
 
-In this script `--version` prints the declared label and exits without
+For a public check, `hug.CommandError("Use a known team.", hint="team ID")`
+replaces the option label in the diagnostic. Without a hint, the error
+lists the public spellings. Keep hints free of private data.
+
+A check can require a more specific choice after validating a string
+`Literal`. For example, a command can reserve a placeholder for direct
+Python use.
+
+```python
+from typing import Literal
+import hug
+
+
+def require_stage(value):
+    if value == "unset":
+        raise hug.MissingParameter("Choose a stage")
+
+
+@hug.option("--stage", "-s", check=require_stage)
+def build(stage: Literal["unset", "dev", "test"] = "unset"):
+    print(stage)
+
+
+if __name__ == "__main__":
+    hug.run(build)
+```
+
+The check runs before setup. The CLI exits with status 2 on rejection
+and shows the public choices unless suppressed. The runner preserves
+a `hug.MissingParameter` with the public message in `result.exception`.
+The diagnostic also names the parameter. A direct `build()` call keeps
+the Python default.
+
+In the teams script `--version` prints the declared label and exits without
 prompting or validating values. Unknown flags and options missing their
 values are syntax errors even with `--version`. To pass literal flag text
 as a value use `--team=--version`. The team check would reject that value.

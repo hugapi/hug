@@ -54,7 +54,19 @@ class Exit(SystemExit):
 
 
 class CommandError(Exception):
-    """An intentional, public diagnostic for a failed command."""
+    """An intentional, public diagnostic. A check may supply a public input hint."""
+
+    hint: str | None = None
+
+    def __init__(self, *args, hint: str | None = None):
+        if hint is not None and (type(hint) is not str or not hint.strip()):
+            raise TypeError("Use a nonempty public input hint.")
+        super().__init__(*args)
+        self.hint = hint
+
+
+class MissingParameter(CommandError):
+    """Reject a missing input in a command check without exposing its value."""
 
 
 class Abort(CommandError):

@@ -105,6 +105,12 @@ terminal. `HUG_HELP_PANELS` controls the presentation independently of
 Python, project discovery and application markup. Redirected output stays
 plain by default.
 
+**Input diagnostics.** Named command binding errors can list public
+environment fallback names. Checks can supply a public label, reject
+a validated string Literal and signal a missing parameter before setup.
+The runner retains the typed public reason separately from the formatted
+diagnostic.
+
 **Typed CLI help.** Command help describes collections, streams and date
 formats. Boolean `show_choices` controls choice labels and automatic
 suggestions. Explicit help can warn and describe inputs with incompatible

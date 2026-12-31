@@ -29,6 +29,7 @@ __all__ = [
     "Group",
     "InputError",
     "Length",
+    "MissingParameter",
     "NonEmpty",
     "Option",
     "Page",
@@ -408,6 +409,7 @@ if TYPE_CHECKING:
     from .console import Abort as Abort
     from .console import CommandError as CommandError
     from .console import Exit as Exit
+    from .console import MissingParameter as MissingParameter
     from .console import config_dir as config_dir
     from .console import confirm as confirm
     from .console import echo as echo
@@ -435,6 +437,7 @@ else:
             "Abort",
             "CommandError",
             "Exit",
+            "MissingParameter",
             "console",
             "config_dir",
             "confirm",

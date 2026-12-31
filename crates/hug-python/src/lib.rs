@@ -904,7 +904,7 @@ fn command_boolean(word: &str) -> PyResult<bool> {
 /// Return the same transcript for Python entry points and the native launcher.
 /// The caller owns the streams, including redirection during in-process tests.
 #[allow(clippy::too_many_arguments)]
-#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None, *, show_extra=false))]
+#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None, *, show_extra=false, env_hints=None))]
 fn run_command(
     py: Python<'_>,
     handler: Handler,
@@ -914,6 +914,7 @@ fn run_command(
     defaults: Option<&Bound<'_, PyAny>>,
     spellings: Option<std::collections::BTreeMap<String, String>>,
     show_extra: bool,
+    env_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
 ) -> PyResult<(u8, String)> {
     let app = compile(py, handler)?;
     app.plan.check_flags().map_err(PlanError::new_err)?;
@@ -923,7 +924,18 @@ fn run_command(
     } else {
         app.plan.command_inputs(&args, positionals)
     };
-    command_result(py, &app, inputs, json, positionals, defaults, spellings)
+    command_result(
+        py,
+        &app,
+        inputs,
+        json,
+        positionals,
+        defaults,
+        CommandLabels {
+            spellings,
+            env_hints,
+        },
+    )
 }
 
 // Quote untrusted text before joining diagnostic lines. Fixture replay
@@ -943,6 +955,12 @@ fn diagnostic(text: &str) -> String {
     result
 }
 
+#[derive(Default)]
+struct CommandLabels {
+    spellings: Option<std::collections::BTreeMap<String, String>>,
+    env_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
+}
+
 fn command_result(
     py: Python<'_>,
     app: &App,
@@ -950,7 +968,7 @@ fn command_result(
     json: bool,
     positionals: &[(String, Option<String>)],
     defaults: Option<&Bound<'_, PyAny>>,
-    spellings: Option<std::collections::BTreeMap<String, String>>,
+    labels: CommandLabels,
 ) -> PyResult<(u8, String)> {
     let name = diagnostic(&app.plan.name);
     let mut raw = match inputs {
@@ -1000,7 +1018,8 @@ fn command_result(
                         let named =
                             field.named() && !positionals.iter().any(|(key, _)| *key == e.field);
                         let label = if named {
-                            spellings
+                            labels
+                                .spellings
                                 .as_ref()
                                 .and_then(|flags| flags.get(&e.field))
                                 .cloned()
@@ -1008,11 +1027,21 @@ fn command_result(
                         } else {
                             e.field.clone()
                         };
-                        if e.code == "required" && spellings.is_some() {
+                        if e.code == "required" && labels.spellings.is_some() {
                             let kind = if named { "option" } else { "argument" };
                             message = format!("Error: Missing {kind} '{label}'.");
                         } else if e.code == "outside_bounds" || e.code.starts_with("invalid_") {
                             message = format!("Invalid value for '{label}': {message}");
+                            if named {
+                                if let Some(names) = labels
+                                    .env_hints
+                                    .as_ref()
+                                    .and_then(|hints| hints.get(&e.field))
+                                {
+                                    message
+                                        .push_str(&format!(" (env var: '{}')", names.join("', '")));
+                                }
+                            }
                         }
                     }
                     diagnostic(&format!("{} / {} · {message}", e.field, e.code))
@@ -1155,7 +1184,7 @@ fn execute(
                 json,
                 &[],
                 None,
-                None,
+                CommandLabels::default(),
             )?;
             return print_command(py, code, text);
         }

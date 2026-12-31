@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated
+from typing import Annotated, Literal
 from unittest.mock import patch
 
 import hug
@@ -816,6 +816,7 @@ if __name__ == "__main__":
             (
                 (str, {}, None),
                 (int, {}, "1"),
+                (Literal["yes", "no"], {}, "1"),
                 (str, {"prompt": True}, "1"),
                 (str, {"env": "TEAM"}, "1"),
                 (str, {"hidden": True}, "1"),

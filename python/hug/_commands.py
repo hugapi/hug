@@ -50,7 +50,7 @@ class _Positional(Option):
 
 
 class _Usage(ValueError):
-    pass
+    detail: console.MissingParameter | None = None
 
 
 def _named(kind, keyword, nullable, required, option):
@@ -78,6 +78,45 @@ def _exact_flags(options):
         for key, option in options.items()
         if option.names or not option.positive
     }
+
+
+def _literal_parameter(param):
+    annotation = param.annotation
+    if get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    return get_origin(annotation) is Literal
+
+
+def _public_hint(key, option):
+    return not (
+        option.hidden
+        or option.hide_input
+        or option.confirmation
+        or not option.show_choices
+        or _hide_default(key)
+        or any(
+            _hide_default(name.replace("-", "_"))
+            for name in (
+                *option.names,
+                *option.aliases,
+                *option.negative_names,
+                *_env_names(option.env),
+            )
+        )
+    )
+
+
+def _environment_hints(options, entry):
+    """List declared fallbacks, never the selected source or its value."""
+    if entry.command_hidden or any(
+        section.hidden for section in entry.command_sections
+    ):
+        return None
+    return {
+        key: _env_names(option.env)
+        for key, option in options.items()
+        if option.env and option.show_env and _public_hint(key, option)
+    } or None
 
 
 def validate_metadata(sig):
@@ -1097,6 +1136,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             or entry.command_version is None
             or not named
             or kind != "str"
+            or choices
             or nullable
             or hint.prompt
             or hint.env
@@ -1183,7 +1223,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 key in conversions
                 or hint.path
                 or hint.format
-                or choices
+                or (choices and not _literal_parameter(positional))
                 or (
                     kind not in ("str", "int", "float", "bool")
                     and kind not in ("strings", "integers", "floats", "booleans")
@@ -1770,22 +1810,7 @@ def _check_prompt(option, param, kind, choices, entry, conversions):
     if not option.prompt.endswith((" {default}", " {choices}")):
         return
     key = param.name
-    if (
-        option.hidden
-        or option.hide_input
-        or option.confirmation
-        or not option.show_choices
-        or _hide_default(key)
-        or any(
-            _hide_default(name.replace("-", "_"))
-            for name in (
-                *option.names,
-                *option.aliases,
-                *option.negative_names,
-                *_env_names(option.env),
-            )
-        )
-    ):
+    if not _public_hint(key, option):
         raise _Usage(f"{key}: only show prompt hints for public inputs.")
     if option.prompt.endswith(" {choices}"):
         if (
@@ -2441,8 +2466,9 @@ def _finite_number(text):
     return value
 
 
-def _check_option(check, key, value, label):
+def _check_option(option, key, value, label, choices=()):
     """A check can reject input. It cannot rewrite a validated value."""
+    check = option.check
     try:
         parameter = inspect.signature(check).parameters.get("name")
         if parameter and parameter.kind == parameter.KEYWORD_ONLY:
@@ -2450,7 +2476,30 @@ def _check_option(check, key, value, label):
         else:
             result = check(value)
     except console.CommandError as error:
-        raise _Usage(f"Invalid value for '{label}': {error}") from None
+        public = _public_hint(key, option)
+        flags = [label]
+        if public:
+            flags.extend(
+                name
+                for name in (*option.names, *option.aliases, option.short)
+                if name and name != label
+            )
+        hint = error.hint or " / ".join(f"'{name}'" for name in flags)
+        if isinstance(error, console.MissingParameter):
+            message = f"Missing parameter {hint}."
+            reason = str(error)
+            if reason:
+                message += " " + reason
+                if not reason.endswith((".", "!", "?")):
+                    message += "."
+            if choices and public:
+                message += " Choose from: " + ", ".join(choices) + "."
+            failure = _Usage(message)
+            failure.detail = console.MissingParameter(
+                reason or f"Missing parameter: {key}"
+            )
+            raise failure from None
+        raise _Usage(f"Invalid value for {hint}: {error}") from None
     except Exception:  # noqa: BLE001 - a validator may include private input in an exception
         raise _Usage(f"Invalid value for '{label}'.") from None
     if result is False:
@@ -2476,12 +2525,12 @@ def _check_before_version(tokens, options):
         if option and option.check_before_version:
             if not attached:
                 value = tokens[index + 1]
-            _check_option(option.check, key, value, _flag(key, option))
+            _check_option(option, key, value, _flag(key, option))
 
 
 def _validate(values, options, fields, conversions=None):
     """Validate bound inputs before resources, callbacks or handlers run."""
-    for key, _, _, default, *_ in fields:
+    for key, _, choices, default, *_ in fields:
         option = options.get(key)
         if option is None:
             continue
@@ -2497,10 +2546,11 @@ def _validate(values, options, fields, conversions=None):
             raise _Usage(f"{flag}: atomic replacement requires a file path.")
         if option.check is not None:
             _check_option(
-                option.check,
+                option,
                 key,
                 value.copy() if isinstance(value, list) else value,
                 flag,
+                choices,
             )
         if value is None:
             continue
@@ -2997,6 +3047,7 @@ def _dispatch(
                 root_tokens,
                 False,
                 spellings=_exact_flags(settings),
+                env_hints=_environment_hints(settings, entry),
                 defaults=_runner_defaults(
                     default_map, root_plan[3], settings, {}, {}, {}, caller_stdin
                 ),
@@ -3098,6 +3149,7 @@ def _dispatch(
                 positionals,
                 resolve,
                 spellings=_exact_flags(options),
+                env_hints=_environment_hints(options, entry),
                 show_extra=entry.command_show_extra,
             )
             if not code and not failed:
@@ -3154,7 +3206,7 @@ def _run(
         return exc.code, None
     except (_Usage, _native.PlanError) as exc:
         print(f"{console._diagnostic(exc)} Try --help.", file=sys.stderr)
-        return 2, exc
+        return 2, exc.detail if isinstance(exc, _Usage) and exc.detail else exc
     except PermissionError as exc:
         print("Permission denied.", file=sys.stderr)
         return 1, exc

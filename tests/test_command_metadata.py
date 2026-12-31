@@ -8,6 +8,125 @@ import hug
 
 
 class CommandMetadata(unittest.TestCase):
+    def test_binding_errors_list_public_fallback_names_only(self):
+        calls = []
+
+        def setup(*, level: Annotated[int, hug.Option(env="ROOT_LEVEL")] = 1):
+            calls.append(level)
+
+        app = hug.CLI(callback=setup)
+
+        @app.cli(env_prefix="APP")
+        @hug.option("age", "--years", "-y", env=("FIRST_AGE", "SECOND_AGE"))
+        def add(age: int, depth: int = 1):
+            calls.append((age, depth))
+
+        runner = hug.CliRunner(app)
+        env = {
+            "ROOT_LEVEL": "1",
+            "FIRST_AGE": None,
+            "SECOND_AGE": "3",
+            "APP_DEPTH": "2",
+        }
+        for args, overrides, hint in (
+            (["--level", "private", "add"], {}, "(env var: 'ROOT_LEVEL')"),
+            (["add", "-y", "private"], {}, "(env var: 'FIRST_AGE', 'SECOND_AGE')"),
+            (
+                ["add"],
+                {"SECOND_AGE": "private"},
+                "(env var: 'FIRST_AGE', 'SECOND_AGE')",
+            ),
+            (["add"], {"APP_DEPTH": "private"}, "(env var: 'APP_DEPTH')"),
+        ):
+            result = runner.invoke(args, env=env | overrides)
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+            self.assertIn(hint, result.stderr)
+            self.assertNotIn("private", result.stderr)
+            self.assertEqual(result.stderr.count("env var:"), 1)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["add"], env=env).exit_code, 0)
+        self.assertEqual(calls, [1, (3, 2)])
+
+    def test_private_fallback_names_are_omitted_in_diagnostics(self):
+        for settings in (
+            {"hidden": True},
+            {"show_env": False},
+            {"names": ("--age", "--api-key")},
+            {"aliases": ("--password",)},
+            {"env": ("PUBLIC", "APP_TOKEN")},
+        ):
+
+            @hug.option(**({"env": "PUBLIC"} | settings))
+            def add(age: int):
+                self.fail("invalid argument reached the handler")
+
+            result = hug.test.invoke(add, "--age", "private")
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("integer", result.stderr)
+            for word in ("env var:", "PUBLIC", "APP_TOKEN", "private"):
+                self.assertNotIn(word, result.stderr)
+
+    def test_missing_choice_distinguishes_validation_from_dispatch(self):
+        calls = []
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        def check(value):
+            calls.append(value)
+            if value == "unset":
+                raise hug.MissingParameter("Select a stage")
+
+        @app.cli
+        @hug.option("--stage", "-s", check=check)
+        def build(stage: Literal["unset", "dev", "test"] = "unset"):
+            calls.append("build")
+
+        runner = hug.CliRunner(app)
+        self.assertEqual(runner.invoke(["build", "--help"]).exit_code, 0)
+        invalid = runner.invoke(["build", "-s", "other"])
+        self.assertEqual(invalid.exit_code, 2)
+        self.assertNotIsInstance(invalid.exception, hug.MissingParameter)
+        self.assertEqual(calls, [])
+        for args in ([], ["--stage", "unset"], ["-s", "unset"]):
+            result = runner.invoke(["build", *args])
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+            self.assertIn("Missing parameter '--stage' / '-s'.", result.stderr)
+            self.assertIn(
+                "Select a stage. Choose from: unset, dev, test.", result.stderr
+            )
+            self.assertIsInstance(result.exception, hug.MissingParameter)
+            self.assertEqual(str(result.exception), "Select a stage")
+            self.assertIsNone(result.exception.__traceback__)
+        self.assertEqual(calls, ["unset"] * 3)
+        calls.clear()
+        self.assertEqual(runner.invoke(["build", "-sdev"]).exit_code, 0)
+        build()
+        self.assertEqual(calls, ["dev", "setup", "build", "build"])
+
+    def test_check_hints_are_public_and_hidden_choices_remain_private(self):
+        def reject(value):
+            if value == "first":
+                raise hug.MissingParameter()
+            raise hug.CommandError("Rejected", hint="public\nlabel")
+
+        def main(
+            mode: Annotated[
+                Literal["first", "second"], hug.Option(check=reject, show_choices=False)
+            ],
+        ):
+            self.fail("rejected command ran")
+
+        result = hug.test.invoke(main, "--mode", "first")
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertNotIn("first", result.stderr)
+        self.assertNotIn("second", result.stderr)
+        self.assertIsInstance(result.exception, hug.MissingParameter)
+        self.assertEqual(str(result.exception), "Missing parameter: mode")
+        result = hug.test.invoke(main, "--mode", "second")
+        self.assertIn(r"Invalid value for public\x0alabel: Rejected", result.stderr)
+        self.assertNotIn("second", result.stderr)
+        with self.assertRaises(TypeError):
+            hug.CommandError("Rejected", hint="")
+
     def test_input_decorators_preserve_python_and_validate_before_setup(self):
         from inspect import signature
 
