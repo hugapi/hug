@@ -189,3 +189,64 @@ class PublicChoiceErrors(unittest.TestCase):
         result = hug.CliRunner(parse).invoke(["private"])
         self.assertIn("show_in_errors", result.stderr)
         self.assertNotIn("private", result.stderr)
+
+    def run_script(self, command, *argv, fields=None, code=2):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+
+        with (
+            patch("sys.argv", ["demo", *argv]),
+            redirect_stderr(StringIO()) as errors,
+            self.assertRaises(SystemExit) as result,
+        ):
+            hug.run_public_choices(command, fields)
+        self.assertEqual(result.exception.code, code, errors.getvalue())
+        return errors.getvalue()
+
+    def test_public_script_is_scoped_to_one_run(self):
+        calls = []
+
+        def train(network: Network):
+            calls.append(network)
+
+        self.assertIn("'missing'", self.run_script(train, "missing"))
+        self.assertNotIn("missing", hug.CliRunner(train).invoke(["missing"]).stderr)
+        self.assertEqual(self.run_script(train, "conv", code=0), "")
+        train(Network.simple)
+        self.assertEqual(calls, [Network.conv, Network.simple])
+
+    def test_more_inputs_require_explicit_public_names(self):
+        def train(network: Network, style: Literal["dark", "light"]):
+            self.fail("bad input reached command")
+
+        for fields in (None, "unknown", "network network"):
+            error = self.run_script(train, "unlisted", "dark", fields=fields)
+            self.assertNotIn("unlisted", error)
+            self.assertIn("Name ", error)
+        self.assertIn(
+            "'unlisted'",
+            self.run_script(train, "unlisted", "dark", fields="network style"),
+        )
+        self.assertNotIn(
+            "unlisted", self.run_script(train, "conv", "unlisted", fields="network")
+        )
+        for fields in (" ", ["network"]):
+            with self.assertRaises(TypeError):
+                hug.run_public_choices(train, fields)
+
+    def test_public_script_rejects_hidden_and_non_choice_inputs(self):
+        @hug.option(hidden=True)
+        def train(network: Network = Network.conv):
+            self.fail("hidden option reached command")
+
+        def parse(network: str):
+            self.fail("not a choice")
+
+        for fields in (None, "network"):
+            self.assertNotIn(
+                "unlisted", self.run_script(train, "--network=unlisted", fields=fields)
+            )
+            self.assertNotIn(
+                "unlisted", self.run_script(parse, "unlisted", fields=fields)
+            )

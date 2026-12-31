@@ -1058,6 +1058,11 @@ fn command_result(
                                 message.push_str(&format!(" Choose from: {}.", words.join(", ")));
                             }
                         } else if e.code == "outside_bounds" || e.code.starts_with("invalid_") {
+                            // The label already names the CLI input. Do not repeat
+                            // a Python field name or echo a rejected argument.
+                            if e.code == "invalid_integer" && labels.spellings.is_some() {
+                                message = "Input should be a valid integer.".to_owned();
+                            }
                             message = format!("Invalid value for '{label}': {message}");
                             if named {
                                 if let Some(names) = labels

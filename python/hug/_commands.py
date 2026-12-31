@@ -875,6 +875,34 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     hints = dict(entry.command_options) if entry else {}
     declared_arguments = set()
     public_choices = set()
+    if entry and entry.command_public_choices is not None:
+        names = entry.command_public_choices
+        if not names:
+            if (
+                len(sig.parameters) != 1
+                or hasattr(function, "__wrapped__")
+                or hasattr(function, "__signature__")
+            ):
+                raise _Usage("Name the public choice parameters for this command.")
+            param = next(iter(sig.parameters.values()))
+            annotation = param.annotation
+            if get_origin(annotation) is Annotated:
+                annotation = get_args(annotation)[0]
+            if not (
+                isinstance(annotation, EnumType) or get_origin(annotation) is Literal
+            ):
+                raise _Usage(
+                    "Name the public fields unless the command takes a single Enum or Literal."
+                )
+            names = (param.name,)
+        for key in names:
+            if (
+                key.startswith("_")
+                or key not in sig.parameters
+                or key in public_choices
+            ):
+                raise _Usage("Name each public choice parameter once.")
+            public_choices.add(key)
     for key, marker in _input_markers(function):
         if key is None:
             if len(sig.parameters) != 1:
@@ -2330,6 +2358,7 @@ def _arguments(
     simulated,
     *,
     syntax_only=False,
+    root_flags=(),
     prompted=None,
     defaults=(),
     conversions=None,
@@ -2393,6 +2422,20 @@ def _arguments(
         tokens[index] = f"{flag}={total}"
     if conversions:
         tokens = _tuple_options(tokens, conversions, options, fields, no_value)
+    # Only inspect option names after tuple rows have consumed their data.
+    # A child can deliberately declare the same spelling as the root.
+    if root_flags:
+        local = no_value | {
+            "--" + key.replace("_", "-")
+            for key, kind, _, _, keyword, nullable, required in fields
+            if _named(kind, keyword, nullable, required, options.get(key))
+        }
+        for token in tokens:
+            flag = token.partition("=")[0]
+            if flag in root_flags and flag not in local:
+                raise _Usage(
+                    f"No such option: {flag}. Put {flag} before the command name."
+                )
     # Diagnose missing values before prompting, using only public spellings.
     for index, token in enumerate(tokens):
         if token in no_value or not token.startswith("--") or "=" in token:
@@ -2634,9 +2677,17 @@ def _root_options(callback):
 def _split_root(args, plan, aliases, options):
     # Find the command boundary only. Leave all parsing and validation to Rust.
     flags = {}
+    public = set()
     for key, kind, _, _, _, nullable, required in plan[3]:
         name = key.replace("_", "-")
+        marker = options.get(key, Option())
         switch = _switch(kind, required, options.get(key))
+        if _public_hint(key, marker):
+            if marker.positive:
+                public.update(marker.names or ("--" + name,))
+                public.update(marker.aliases)
+            if switch:
+                public.update(_negative_flags(marker, name))
         flags["--" + name] = switch
         if switch:
             flags["--no-" + name] = True
@@ -2669,7 +2720,7 @@ def _split_root(args, plan, aliases, options):
             ):
                 raise _Usage(f"Missing value for {_public_flag(flag, options)}.")
             index += 1
-    return args[:index], args[index:]
+    return args[:index], args[index:], public
 
 
 def _select(paths, args, prog, flags, group, root_panels):
@@ -2820,11 +2871,21 @@ def _check_option(option, key, value, label, choices=()):
     check = option.check
     rejected = _Rejected if option.atomic else _Usage
     try:
-        parameter = inspect.signature(check).parameters.get("name")
-        if parameter and parameter.kind == parameter.KEYWORD_ONLY:
-            result = check(value, name=key)
-        else:
-            result = check(value)
+        signature = inspect.signature(check)
+    except Exception:  # noqa: BLE001 - a custom signature can expose private data
+        raise _Usage(f"{label}: cannot inspect check parameters.") from None
+    parameter = signature.parameters.get("name")
+    kwargs = (
+        {"name": key} if parameter and parameter.kind == parameter.KEYWORD_ONLY else {}
+    )
+    try:
+        signature.bind(value, **kwargs)
+    except TypeError:
+        raise _Usage(
+            f"{label}: check must accept one value and may take keyword-only name."
+        ) from None
+    try:
+        result = check(value, **kwargs)
     except console.CommandError as error:
         public = _public_hint(key, option)
         flags = [label]
@@ -3303,6 +3364,7 @@ def _dispatch(
     default_map,
     caller_stdin,
     positional_collections,
+    public_choices,
     debug_show,
     capture,
 ):
@@ -3312,8 +3374,12 @@ def _dispatch(
     standalone = inspect.isfunction(group)
     if standalone:
         group, inferred = _standalone(group)
-        if positional_collections:
-            inferred = replace(inferred, command_positional_collections=True)
+        if positional_collections or public_choices is not None:
+            inferred = replace(
+                inferred,
+                command_positional_collections=positional_collections,
+                command_public_choices=public_choices,
+            )
     paths, folded = _command_paths(
         (inferred,) if inferred else bindings(group),
         case_sensitive=not isinstance(group, CLI) or group.case_sensitive,
@@ -3378,13 +3444,16 @@ def _dispatch(
         flags = []
         callback = group.callbacks[0] if root and group.callbacks else None
         root_plan = None
+        root_flags = ()
         root_panels = {}
         try:
             if any(_root_options(callback)):
                 root_plan, settings, aliases, _, _ = _plan(
                     callback, bridge, env_prefix=getattr(group, "env_prefix", None)
                 )
-                root_args, args = _split_root(args, root_plan, aliases, settings)
+                root_args, args, root_flags = _split_root(
+                    args, root_plan, aliases, settings
+                )
                 if not args or args[0] in ("--help", "-h"):
                     flags.extend(
                         _labels(
@@ -3539,6 +3608,7 @@ def _dispatch(
             simulated,
             defaults=defaults,
             prompted=files.prompted,
+            root_flags=root_flags,
             conversions=conversions,
         )
         finishers = _finishers(entry)
@@ -3656,6 +3726,7 @@ def _run(
     echo_prompts=False,
     color=False,
     positional_collections=False,
+    public_choices=None,
     debug_show=None,
     capture=None,
 ):
@@ -3683,6 +3754,7 @@ def _run(
             default_map or {},
             caller_stdin,
             positional_collections,
+            public_choices,
             debug_show,
             capture,
         ), None
@@ -3785,18 +3857,32 @@ def run_args(command, /) -> Never:
     raise SystemExit(main(command, positional_collections=True))
 
 
-def main(group, argv=None, *, positional_collections=False) -> int:
+def run_public_choices(command, fields=None, /) -> Never:
+    """Run a script and quote rejected choices for the named public inputs.
+
+    Give space-separated parameter names. Omit the names only for an
+    unwrapped function taking a single Enum or Literal parameter.
+    """
+    if not inspect.isfunction(command):
+        raise TypeError("Pass a Python function to hug.run_public_choices.")
+    if fields is not None and (type(fields) is not str or not fields.strip()):
+        raise TypeError("Supply space-separated public choice parameter names.")
+    names = () if fields is None else tuple(fields.split())
+    raise SystemExit(main(command, public_choices=names))
+
+
+def main(group, argv=None, *, positional_collections=False, public_choices=None) -> int:
     """Return a console entry point's exit status."""
     args = sys.argv[1:] if argv is None else argv
+    settings = {
+        "positional_collections": positional_collections,
+        "public_choices": public_choices,
+    }
     if sys.stderr is None:
         # print(file=None) would mix diagnostics into a data pipeline.
         with open(os.devnull, "w", encoding="utf-8") as sink, redirect_stderr(sink):
-            return _run(
-                group, args, {}, False, positional_collections=positional_collections
-            )[0]
-    return _run(group, args, {}, False, positional_collections=positional_collections)[
-        0
-    ]
+            return _run(group, args, {}, False, **settings)[0]
+    return _run(group, args, {}, False, **settings)[0]
 
 
 @dataclass(frozen=True, slots=True)

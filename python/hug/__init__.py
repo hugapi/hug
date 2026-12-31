@@ -130,6 +130,7 @@ __all__ = [
     "row",
     "run",
     "run_args",
+    "run_public_choices",
     "show_argument_default",
     "show_in_errors",
     "sink",
@@ -319,6 +320,7 @@ if TYPE_CHECKING:
     from ._commands import debug as debug
     from ._commands import run as run
     from ._commands import run_args as run_args
+    from ._commands import run_public_choices as run_public_choices
     from ._compat import (
         add_middleware,
         default_input_format,
@@ -466,7 +468,14 @@ else:
             from ._providers import provider
 
             return provider
-        if name in ("CliRunner", "ParameterConflict", "debug", "run", "run_args"):
+        if name in (
+            "CliRunner",
+            "ParameterConflict",
+            "debug",
+            "run",
+            "run_args",
+            "run_public_choices",
+        ):
             from . import _commands
 
             return getattr(_commands, name)

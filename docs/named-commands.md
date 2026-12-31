@@ -574,6 +574,13 @@ list entries and runner defaults stay private. An existing `Option` or
 per parameter. Hidden, sensitive, prompted and environment-backed inputs
 cannot opt in.
 
+For a standalone script, use `hug.run_public_choices(order, "scoops toppings")`
+inside the main guard to make the same disclosure for that invocation only.
+Separate Python parameter names with spaces. For an unwrapped function with
+just one scalar enum or literal, `hug.run_public_choices(train)` can infer
+the name. If you add another parameter, Hug requires explicit names before
+running the command. Use `hug.run` to keep rejected values private.
+
 For a fixed group of values use a tuple. Each occurrence of a repeated
 option supplies one complete row.
 

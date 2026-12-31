@@ -232,3 +232,75 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(result.exit_code, 2, result)
         self.assertIn("required command-line path", result.stderr)
         self.assertNotIn("sensitive", result.stderr)
+
+    def test_misplaced_callback_flag(self):
+        calls = []
+
+        def setup(verbose: bool = False):
+            calls.append(verbose)
+
+        app = hug.commands(setup)
+
+        @app.cli
+        def delete(user: str):
+            calls.append(user)
+
+        @app.cli
+        def create(verbose: bool = False):
+            calls.append(verbose)
+
+        runner = hug.CliRunner(app)
+        for flag in ("--verbose", "--no-verbose", "--verbose=private"):
+            result = runner.invoke(["delete", flag, "Camila"])
+            self.assertEqual((result.exit_code, result.stdout), (2, ""))
+            self.assertIn("No such option: " + flag.partition("=")[0], result.stderr)
+            self.assertIn("before the command name", result.stderr)
+            self.assertNotIn("private", result.stderr)
+        self.assertEqual(calls, [])
+        for argv in (
+            ["--verbose", "delete", "Camila"],
+            ["delete", "--", "--verbose"],
+            ["create", "--verbose"],
+        ):
+            result = runner.invoke(argv)
+            self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(calls, [True, "Camila", False, "--verbose", False, True])
+
+    def test_integer_rejection_names_the_input_and_type(self):
+        def update(age: int = 18):
+            self.fail("invalid integer reached command")
+
+        result = hug.CliRunner(update).invoke(["--age", "private"])
+        self.assertEqual((result.exit_code, result.stdout), (2, ""))
+        self.assertIn(
+            "Invalid value for '--age': Input should be a valid integer", result.stderr
+        )
+        self.assertNotIn("private", result.stderr)
+
+    def test_check_signature_is_distinct_from_internal_type_error(self):
+        calls = []
+
+        def malformed(ctx, param, first, second):
+            calls.append("malformed")
+
+        def broken(value):
+            raise TypeError(value)
+
+        def valid(value, optional=None, *, name):
+            calls.append((value, name))
+
+        for check, message in (
+            (malformed, "check must accept one value"),
+            (broken, "Invalid value for '--name'"),
+            (valid, ""),
+        ):
+
+            @hug.option(check=check)
+            def submit(name: str = ""):
+                calls.append(name)
+
+            result = hug.CliRunner(submit).invoke(["--name", "private"])
+            self.assertEqual(result.exit_code, 2 if message else 0, result)
+            self.assertIn(message, result.stderr)
+            self.assertNotIn("private", result.stderr)
+        self.assertEqual(calls, [("private", "name"), "private"])

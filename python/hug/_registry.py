@@ -214,6 +214,7 @@ class Registration:
     )
     command_requires: frozenset[str] = field(default_factory=frozenset, repr=False)
     command_positional_collections: bool = False
+    command_public_choices: tuple[str, ...] | None = None
 
     @property
     def version_prefix(self):
