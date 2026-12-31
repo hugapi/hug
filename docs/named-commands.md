@@ -604,7 +604,26 @@ use `tag: list[str] | None = None`. Keep the item type when making a list
 optional. For example, `port: list[int] | None = None` turns
 `--port 80 --port 443` into `[80, 443]`. Use `None` and create a fresh list
 inside the function if Python callers need one. Hug does not infer a type
-from a mutable list default. Pass `--show` or `--no-show` for
+from a mutable list default.
+
+For a read-only fallback in a script or named command, use a tuple.
+Passing `--port 80 --port 443` replaces the fallback with `(80, 443)`.
+Calling `ports()` in Python returns the same text as the command prints
+when you omit the flags.
+
+```python
+import hug
+
+
+def ports(port: tuple[int, ...] = (8000,)):
+    return ", ".join(map(str, port))
+
+
+if __name__ == "__main__":
+    hug.run(ports)
+```
+
+Pass `--show` or `--no-show` for
 `show: bool = True`.
 In a script or named command, put a list before `/` for a variable number
 of positional words. Required scalars and fixed tuples can follow it. This script

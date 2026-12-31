@@ -1248,6 +1248,20 @@ if __name__ == "__main__":
                 self.assertIn(
                     f"tags: list[{item.__name__}] | None = None", result.stderr
                 )
+                self.assertIn(f"tags: tuple[{item.__name__}, ...] = ()", result.stderr)
+
+                def immutable(tags: tuple[item, ...] = ()):
+                    events.append(tags)
+
+                for args, values in (
+                    ((), ()),
+                    (("--tags", word, "--tags", word), (expected, expected)),
+                ):
+                    result = hug.test.invoke(immutable, *args)
+                    self.assertEqual(result.exit_code, 0, result)
+                    self.assertEqual(events.pop(), values)
+                immutable()
+                self.assertEqual(events.pop(), ())
 
                 def repaired(tags: list[item] | None = None):
                     events.append(tags)
@@ -1259,6 +1273,26 @@ if __name__ == "__main__":
                 )
                 self.assertEqual(events.pop(), [expected, expected])
                 self.assertIsNone(events.pop())
+
+    def test_typed_list_repair_keeps_fallback_private(self):
+        def invalid(tags: list[str] = ["private-fallback"]):  # noqa: B006
+            self.fail("invalid default reached the handler")
+
+        def repaired(tags: tuple[str, ...] = ("private-fallback",)):
+            return ", ".join(tags)
+
+        for args in ((), ("--tags", "one"), ("--help",), ("--completion", "bash")):
+            result = hug.test.invoke(invalid, *args)
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("tags: tuple[str, ...]", result.stderr)
+            self.assertNotIn("private-fallback", result.stdout + result.stderr)
+        for args in (("--help",), ("--completion", "bash")):
+            result = hug.test.invoke(repaired, *args)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertNotIn("private-fallback", result.stdout + result.stderr)
+        self.assertEqual(hug.test.invoke(repaired).stdout, "private-fallback\n")
+        self.assertEqual(hug.test.invoke(repaired, "--tags", "new").stdout, "new\n")
+        self.assertEqual(repaired(), "private-fallback")
 
     def test_untyped_list_default_diagnostic_keeps_contents_private(self):
         for default in ([], [1], [[1, "private-default"]]):

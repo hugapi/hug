@@ -492,9 +492,17 @@ def _fields(
             if param.default is not empty:
                 if cli:
                     item = get_args(annotation)[0].__name__
+                    # Only the command planner restores tuple defaults. Shared
+                    # projections also validate CLI fields here.
+                    immutable = (
+                        f" Use {name}: tuple[{item}, ...] = () for an empty sequence "
+                        "or supply a tuple of defaults."
+                        if object_defaults is not None and type(param.default) is list
+                        else ""
+                    )
                     raise ValueError(
                         f"{name}: omit the default for list[{item}] or use "
-                        f"{name}: list[{item}] | None = None for an optional flag."
+                        f"{name}: list[{item}] | None = None for an optional flag.{immutable}"
                     )
                 raise ValueError(f"{name}: omit the default for list[str]")
             kind = {int: "integers", float: "floats", bool: "booleans", str: "strings"}[
