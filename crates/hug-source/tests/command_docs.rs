@@ -418,3 +418,38 @@ if __name__ == "__main__":
         assert!(command_docs(root, file).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn published_cli_is_an_explicit_static_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("app.py");
+    let source = r#"
+import hug
+raise AssertionError("never import")
+def greet(name: str = "World"):
+    """Say hello"""
+    print("Hello", name)
+def bye(): pass
+def helper(): pass
+application = hug.CLI.publish(greet, bye)
+"#;
+    fs::write(root.join(file), source).unwrap();
+    let report = command_docs(root, file).unwrap();
+    assert_eq!(report["commands"][0]["help"], "Say hello");
+    assert_eq!(report["commands"].as_array().unwrap().len(), 2);
+    let flags = hug_source::mounted_command_flags(root, file).unwrap();
+    assert!(flags["greet"].contains("--name"));
+    assert!(!flags.contains_key("helper"));
+    for invalid in [
+        "",
+        "later",
+        "greet, greet",
+        "*commands",
+        "helper()",
+        "first=greet",
+    ] {
+        fs::write(root.join(file), source.replace("greet, bye", invalid)).unwrap();
+        assert!(command_docs(root, file).is_err(), "{invalid}");
+    }
+}

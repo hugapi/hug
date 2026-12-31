@@ -355,6 +355,28 @@ Here `changed` exits 1 without printing its return value. The same function
 registered as `query` prints `false` and exits 0. The `count` command prints
 `3` and exits 0. Direct calls and HTTP responses are unaffected.
 
+For a file of plain functions, publish the ones you want as commands.
+The variable name is yours to choose.
+
+```python
+import hug
+
+
+def greet(name: str = "World"):
+    print("Hello", name)
+
+
+application = hug.CLI.publish(greet)
+```
+
+Save this as `hello.py` and run `hug run hello.py greet --name Camila`.
+The greeting goes to stdout. A returned value renders there too. Calling `greet("Camila")` still prints it once.
+Pass several names in one call, such as `hug.CLI.publish(greet, bye)`.
+This mounts a finished text CLI and returns it for testing or a console
+entry point. It does not run the commands. Use top-level functions from
+this file. For setup, shared checks or existing registrations, build
+a group and mount it explicitly so its policies stay in force.
+
 Use `app.cli(ready)` for one function or pass several in declaration order.
 A failure leaves the whole batch unregistered. Both `app.cli(function)` and
 `app.cli(...)(function)` now retain a function's existing `@hug.cli`

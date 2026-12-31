@@ -192,6 +192,7 @@ class Registration:
     args: Mapping[str, Any] = field(default_factory=dict, repr=False)
     command_options: Mapping = field(default_factory=dict, repr=False)
     command_result: str | None = None
+    command_inherit_stdout: bool = False
     result_origin: str = "result='status'"
     command_version: str | None = None
     command_panel: str | None = None
@@ -1780,7 +1781,9 @@ class Group:
     ) -> Callable[[_F], _F]:
         return _operation(self, method, path, include, options)
 
-    def _register_functions(self, functions, caller, *, named_only=False):
+    def _register_functions(
+        self, functions, caller, *, named_only=False, publish=False
+    ):
         batch = []
         namespace = caller.f_globals
         collect = _register(
@@ -1797,6 +1800,12 @@ class Group:
                 continue
             collect(function)
         if batch:
+            if publish:
+                # Check module conflicts before _add remembers command policies.
+                _extend(
+                    {"__hug_bindings__": list(namespace.get("__hug_bindings__", ()))},
+                    batch,
+                )
             self._add(batch)
             namespace.setdefault("__hug_group_entries__", []).extend(
                 self.__hug_bindings__[-len(batch) :]
@@ -2034,6 +2043,45 @@ class CLI(Group):
 
         if commands is not None:
             self._initial_commands(commands, sys._getframe(1))
+
+    @classmethod
+    def publish(cls, first: Callable, /, *others: Callable) -> "CLI":
+        """Mount named functions as a text CLI in their defining module."""
+        caller = sys._getframe(1)
+        namespace = caller.f_globals
+        functions = (first, *others)
+        if caller.f_locals is not namespace or any(
+            not inspect.isfunction(fn)
+            or fn.__globals__ is not namespace
+            or namespace.get(fn.__name__) is not fn
+            for fn in functions
+        ):
+            raise ValueError(
+                "Publish named functions at module level in their defining file."
+            )
+        declared = (
+            *namespace.get("__hug_group_entries__", ()),
+            *namespace.get("__hug_bindings__", ()),
+        )
+        if any(
+            _grouped_cli.get(id(fn)) is fn
+            or hasattr(fn, "__wrapped__")
+            or any(item.function is fn for item in declared)
+            for fn in functions
+        ):
+            raise ValueError(
+                "Publish plain functions only. Mount the original group to preserve its policy."
+            )
+        app = cls()
+        app._register_functions(functions, caller, publish=True)
+        # Preserve ordinary prints for this file launcher just as CLI.main
+        # does. A stdout-only result policy would drop return values.
+        _extend(
+            namespace,
+            [replace(entry, command_inherit_stdout=True) for entry in bindings(app)],
+        )
+        app._sealed = True
+        return app
 
     def _initial_commands(self, functions, caller):
         if not isinstance(functions, (list, tuple)):

@@ -134,6 +134,106 @@ def secret():
             self.assertNotIn("Private", result.stdout)
             self.assertFalse(result.stderr)
 
+    def test_publish_file_functions_as_a_named_cli(self):
+        source = self.root / "hello.py"
+        source.write_text(
+            """
+import hug
+from pathlib import Path
+
+def helper():
+    raise AssertionError("not a command")
+
+def greet(name: str = "World"):
+    'Say hello'
+    Path("called").write_text(name)
+    print("Hello", name)
+
+def bye():
+    return "Goodbye"
+
+application = hug.CLI.publish(greet, bye)
+""",
+            encoding="utf-8",
+        )
+        for args, status, text in (
+            (["--help"], 0, "greet  Say hello"),
+            (["greet", "--help"], 0, "--name"),
+            (["helper"], 2, ""),
+            (["greet", "--name"], 2, ""),
+            (["bye"], 0, "Goodbye"),
+            (["greet", "--name", "Camila"], 0, "Hello Camila"),
+        ):
+            result = subprocess.run(
+                [HUG, "run", source.name, *args],
+                check=False,
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, status, result)
+            if status:
+                self.assertTrue(result.stderr)
+                self.assertFalse(result.stdout)
+            else:
+                self.assertIn(text, result.stdout)
+                self.assertFalse(result.stderr)
+            self.assertNotIn("helper", result.stdout)
+            marker = self.root / "called"
+            if text == "Hello Camila":
+                self.assertEqual(marker.read_text(), "Camila")
+                self.assertEqual(result.stdout, "Hello Camila\n")
+            else:
+                self.assertFalse(marker.exists())
+
+    def test_publish_only_plain_local_functions_and_seal_the_group(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                """
+import hug
+from hug._registry import bindings
+import sys
+
+def helper(): pass
+def greet(name: str = "World"):
+    return "Hello " + name
+
+guarded = hug.CLI(requires=lambda: False)
+@guarded.cli
+def protected():
+    raise AssertionError("denied")
+
+for functions in ((greet, protected), (greet, greet), (greet, print), (lambda: None,)):
+    try:
+        hug.CLI.publish(*functions)
+    except (TypeError, ValueError):
+        pass
+    else:
+        raise AssertionError("invalid publication accepted")
+    assert not bindings(sys.modules[__name__])
+
+application = hug.CLI.publish(greet)
+assert application.commands == {"greet": greet}
+assert greet() == "Hello World"
+assert hug.test.invoke(application, "greet").stdout == "Hello World\\n"
+try:
+    application.cli(helper)
+except ValueError:
+    pass
+else:
+    raise AssertionError("changed a mounted application")
+""",
+            ],
+            check=False,
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result)
+
     def test_select_public_mounted_group(self):
         source = self.root / "team.py"
         source.write_text(

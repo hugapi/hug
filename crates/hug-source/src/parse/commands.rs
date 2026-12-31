@@ -1889,17 +1889,23 @@ impl Group {
     }
 }
 
+fn group_constructor(call: &ExprCall) -> bool {
+    surfaces::publishes_cli(call)
+        || matches!(
+            surfaces::receiver(call),
+            Some(("hug", "Group" | "CLI" | "commands"))
+        )
+}
+
 // Consume each child at its inclusion site. Reject ambiguous graphs rather
 // than guessing which application the caller intended to inspect.
 fn selections(body: &[Stmt], view: View) -> Result<Group> {
     let docs = view != View::Inspect;
     if view == View::Docs
-        && !body.iter().filter_map(surfaces::outer).any(|call| {
-            matches!(
-                surfaces::receiver(call),
-                Some(("hug", "Group" | "CLI" | "commands"))
-            )
-        })
+        && !body
+            .iter()
+            .filter_map(surfaces::outer)
+            .any(group_constructor)
     {
         return docs::guarded_command(body);
     }
@@ -1919,12 +1925,14 @@ fn selections(body: &[Stmt], view: View) -> Result<Group> {
         });
     };
     let mut available = BTreeSet::new();
+    let mut local = BTreeSet::new();
     for stmt in body {
         // Constructor arguments are evaluated at the assignment, so a later
         // declaration cannot supply a command, even if its name is unique.
         match stmt {
             Stmt::FunctionDef(f) => {
                 available.insert(f.name.as_str());
+                local.insert(f.name.as_str());
             }
             Stmt::ImportFrom(import) => available.extend(
                 import
@@ -1933,6 +1941,25 @@ fn selections(body: &[Stmt], view: View) -> Result<Group> {
                     .map(|a| a.asname.as_ref().unwrap_or(&a.name).as_str()),
             ),
             _ => {}
+        }
+        if let Some(call) = surfaces::outer(stmt).filter(|call| surfaces::publishes_cli(call)) {
+            if mounted.is_some()
+                || call.arguments.args.is_empty()
+                || !call.arguments.keywords.is_empty()
+            {
+                return Err("Publish one CLI with named functions.".into());
+            }
+            let mut group = Group::default();
+            for arg in &call.arguments.args {
+                let key = name(arg)
+                    .filter(|key| local.contains(key))
+                    .ok_or("Publish previously defined local functions by name.")?;
+                count += 1;
+                add(&mut group, call.start(), key, Registration::Plain);
+            }
+            groups.insert("hug.CLI.publish", group);
+            mounted = Some(("hug.CLI.publish", call.end()));
+            continue;
         }
         if view == View::Launcher
             && ruff_python_ast::helpers::any_over_stmt(
@@ -2165,12 +2192,10 @@ fn read_commands(root: &Path, file: &Path, view: View) -> Result<Contract> {
         standalone::read(body)
     };
     if (!contract.commands.is_empty() || !contract.errors.is_empty())
-        && !body.iter().filter_map(surfaces::outer).any(|c| {
-            matches!(
-                surfaces::receiver(c),
-                Some(("hug", "Group" | "CLI" | "commands"))
-            )
-        })
+        && !body
+            .iter()
+            .filter_map(surfaces::outer)
+            .any(group_constructor)
     {
         return Ok(contract);
     }

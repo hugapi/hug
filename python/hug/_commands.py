@@ -4004,6 +4004,12 @@ def _dispatch(
 
         inherit = (
             entry.command_result == "stdout"
+            or (
+                entry.command_inherit_stdout
+                and not root
+                and entry.output is None
+                and entry.command_result is None
+            )
             or prints_only
             or (standalone and entry.output is None)
             or (

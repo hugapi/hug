@@ -14,6 +14,12 @@ pub(super) struct Registrations<'a> {
     pub(super) callbacks: BTreeSet<&'a str>,
 }
 
+pub(super) fn publishes_cli(call: &ExprCall) -> bool {
+    matches!(call.func.as_ref(), Expr::Attribute(method) if method.attr.as_str() == "publish"
+        && matches!(method.value.as_ref(), Expr::Attribute(class) if class.attr.as_str() == "CLI"
+            && matches!(class.value.as_ref(), Expr::Name(module) if module.id.as_str() == "hug")))
+}
+
 pub(super) fn group_name<'a>(stmt: &'a Stmt, names: &Names<'a>) -> Option<&'a str> {
     let call = outer(stmt)?;
     matches!(member(call), Some("Group" | "CLI" | "commands"))
@@ -276,6 +282,18 @@ pub(super) fn registrations<'a>(
             }
             _ if !callback_groups.is_empty() || !constructors.is_empty() => {
                 if let Some(call) = outer(stmt) {
+                    if index > import && publishes_cli(call) {
+                        for arg in &call.arguments.args {
+                            let Expr::Name(n) = arg else { continue };
+                            let key = n.id.as_str();
+                            let Some(entry) = result.surfaces.get_mut(key) else {
+                                continue;
+                            };
+                            if names.unique(key) && !entry.contains(&"cli") {
+                                entry.push("cli");
+                            }
+                        }
+                    }
                     if let Some(name) =
                         callback(call, &callback_groups, &constructors).or_else(|| {
                             callback(call.func.as_call_expr()?, &callback_groups, &constructors)

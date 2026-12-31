@@ -146,6 +146,23 @@ def scan(path, *, tree=None, imported=None):
     aliases = {}
     for node in tree.body:
         value = getattr(node, "value", None)
+        if (
+            isinstance(value, ast.Call)
+            and _qualified(value.func, aliases) == "hug.CLI.publish"
+        ):
+            if not value.args or value.keywords:
+                raise ValueError("Publish previously defined local functions by name.")
+            for arg in value.args:
+                if not isinstance(arg, ast.Name) or arg.id not in functions:
+                    raise ValueError(
+                        "Publish previously defined local functions by name."
+                    )
+                fn = functions[arg.id]
+                blocked[arg.id] = "Hug declaration"
+                entries.append(
+                    Entry("cli", arg.id, arg.id, (fn.decorator_list or [fn])[0].lineno)
+                )
+            continue
         if isinstance(value, ast.Call) and isinstance(value.func, ast.Call):
             arg = (
                 value.args[0]
