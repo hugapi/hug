@@ -1147,6 +1147,11 @@ fn composition_review(path: std::path::PathBuf, text: &str) -> PyResult<String> 
 }
 
 #[pyfunction]
+fn check_project_file(root: std::path::PathBuf, path: std::path::PathBuf) -> PyResult<()> {
+    hug_source::project::check_file(&root, &path).map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
+#[pyfunction]
 fn project_sources(
     root: std::path::PathBuf,
     exclude: Vec<String>,
@@ -1175,6 +1180,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(project_script, module)?)?;
     module.add_function(wrap_pyfunction!(development_report, module)?)?;
     module.add_function(wrap_pyfunction!(composition_review, module)?)?;
+    module.add_function(wrap_pyfunction!(check_project_file, module)?)?;
     module.add_function(wrap_pyfunction!(project_sources, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;

@@ -209,6 +209,29 @@ class InstalledBridge(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_script_requires_a_deliberate_submission(self):
+        self.source.write_text("""from pathlib import Path
+with Path("calls").open("a") as calls:
+    print("one", file=calls)
+if Path("fail").exists():
+    raise RuntimeError("private-canary")
+print("Hello, world!")
+""")
+        self.start("file.py")
+        for _ in range(2):
+            form = self.send(OPEN)["root"]
+            self.assertEqual(form["button"], "Run")
+            self.assertEqual(form["fields"], [])
+            self.assertFalse(self.calls.exists())
+        message = {"action": "submit", "id": form["id"], "values": {}}
+        self.assertEqual(self.send(message)["result"], "Hello, world!\n")
+        failure = self.root / "fail"
+        failure.touch()
+        self.assertIn("error", self.send(message))
+        failure.unlink()
+        self.assertEqual(self.send(message)["result"], "Hello, world!\n")
+        self.assertEqual(self.calls.read_text(), "one\n" * 3)
+
     def test_page_heading_levels_reach_the_client(self):
         self.source.write_text("""import hug
 @hug.page("/")

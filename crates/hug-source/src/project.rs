@@ -83,6 +83,38 @@ pub(crate) fn walk(
     exclude: &[String],
     depth: Option<usize>,
     count_private: bool,
+    visit: impl FnMut(PathBuf) -> ControlFlow<()>,
+) -> Result<Project, String> {
+    walk_selected(root, exclude, depth, count_private, None, visit)
+}
+
+/// Apply the same directory policy without scanning siblings or importing anything.
+pub fn check_file(root: &Path, path: &Path) -> Result<(), String> {
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| "Select a project file.")?;
+    let project = walk_selected(root, &[], None, false, Some(path), |_| {
+        ControlFlow::Break(())
+    })?;
+    if !project.modules.contains_key(relative) {
+        return Err(format!(
+            "Script excluded: {}",
+            project
+                .excluded
+                .values()
+                .next()
+                .map_or("not a project file", String::as_str)
+        ));
+    }
+    Ok(())
+}
+
+fn walk_selected(
+    root: &Path,
+    exclude: &[String],
+    depth: Option<usize>,
+    count_private: bool,
+    selected: Option<&Path>,
     mut visit: impl FnMut(PathBuf) -> ControlFlow<()>,
 ) -> Result<Project, String> {
     let mut project = Project::default();
@@ -121,12 +153,24 @@ pub(crate) fn walk(
                 patterns(&dir, &text.lines().map(String::from).collect::<Vec<_>>())?,
             ));
         }
-        let mut entries = fs::read_dir(&dir)
-            .and_then(|it| it.collect::<Result<Vec<_>, _>>())
-            .map_err(|e| format!("{}: {e}", dir.display()))?;
-        entries.sort_by_key(|e| e.file_name());
-        for entry in entries {
-            let path = entry.path();
+        let mut entries = if let Some(file) = selected {
+            vec![dir.join(
+                file.strip_prefix(&dir)
+                    .unwrap()
+                    .components()
+                    .next()
+                    .ok_or("Select a file.")?,
+            )]
+        } else {
+            fs::read_dir(&dir)
+                .and_then(|it| {
+                    it.map(|entry| entry.map(|e| e.path()))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .map_err(|e| format!("{}: {e}", dir.display()))?
+        };
+        entries.sort();
+        for path in entries {
             let rel = path.strip_prefix(root).unwrap();
             let info = path
                 .symlink_metadata()

@@ -51,6 +51,7 @@ _EXPORTS = {
     "resolved_signature": ("_worker", "resolved_signature"),
     "resources": ("_worker", "resources"),
     "reviewed_library": ("_flutter_project", "reviewed_library"),
+    "file_plan": ("_scripts", "file_plan"),
     "scan": ("_surfaces", "scan"),
     "select_surface": ("_surfaces", "select"),
     "selected_signature": ("_worker", "selected_signature"),
