@@ -94,6 +94,44 @@ class Boundary(unittest.TestCase):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_open_does_not_block_other_tabs_or_outlive_shutdown(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        entered, release = Event(), Event()
+        late = Model()
+
+        def factory():
+            entered.set()
+            release.wait(5)
+            return late
+
+        windows = ui.windows(view, state=Model)
+        root = windows.respond({"action": "open"})["root"]
+        windows.factory = factory
+        with ThreadPoolExecutor(2) as pool:
+            pending = pool.submit(windows.respond, {"action": "open"})
+            try:
+                self.assertTrue(entered.wait(2))
+                other = pool.submit(windows.respond, event(root, "clear"))
+                self.assertIn("root", other.result(timeout=2))
+                windows.close()
+            finally:
+                release.set()
+            self.assertEqual(pending.result(), {"denied": True})
+        self.assertTrue(late.closed)
+        self.assertEqual(windows.clients, {})
+        self.assertEqual(windows.respond({"action": "open"}), {"denied": True})
+
+    def test_failed_open_releases_reservation(self):
+        def broken():
+            raise ValueError
+
+        windows = ui.windows(view, state=broken)
+        with self.assertRaises(ValueError):
+            windows.respond({"action": "open"})
+        self.assertEqual(windows.opening, 0)
+
     def test_private_arguments_rotate_binding_even_when_label_is_unchanged(self):
         def render(model):
             return ui.button("Next", model.set, model.level + 1, key="go")
