@@ -1,5 +1,9 @@
 # Implementation status
 
+**Local desktop actions.** CLI handlers can explicitly open a trusted
+URL or file with `hug.launch`, or reveal its location with `locate=True`.
+Viewer tests isolate the OS calls. Real desktop behavior remains unverified.
+
 **Required confirmation.** A boolean option with a prompt and no default
 accepts either switch or a yes/no answer. With no answer or fallback it
 stops before setup. Direct Python calls still require the argument.

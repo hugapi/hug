@@ -80,6 +80,7 @@ __all__ = [
     "html",
     "image",
     "inject",
+    "launch",
     "lifespan",
     "link",
     "local",
@@ -129,6 +130,7 @@ __all__ = [
 
 # Keep optional adapters off the ordinary worker import path.
 _LAZY = {
+    "launch": ("_viewer", "launch"),
     **{
         name: ("_command_files", name)
         for name in (
@@ -367,6 +369,7 @@ if TYPE_CHECKING:
     from ._streams import ServerSentEvent
     from ._table_proof import preview_table
     from ._unique import Unique
+    from ._viewer import launch as launch
     from .console import CommandError as CommandError
     from .console import Exit as Exit
     from .console import config_dir as config_dir

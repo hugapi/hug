@@ -878,6 +878,34 @@ sequence of tuples for repeated rows. A selected open file or in-memory
 stream stays open after dispatch. An explicit `-` still selects the
 standard stream.
 
+## Open a viewer from a local command
+
+```python
+import hug
+
+
+def main():
+    if hug.launch("https://www.python.org/"):
+        raise hug.CommandError("Could not open the documentation.")
+
+
+if __name__ == "__main__":
+    hug.run(main)
+```
+
+Use trusted HTTP(S) URLs or local files selected by the application.
+Opening a file with its associated program can execute code. Never pass
+untrusted input through to the desktop. Use a `Path` for relative files
+or an absolute path string. To show the location of a config file, use
+`hug.launch(config, locate=True)`. Linux opens its parent directory.
+
+By default a successful handoff returns zero. This does not confirm that
+a window appeared. With `wait=True` the helper waits for the opener and
+returns its exit status. An OS error returns 127. The standard browser
+fallback only reports acceptance (0) or refusal (1). Windows file
+associations do not support waiting and raise `ValueError` if requested.
+Mock `hug.launch` in tests to avoid opening a real viewer.
+
 ## Locate user configuration
 
 ```python
