@@ -128,6 +128,8 @@ class View:
         self.hits = []
         self.controls = {}
         self.interval = None
+        self.positions = {}
+        self.height = 0
         self.root = None
         self.error = ""
         self._accept(session.respond({"action": "open"}))
@@ -199,6 +201,10 @@ class View:
         self.hits = []
         self.controls = {}
         self.focus = self.query = None
+        self.positions = {}
+        self.regions = []
+        self.lines = []
+        self.interval = None
         from contextlib import ExitStack
 
         with ExitStack() as stack:
@@ -275,7 +281,7 @@ class View:
         ):
             i = keys.index(self.focus)
             step = -1 if key in ("BackTab", "Left", "Up") else 1
-            if key in ("Up", "Down"):
+            if key in ("Up", "Down") and self.focus in self.positions:
                 x, y = self.positions[self.focus]
                 candidates = [
                     k for k, (cx, cy) in self.positions.items() if (cy - y) * step > 0
@@ -423,7 +429,7 @@ class View:
         self.positions = {}
         self.lines = []
         self.regions = []
-        self.spacious = height >= 22 and not self.options.compact
+        self.spacious = height >= 16 and not self.options.compact
         edge = int(self.options.border)
         w = width - 2 * edge
         space = height - 2

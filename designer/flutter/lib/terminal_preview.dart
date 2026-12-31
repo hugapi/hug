@@ -60,6 +60,19 @@ List<_Line> _terminalLines(VisualPreview canvas) {
     }
     if (form == null && result == null) {
       switch (kind) {
+        case 'button':
+          add('[ ${node['label'] ?? 'Button'} ]', address: id);
+        case 'display':
+          add('Example value', address: id);
+        case 'clock':
+          add('12:34:56', address: id);
+        case 'custom':
+          add('Custom control · fallback only', address: id);
+        case 'grid':
+          add(
+            'Grid · ${node['props']?['columns'] ?? 1} columns',
+            heading: true,
+          );
         case 'heading':
         case 'text':
           add(node['text'] ?? 'Text', address: id, heading: kind == 'heading');
@@ -142,8 +155,27 @@ class _TerminalState extends State<_TerminalPreview> {
         ? Colors.black
         : Colors.white;
     final emphasis = trace['emphasis']?.current.value;
+    // Keep marks attached to the previous cell. Conservatively reserve two
+    // cells for CJK and emoji, even when the preview font is proportional.
+    String fitCells(String text) {
+      var left = columns - 4;
+      final result = StringBuffer();
+      for (final c in text.runes) {
+        left -= c >= 0x300 && c <= 0x36f
+            ? 0
+            : (c >= 0x2e80 && c <= 0x9fff) ||
+                  (c >= 0xac00 && c <= 0xd7a3) ||
+                  (c >= 0x1f300 && c <= 0x1faff)
+            ? 2
+            : 1;
+        if (left < 0) break;
+        result.writeCharCode(c);
+      }
+      return result.toString();
+    }
+
     final clipped = lines
-        .where((line) => line.text.runes.length > columns - 4)
+        .where((line) => fitCells(line.text) != line.text)
         .length;
     void move(int i) => setState(() => cursor = i.clamp(0, lines.length - 1));
     void select(int i) {
@@ -155,7 +187,7 @@ class _TerminalState extends State<_TerminalPreview> {
 
     Widget line(String text, {bool header = false, int? i}) {
       final selected = i == index;
-      final display = String.fromCharCodes(text.runes.take(columns - 4));
+      final display = fitCells(text);
       return Semantics(
         button: i != null,
         selected: selected,

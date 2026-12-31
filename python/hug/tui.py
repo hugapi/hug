@@ -575,7 +575,14 @@ class Screen:
             for row in range(1, h - 1):
                 line(row, "")
             self.put(y + h - 1, x, "╰" + "─" * (w - 2) + "╯", 2, w)
-            line(1, "  " + fit(title, w - 9), 1)
+            line(
+                1,
+                "  "
+                + fit(
+                    title + ("   F4 New line" if editing and not secret else ""), w - 9
+                ),
+                1,
+            )
             self.put(y + 1, x + w - 5, " × ", 1, 3)
             for i, part in enumerate(body[offset : offset + capacity]):
                 line(
@@ -589,6 +596,8 @@ class Screen:
             field = y + h - 5
             if not info:
                 shown = "•" * len(text) if secret else clean(text)
+                if editing and not secret and "\n" in text:
+                    shown = "".join("↵" if ch == "\n" else clean(ch) for ch in text)
                 start = pos
                 used = 0
                 while start and used + width(shown[start - 1]) < inner - 3:
@@ -712,6 +721,16 @@ class Screen:
                 pos -= len(list(clusters(text[:pos]))[-1]) if pos else 0
             elif key == curses.KEY_RIGHT:
                 pos += len(next(clusters(text[pos:]), ""))
+            elif key == curses.KEY_F4 and editing and not secret and len(text) < limit:
+                text = text[:pos] + "\n" + text[pos:]
+                pos += 1
+            elif key in (curses.KEY_UP, curses.KEY_DOWN) and editing and not secret:
+                start = text.rfind("\n", 0, pos) + 1
+                col = pos - start
+                if key == curses.KEY_UP and start:
+                    pos = min(start - 1, text.rfind("\n", 0, start - 1) + 1 + col)
+                elif key == curses.KEY_DOWN and (end := text.find("\n", pos)) >= 0:
+                    pos = min(end + 1 + col, (text + "\n").find("\n", end + 1))
             elif isinstance(key, str) and key.isprintable() and len(text) < limit:
                 text = text[:pos] + key + text[pos:]
                 pos += 1
@@ -1737,6 +1756,16 @@ def _components(screen, view):
                 return 0
 
 
+def _terminal(host):
+    try:
+        sys.stdout.write("\x1b[?2004h")
+        sys.stdout.flush()
+        return curses.wrapper(host)
+    finally:
+        sys.stdout.write("\x1b[?2004l")
+        sys.stdout.flush()
+
+
 def run(session):
     def host(window):
         screen = Screen(window)
@@ -1752,13 +1781,7 @@ def run(session):
         finally:
             view.close()
 
-    try:
-        sys.stdout.write("\x1b[?2004h")
-        sys.stdout.flush()
-        return curses.wrapper(host)
-    finally:
-        sys.stdout.write("\x1b[?2004l")
-        sys.stdout.flush()
+    return _terminal(host)
 
 
 def main():
@@ -1807,7 +1830,7 @@ def main():
             except ValueError as exc:
                 parser.error(clean(exc))
             try:
-                return curses.wrapper(lambda window: Screen(window).loop(library))
+                return _terminal(lambda window: Screen(window).loop(library))
             finally:
                 library.close()
         return runtime.main(terminal=run)
