@@ -73,6 +73,11 @@ console script name when generating shell completion.
 Within each help panel, commands follow registration order. A subgroup
 appears at its first registration, and aliases follow their command.
 
+Commands normally accept `-h` and `--help`. Use `@app.cli(help_option=False)`
+on a command that must reject these options, or `@hug.cli(help_option=False)`
+on a standalone function. Parent help still lists the command. To pass the
+literal word `--help` to a positional parameter, put it after `--`.
+
 If you mount an app in a file with `hug.mount(app)`, you can require
 a group when launching it. For example, `hug run team.py --group users list`
 uses the same setup and checks as `hug run team.py users list`. Use
@@ -1629,6 +1634,27 @@ When every string exit message in a test is public, use
 `exit_message="stderr"` to either runner. This records the message on
 the chosen stream with terminal controls quoted. It affects only that
 test invocation. Integer exit codes stay silent.
+
+For tests that need to inspect a rejected option, use
+`usage_errors="exception"`. The runner captures a parsing error as a
+failed invocation with status 1 instead of printing it with status 2.
+The option name excludes attached values. Explicit handler exits retain
+their own status.
+
+```python
+import hug
+
+
+@hug.cli(help_option=False)
+def greet(name: str):
+    print(f"Hello {name}")
+
+
+result = hug.test.invoke(greet, "--help", usage_errors="exception")
+assert result.exit_code == 1
+assert isinstance(result.exception, hug.UnknownOption)
+assert result.exception.option_name == "--help"
+```
 
 Use `input="answer\n"` to simulate a prompt or supply stdin. Bytes also
 work as input. The runner keeps answers private by default. Pass

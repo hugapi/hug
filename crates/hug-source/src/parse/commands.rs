@@ -259,6 +259,7 @@ impl Reader<'_> {
             _ => None,
         };
         let mut command = function.name.as_str();
+        let mut help_option = true;
         let mut defaults = BTreeMap::new();
         let (mut result, mut source) = selection
             .policy
@@ -271,7 +272,7 @@ impl Reader<'_> {
                 || cli.arguments.keywords.iter().any(|k| {
                     !matches!(
                         k.arg.as_deref(),
-                        Some("result" | "defaults" | "name" | "output")
+                        Some("result" | "defaults" | "name" | "output" | "help_option")
                     ) && !(parent.is_some()
                         && matches!(
                             k.arg.as_deref(),
@@ -290,6 +291,12 @@ impl Reader<'_> {
                 command = text(n)?;
             }
             let keyword = |key| cli.arguments.find_keyword(key);
+            if let Some(setting) = keyword("help_option") {
+                let Expr::BooleanLiteral(flag) = &setting.value else {
+                    return Err("Use a literal boolean help_option setting.".into());
+                };
+                help_option &= flag.value;
+            }
             match (keyword("result"), keyword("output")) {
                 (Some(k), None) => {
                     result = policy(&k.value)?;
@@ -648,6 +655,9 @@ impl Reader<'_> {
             return Err("Unknown CLI default.".into());
         }
         let mut report = json!({"name":format!("{}{command}",selection.prefix),"result":result,"result_source":source,"parameters":fields});
+        if !help_option {
+            report["help_option"] = json!(false);
+        }
         if let Some(prose) = prose {
             prose.describe(&mut report)?;
         }
@@ -1531,13 +1541,29 @@ pub fn mounted_command_flags(
     root: &Path,
     file: &Path,
 ) -> Result<BTreeMap<String, BTreeSet<String>>> {
+    mounted_flags(root, file, false)
+}
+
+/// Include the built-in help spelling only where the command accepts it.
+pub fn mounted_command_completions(
+    root: &Path,
+    file: &Path,
+) -> Result<BTreeMap<String, BTreeSet<String>>> {
+    mounted_flags(root, file, true)
+}
+
+fn mounted_flags(
+    root: &Path,
+    file: &Path,
+    include_help: bool,
+) -> Result<BTreeMap<String, BTreeSet<String>>> {
     let report = report(root, file, View::Launcher)?;
     let mut visible = BTreeMap::new();
     for command in report["commands"].as_array().unwrap() {
         if command["hidden"] != false {
             continue;
         }
-        let flags = command["parameters"]
+        let mut flags: BTreeSet<_> = command["parameters"]
             .as_array()
             .unwrap()
             .iter()
@@ -1545,6 +1571,9 @@ pub fn mounted_command_flags(
             .flat_map(field_flags)
             .map(str::to_owned)
             .collect();
+        if include_help && command["help_option"] != false {
+            flags.insert("--help".to_owned());
+        }
         visible.insert(command["name"].as_str().unwrap().to_owned(), flags);
     }
     Ok(visible)
@@ -1777,6 +1806,9 @@ fn selections(body: &[Stmt], view: View) -> Result<Group> {
             }
             if call.arguments.keywords.iter().any(|k| k.arg.is_none()) {
                 return Err("Use explicit group settings.".into());
+            }
+            if call.arguments.find_keyword("help_option").is_some() {
+                return Err("Use help_option on individual commands only.".into());
             }
             let prefix = surfaces::group_label(call)
                 .filter(|expr| !matches!(expr, Expr::NoneLiteral(_)))

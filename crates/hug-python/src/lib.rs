@@ -13,6 +13,7 @@ use pyo3::{
 use serde_json::Value;
 
 pyo3::create_exception!(_native, PlanError, PyValueError);
+pyo3::create_exception!(_native, _UnknownOption, PlanError);
 pyo3::create_exception!(_native, _BusyRefusal, pyo3::exceptions::PyException);
 pyo3::create_exception!(
     _native,
@@ -908,7 +909,7 @@ fn command_boolean(word: &str) -> PyResult<bool> {
 /// Return the same transcript for Python entry points and the native launcher.
 /// The caller owns the streams, including redirection during in-process tests.
 #[allow(clippy::too_many_arguments)]
-#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None, *, show_extra=false, env_hints=None, choice_hints=None, widths=None))]
+#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None, *, show_extra=false, env_hints=None, choice_hints=None, widths=None, return_unknown=false))]
 fn run_command(
     py: Python<'_>,
     handler: Handler,
@@ -921,16 +922,28 @@ fn run_command(
     env_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
     choice_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
     widths: Option<std::collections::BTreeMap<String, usize>>,
+    return_unknown: bool,
 ) -> PyResult<(u8, String)> {
     let app = compile(py, handler)?;
     app.plan.check_flags().map_err(PlanError::new_err)?;
     let positionals = positionals.as_deref().unwrap_or_default();
-    let inputs = app.plan.command_inputs_with_widths(
+    let inputs = match app.plan.command_inputs_detailed(
         &args,
         positionals,
         &widths.unwrap_or_default(),
         show_extra,
-    );
+    ) {
+        Ok(inputs) => Ok(inputs),
+        Err(error) => {
+            if let Some(flag) = error.unknown_option.filter(|_| return_unknown) {
+                return Err(_UnknownOption::new_err((
+                    diagnostic(flag),
+                    command_parse_message(&app, &error.message),
+                )));
+            }
+            Err(error.message)
+        }
+    };
     command_result(
         py,
         &app,
@@ -972,6 +985,10 @@ struct CommandLabels {
     choice_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
 }
 
+fn command_parse_message(app: &App, error: &str) -> String {
+    format!("{}: {}", diagnostic(&app.plan.name), diagnostic(error))
+}
+
 fn command_result(
     py: Python<'_>,
     app: &App,
@@ -981,11 +998,11 @@ fn command_result(
     defaults: Option<&Bound<'_, PyAny>>,
     labels: CommandLabels,
 ) -> PyResult<(u8, String)> {
-    let name = diagnostic(&app.plan.name);
     let mut raw = match inputs {
         Ok(raw) => raw,
-        Err(error) => return Ok((2, format!("{name}: {}", diagnostic(&error)))),
+        Err(error) => return Ok((2, command_parse_message(app, &error))),
     };
+    let name = diagnostic(&app.plan.name);
     if let Some(defaults) = defaults {
         // Resolve only absent fields. Never parse fallback data as more argv.
         let missing = app
@@ -1372,6 +1389,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(reserve, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;
+    module.add("_UnknownOption", module.py().get_type::<_UnknownOption>())?;
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(address::page_address, module)?)?;
     module.add_function(wrap_pyfunction!(check_route, module)?)?;

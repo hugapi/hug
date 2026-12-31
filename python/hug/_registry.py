@@ -196,6 +196,7 @@ class Registration:
     command_version: str | None = None
     command_panel: str | None = None
     command_help: str | None = None
+    command_help_option: bool = True
     command_short_help: str | None = None
     command_options_metavar: str | None = None
     command_epilog: str | None = None
@@ -484,6 +485,8 @@ def _declared_command(function, registration=None, *, rename=False, standalone=F
         command_env_prefix=registration.command_env_prefix
         or original.command_env_prefix,
         command_hidden=registration.command_hidden or original.command_hidden,
+        command_help_option=original.command_help_option
+        and registration.command_help_option,
         # Re-registering a function requires a fresh disclosure opt-in.
         command_show_extra=registration.command_show_extra,
         callbacks=registration.callbacks + original.callbacks,
@@ -574,6 +577,7 @@ def _register(
     command_hidden=False,
     command_show_extra=False,
     command_help=None,
+    command_help_option=True,
     command_short_help=None,
     command_options_metavar=None,
     command_epilog=None,
@@ -583,6 +587,8 @@ def _register(
     deprecated=False,
 ):
     if kind == "cli":
+        if type(command_help_option) is not bool:
+            raise TypeError("Use a boolean help_option setting.")
         if type(command_show_extra) is not bool:
             raise TypeError("Use a boolean show_extra setting.")
         if command_options_metavar is not None:
@@ -877,6 +883,7 @@ def _register(
             command_version=command_version,
             command_panel=command_panel,
             command_help=command_help,
+            command_help_option=command_help_option,
             command_short_help=command_short_help,
             command_env_prefix=command_env_prefix,
             command_hidden=command_hidden,
@@ -927,6 +934,7 @@ def _register(
                 or command_hidden
                 or command_show_extra
                 or command_help is not None
+                or not command_help_option
                 or command_short_help is not None
                 or command_options_metavar
                 or command_epilog
@@ -981,6 +989,7 @@ def cli(
     requires: Callable | tuple[Callable, ...] | None = None,
     panel: str | None = None,
     help: str | None = None,
+    help_option: bool = True,
     short_help: str | None = None,
     options_metavar: str | None = None,
     epilog: str | None = None,
@@ -1004,6 +1013,7 @@ def cli(
         command_version=version,
         command_panel=panel,
         command_help=help,
+        command_help_option=help_option,
         command_short_help=short_help,
         command_env_prefix=env_prefix,
         command_hidden=hidden,
@@ -1690,6 +1700,7 @@ class Group:
                     or registered.command_hidden
                     or registered.command_show_extra
                     or registered.command_help is not None
+                    or not registered.command_help_option
                     or registered.command_short_help is not None
                     or registered.command_epilog
                     or registered.command_markup
@@ -1779,6 +1790,7 @@ class Group:
         options=None,
         panel: str | None = None,
         help: str | None = None,
+        help_option: bool = True,
         short_help: str | None = None,
         options_metavar: str | None = None,
         epilog: str | None = None,
@@ -1816,6 +1828,7 @@ class Group:
                     )
                 )
                 or env_prefix is not None
+                or help_option is not True
                 or show_extra is not False
                 or hidden is not False
                 or deprecated is not False
@@ -1836,6 +1849,7 @@ class Group:
             command_options=options,
             command_panel=panel,
             command_help=help,
+            command_help_option=help_option,
             command_short_help=short_help,
             command_env_prefix=env_prefix,
             command_hidden=hidden,

@@ -541,7 +541,7 @@ fn file_commands(root: &Path, file: &Path, path: &[String], prefix: &str) -> BTr
     {
         return out;
     }
-    let Ok(commands) = hug_source::mounted_command_flags(root, file) else {
+    let Ok(commands) = hug_source::mounted_command_completions(root, file) else {
         return out;
     };
     for (name, flags) in commands {
@@ -554,7 +554,6 @@ fn file_commands(root: &Path, file: &Path, path: &[String], prefix: &str) -> BTr
                 out.insert(next.to_owned());
             }
         } else if prefix.starts_with('-') {
-            out.insert("--help".into());
             out.extend(
                 flags
                     .into_iter()
@@ -686,6 +685,7 @@ struct Command {
     // null means a switch. An empty list means free text.
     flags: BTreeMap<String, Option<Choices>>,
     positional: Vec<Choices>,
+    help_option: Option<bool>,
     #[serde(default)]
     description: String,
 }
@@ -903,7 +903,9 @@ fn app_words(
                 value = start;
             } else if prefix.starts_with('-') || positional >= command.positional.len() {
                 out.extend(command.flags.keys().cloned());
-                out.insert("--help".into());
+                if command.help_option != Some(false) {
+                    out.insert("--help".into());
+                }
             }
         }
         if let Some(choices) = pending
@@ -1037,6 +1039,36 @@ fn paths(root: &Path, value: &str, attach: &str, out: &mut BTreeSet<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_option_is_local_to_the_selected_leaf() {
+        let complete = |args: &[&str]| {
+            let commands = serde_json::from_str(
+                r#"{
+                    "users copy":{"flags":{"--force":null},"positional":[],"help_option":false},
+                    "users list":{"flags":{},"positional":[]}
+                }"#,
+            )
+            .unwrap();
+            let context: Vec<_> = args.iter().map(|word| word.to_string()).collect();
+            app_words(
+                Path::new("."),
+                commands,
+                &context,
+                "-",
+                &mut BTreeMap::new(),
+            )
+            .0
+        };
+        assert_eq!(
+            complete(&["users", "copy"]),
+            BTreeSet::from(["--force".into()])
+        );
+        assert_eq!(
+            complete(&["users", "list"]),
+            BTreeSet::from(["--help".into()])
+        );
+    }
 
     #[test]
     fn diagnostics_reference_only_a_matching_public_suggestion() {

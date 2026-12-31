@@ -79,6 +79,23 @@ use std::collections::BTreeMap;
 pub type Inputs = BTreeMap<String, Value>;
 pub type Errors = Vec<FieldError>;
 
+/// Raw parse diagnostics. Escape both fields before displaying them.
+#[derive(Debug)]
+pub struct CommandParseError<'a> {
+    /// Only for an unknown long option, without its attached value.
+    pub unknown_option: Option<&'a str>,
+    pub message: String,
+}
+
+impl From<String> for CommandParseError<'_> {
+    fn from(message: String) -> Self {
+        Self {
+            unknown_option: None,
+            message,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, serde::Serialize)]
 pub struct FieldError {
     pub field: String,
@@ -487,7 +504,7 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
     ) -> Result<Inputs, String> {
-        self.parse_command(tokens, positionals, &[], false, &BTreeMap::new())
+        self.command_inputs_with_widths(tokens, positionals, &BTreeMap::new(), false)
     }
 
     /// As command_inputs, but the caller has explicitly designated surplus
@@ -497,7 +514,7 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
     ) -> Result<Inputs, String> {
-        self.parse_command(tokens, positionals, &[], true, &BTreeMap::new())
+        self.command_inputs_with_widths(tokens, positionals, &BTreeMap::new(), true)
     }
 
     /// Reserve fixed-size positional groups following a collection. Widths
@@ -509,6 +526,19 @@ impl Plan {
         widths: &BTreeMap<String, usize>,
         show_extra: bool,
     ) -> Result<Inputs, String> {
+        self.command_inputs_detailed(tokens, positionals, widths, show_extra)
+            .map_err(|error| error.message)
+    }
+
+    /// As command_inputs_with_widths, retaining the offending option for
+    /// callers that distinguish unknown flags from other syntax errors.
+    pub fn command_inputs_detailed<'a>(
+        &self,
+        tokens: &'a [String],
+        positionals: &[(String, Option<String>)],
+        widths: &BTreeMap<String, usize>,
+        show_extra: bool,
+    ) -> Result<Inputs, CommandParseError<'a>> {
         self.parse_command(tokens, positionals, &[], show_extra, widths)
     }
 
@@ -532,6 +562,7 @@ impl Plan {
     ) -> Result<(), String> {
         self.parse_command(tokens, positionals, &["--version"], false, &BTreeMap::new())
             .map(|_| ())
+            .map_err(|error| error.message)
     }
 
     /// Validate surrounding options without resolving inputs or executing user code.
@@ -548,16 +579,17 @@ impl Plan {
             &BTreeMap::new(),
         )
         .map(|_| ())
+        .map_err(|error| error.message)
     }
 
-    fn parse_command(
+    fn parse_command<'a>(
         &self,
-        tokens: &[String],
+        tokens: &'a [String],
         positionals: &[(String, Option<String>)],
         eager: &[&str],
         show_extra: bool,
         widths: &BTreeMap<String, usize>,
-    ) -> Result<Inputs, String> {
+    ) -> Result<Inputs, CommandParseError<'a>> {
         let named = |field: &Field| {
             field.named() && !positionals.iter().any(|(name, _)| *name == field.name)
         };
@@ -582,9 +614,9 @@ impl Plan {
             } else if options && eager.contains(&arg.as_str()) {
                 continue;
             } else if options && matches!(arg.as_str(), "-h" | "--help") {
-                return Err(format!(
-                    "Use {arg} alone for help or -- {arg} for positional text."
-                ));
+                return Err(
+                    format!("Use {arg} alone for help or -- {arg} for positional text.").into(),
+                );
             } else if options && arg.starts_with("--") {
                 // Keep values (including underscores and further equals signs)
                 // out of option-name normalization and usage diagnostics.
@@ -593,7 +625,7 @@ impl Plan {
                     None => (arg.as_str(), None),
                 };
                 if arg.contains('_') {
-                    return Err(format!("Use {} instead of {arg}", arg.replace('_', "-")));
+                    return Err(format!("Use {} instead of {arg}", arg.replace('_', "-")).into());
                 }
                 let option = arg[2..].replace('-', "_");
                 if let Some(name) = option
@@ -601,12 +633,12 @@ impl Plan {
                     .filter(|key| self.fields.iter().any(|f| f.nullable && f.name == *key))
                 {
                     if attached.is_some() {
-                        return Err(format!(
-                            "{arg} takes no value. Use {arg} alone to pass null."
-                        ));
+                        return Err(
+                            format!("{arg} takes no value. Use {arg} alone to pass null.").into(),
+                        );
                     }
                     if input.insert(name.to_owned(), Value::Null).is_some() {
-                        return Err(format!("{name} was supplied twice"));
+                        return Err(format!("{name} was supplied twice").into());
                     }
                     continue;
                 }
@@ -620,7 +652,10 @@ impl Plan {
                     .fields
                     .iter()
                     .find(|f| named(f) && f.name == name)
-                    .ok_or_else(|| self.unknown_option(arg, named))?;
+                    .ok_or_else(|| CommandParseError {
+                        unknown_option: Some(arg),
+                        message: self.unknown_option(arg, named),
+                    })?;
                 let v = if f.kind == Kind::Boolean && f.default.is_some() {
                     // A following boolean word may still be positional data.
                     let extra_bool = matches!(
@@ -629,11 +664,16 @@ impl Plan {
                     ) && positional.clone().next().is_none();
                     if attached.is_some() || extra_bool {
                         let flag = f.name.replace('_', "-");
-                        return Err(format!("Use --{flag} for true or --no-{flag} for false."));
+                        return Err(
+                            format!("Use --{flag} for true or --no-{flag} for false.").into()
+                        );
                     }
                     Value::Bool(!negated)
                 } else if negated {
-                    return Err(format!("Unknown option {arg}"));
+                    return Err(CommandParseError {
+                        unknown_option: Some(arg),
+                        message: format!("Unknown option {arg}"),
+                    });
                 } else {
                     // Never consume a switch such as --dry-run as a missing
                     // text value. Attached values are always literal data.
@@ -643,7 +683,7 @@ impl Plan {
                     if attached.is_none() && (value.starts_with("--") || value == "-h") {
                         return Err(format!(
                             "Missing value for {arg}. Use {arg}=VALUE for text that looks like an option."
-                        ));
+                        ).into());
                     }
                     Value::String(value.to_owned())
                 };
@@ -681,7 +721,7 @@ impl Plan {
                 }
             }
             if input.insert(field.name.clone(), value).is_some() {
-                return Err(format!("{} was supplied twice", field.name));
+                return Err(format!("{} was supplied twice", field.name).into());
             }
         }
         // Eager display checks skip binding and trailing positional requirements.
@@ -694,6 +734,7 @@ impl Plan {
                 if !field.required() || (field.kind.repeated() && width == 0) {
                     return Err(
                         "Only required scalars or fixed tuples may follow a variadic argument."
+                            .to_owned()
                             .into(),
                     );
                 }
@@ -702,7 +743,9 @@ impl Plan {
                         continue;
                     }
                     if tail.len() < width {
-                        return Err(format!("Argument '{}' takes {width} values.", field.name));
+                        return Err(
+                            format!("Argument '{}' takes {width} values.", field.name).into()
+                        );
                     }
                     let words = tail.split_off(tail.len() - width);
                     input.insert(field.name.clone(), Value::Array(words));
@@ -753,6 +796,35 @@ mod tests {
             ],
         }
     }
+    #[test]
+    fn unknown_options_retain_only_the_spelling_and_original_diagnostic() {
+        let mut plan = plan();
+        plan.fields[0].keyword_only = true;
+        for (flag, message) in [
+            ("--larg", "Unknown option --larg. Did you mean --large?"),
+            ("--no-weight", "Unknown option --no-weight"),
+        ] {
+            let args = [format!("{flag}=private=payload")];
+            let error = plan
+                .command_inputs_detailed(&args, &[], &BTreeMap::new(), false)
+                .unwrap_err();
+            assert_eq!(error.unknown_option, Some(flag));
+            assert_eq!(error.message, message);
+            assert_eq!(plan.command_inputs(&args, &[]).unwrap_err(), message);
+        }
+        for args in [
+            ["--", "--larg"],
+            ["--weight", "--larg"],
+            ["--large", "true"],
+        ] {
+            let args = args.map(String::from);
+            let error = plan
+                .command_inputs_detailed(&args, &[], &BTreeMap::new(), true)
+                .unwrap_err();
+            assert_eq!(error.unknown_option, None);
+        }
+    }
+
     #[test]
     fn boolean_words_are_only_command_inputs() {
         let field = &plan().fields[1];

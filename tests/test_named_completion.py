@@ -297,6 +297,31 @@ check inventory users list data
         self.assertEqual(profile.read_text(), "keep")
         self.assertFalse((self.root / "ran").exists())
 
+    def test_disabled_help_is_omitted_only_for_the_selected_command(self):
+        app = hug.CLI()
+
+        @app.cli(help_option=False)
+        def forward(force: bool = False):
+            self.fail()
+
+        @app.cli
+        def show():
+            self.fail()
+
+        for name, expected in (("forward", False), ("show", True)):
+            result = hug.test.invoke(
+                app,
+                "--completion",
+                "bash",
+                "--stdin",
+                prog_name="tool",
+                input=f"{name}\n--\n",
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual("--help" in result.stdout.splitlines(), expected)
+            if not expected:
+                self.assertIn("--force", result.stdout.splitlines())
+
     def test_completion_install_denials_leave_the_filesystem_alone(self):
         def main(name: str):
             self.fail("Unexpected dispatch")

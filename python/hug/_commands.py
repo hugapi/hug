@@ -61,7 +61,19 @@ class _Positional(Option):
     passthrough: bool = False
 
 
-class ParameterConflict(ValueError):
+class UsageError(ValueError):
+    """A public command usage diagnostic captured without a traceback."""
+
+
+class UnknownOption(UsageError):
+    """A rejected switch, without an attached argument."""
+
+    def __init__(self, option_name: str, message: str):
+        super().__init__(message)
+        self.option_name = option_name
+
+
+class ParameterConflict(UsageError):
     """Incompatible CLI declarations. Only store names and public marker types."""
 
     def __init__(
@@ -74,7 +86,15 @@ class ParameterConflict(ValueError):
 
 
 class _Usage(ValueError):
-    detail: console.MissingParameter | ParameterConflict | None = None
+    detail: console.MissingParameter | UsageError | None = None
+
+
+def _unknown(option, message):
+    error = _Usage(message)
+    error.detail = UnknownOption(
+        console._diagnostic(option), console._diagnostic(message)
+    )
+    return error
 
 
 class _Rejected(_Usage):
@@ -2345,7 +2365,7 @@ def _expand(arg, aliases, switches):
         name, equals, value = arg.partition("=")
         canonical = aliases.get(name, name)
         if canonical is None:
-            raise _Usage(f"No such option: {name}.")
+            raise _unknown(name, f"No such option: {name}.")
         return [canonical + equals + value]
     tokens = []
     while arg[:2] in aliases:
@@ -2357,7 +2377,9 @@ def _expand(arg, aliases, switches):
         tokens.append(flag)
         arg = "-" + suffix
     if tokens or (re.match(r"^-[a-zA-Z]", arg) and arg != "-h"):
-        raise _Usage(f"Unknown short option {arg[:2]}. Use -- before positional text.")
+        raise _unknown(
+            arg[:2], f"Unknown short option {arg[:2]}. Use -- before positional text."
+        )
     return [arg]
 
 
@@ -2802,6 +2824,8 @@ def _completion(paths, prog, shell, *, query=False, installing=False, default=No
                 if option.short:
                     flags[option.short] = choices
             command = {"flags": flags, "positional": positional}
+            if not entry.command_help_option:
+                command["help_option"] = False
             if path:
                 doc = entry.command_short_help
                 if doc is None:
@@ -3550,6 +3574,12 @@ def _command_words(args, folded):
     return words
 
 
+@dataclass(slots=True)
+class _UsageReport:
+    as_exception: bool
+    help_available: bool = True
+
+
 def _dispatch(
     group,
     args,
@@ -3563,6 +3593,7 @@ def _dispatch(
     public_choices,
     debug_show,
     capture,
+    usage,
 ):
     from ._registry import CLI, Group, bindings
     from ._worker import _print_command
@@ -3693,6 +3724,7 @@ def _dispatch(
             if isinstance(selected, int):
                 return selected
             entry, args = selected
+            usage.help_available = entry.command_help_option
             if root_plan and (
                 not entry.callbacks or entry.callbacks[0] is not callback
             ):
@@ -3706,7 +3738,14 @@ def _dispatch(
             raise _Usage(str(error)) from None
         if root_argument:
             prog = f"{prog} [{root_argument}]"
-        if args in (["--help"], ["-h"]):
+        if not entry.command_help_option:
+            for word in args:
+                if word == "--":
+                    break
+                flag = word.partition("=")[0]
+                if flag in ("--help", "-h"):
+                    raise _unknown(flag, f"Unknown option {flag}")
+        elif args in (["--help"], ["-h"]):
             return _command_help(entry, bridge, sig, prog, standalone)
         plan, options, command_aliases, conversions, files = _command_plan(
             entry, bridge, sig
@@ -3727,7 +3766,9 @@ def _dispatch(
             None,
         )
         before_separator = args[: args.index("--") if "--" in args else None]
-        show_help = any(word in ("--help", "-h") for word in before_separator)
+        show_help = entry.command_help_option and any(
+            word in ("--help", "-h") for word in before_separator
+        )
         show_version = (
             entry.command_version is not None and "--version" in before_separator
         )
@@ -3785,6 +3826,7 @@ def _dispatch(
                 root_tokens,
                 False,
                 [(root_argument, None)] if root_argument else [],
+                return_unknown=usage.as_exception,
                 spellings=_exact_flags(settings),
                 **_binding_hints(root_plan[3], settings, entry, {}),
                 defaults=_runner_defaults(
@@ -3906,6 +3948,7 @@ def _dispatch(
                 entry.output == "json",
                 positionals,
                 resolve,
+                return_unknown=usage.as_exception,
                 spellings=_exact_flags(options),
                 widths={
                     key: conversion.count
@@ -3921,6 +3964,8 @@ def _dispatch(
                 files.publish()
     if failed and not code:
         return 1
+    if code == 2 and usage.as_exception:
+        raise _Usage(text)
     if (
         root_argument
         and code == 2
@@ -3931,9 +3976,9 @@ def _dispatch(
         )
     ):
         program = console._diagnostic(f"{prog} {entry.name}")
-        usage = _command_usage(None, program, entry, plan[3], options)
-        print(usage, file=sys.stderr)
-        print(f"Try '{program} --help' for help.", file=sys.stderr)
+        print(_command_usage(None, program, entry, plan[3], options), file=sys.stderr)
+        if entry.command_help_option:
+            print(f"Try '{program} --help' for help.", file=sys.stderr)
     status = _print_command(bridge, code, text, silent)
     if not status and capture is not None:
         capture.append(returned)
@@ -3956,8 +4001,10 @@ def _run(
     public_choices=None,
     debug_show=None,
     capture=None,
+    usage_errors="print",
 ):
     args = list(args)
+    usage = _UsageReport(usage_errors == "exception")
     diagnostic = False
     while args and args[0] in ("--traceback", "--no-input"):
         if args.pop(0) == "--traceback":
@@ -3984,15 +4031,22 @@ def _run(
             public_choices,
             debug_show,
             capture,
+            usage,
         ), None
     except console.CommandError as exc:
         print(f"Error: {console._diagnostic(exc)}", file=sys.stderr)
         return 1, exc
     except console.Exit as exc:
         return exc.code, None
+    except _native._UnknownOption as exc:
+        return 1, UnknownOption(*exc.args)
     except (_Usage, _native.PlanError) as exc:
-        print(f"{console._diagnostic(exc)} Try --help.", file=sys.stderr)
-        return 2, exc.detail if isinstance(exc, _Usage) and exc.detail else exc
+        detail = exc.detail if isinstance(exc, _Usage) else None
+        if usage.as_exception:
+            return 1, detail or UsageError(console._diagnostic(exc))
+        hint = " Try --help." if usage.help_available else ""
+        print(f"{console._diagnostic(exc)}{hint}", file=sys.stderr)
+        return 2, detail or exc
     except PermissionError as exc:
         print("Permission denied.", file=sys.stderr)
         return 1, exc
@@ -4209,10 +4263,13 @@ class CliRunner:
         echo_prompts=False,
         color=False,
         exit_message: Literal["stdout", "stderr"] | None = None,
+        usage_errors: Literal["print", "exception"] = "print",
     ):
         """Select a test stream for public SystemExit strings. Omit for silence."""
         from unittest.mock import patch
 
+        if type(usage_errors) is not str or usage_errors not in ("print", "exception"):
+            raise ValueError("Use 'print' or 'exception' for usage_errors.")
         if exit_message is not None and (
             type(exit_message) is not str or exit_message not in ("stdout", "stderr")
         ):
@@ -4268,6 +4325,7 @@ class CliRunner:
                 color=color,
                 positional_collections=self.positional_collections,
                 capture=captured,
+                usage_errors=usage_errors,
             )
             if exit_message and type(error) is SystemExit and type(error.code) is str:
                 # Keep only the public text, never a cause or traceback.

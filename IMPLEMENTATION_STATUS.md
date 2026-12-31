@@ -20,6 +20,8 @@ case-insensitive command lookup. Tests can inspect the final public value
 without parsing stdout. Construct a CLI from a list of named functions
 and inspect its read-only command snapshot. Explicit registration still
 rejects empty names.
+Individual commands can disable their help switches without removing
+parent help. The runner can capture rejected options as typed errors.
 
 **Command inputs.** Two installed Zsh tutorial replays verified local
 filename suggestions for an ordinary text argument. This requires

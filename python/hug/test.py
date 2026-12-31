@@ -56,6 +56,7 @@ def invoke(
     echo_prompts=False,
     color=False,
     exit_message=None,
+    usage_errors="print",
     overrides=None,
     capture_fds=False,
     positional_collections=False,
@@ -87,6 +88,7 @@ def invoke(
         echo_prompts=echo_prompts,
         color=color,
         exit_message=exit_message,
+        usage_errors=usage_errors,
     )
 
 

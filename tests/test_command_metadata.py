@@ -8,6 +8,64 @@ import hug
 
 
 class CommandMetadata(unittest.TestCase):
+    def test_help_option_requires_a_boolean_and_explicit_decorator(self):
+        app = hug.CLI()
+        for register in (hug.cli, app.cli):
+            for value in (None, 0, 1, "false"):
+                with (
+                    self.subTest(register=register, value=value),
+                    self.assertRaisesRegex(TypeError, "boolean help_option"),
+                ):
+                    register(help_option=value)
+
+        def first():
+            self.fail()
+
+        def second():
+            self.fail()
+
+        with self.assertRaisesRegex(TypeError, "command-specific options"):
+            app.cli(first, second, help_option=False)
+        self.assertEqual(app.commands, {})
+
+    def test_help_option_survives_reuse_and_nested_inclusion(self):
+        @hug.cli(help_option=False)
+        def disabled():
+            self.fail()
+
+        @hug.cli()
+        def ordinary():
+            self.fail()
+
+        child = hug.CLI("child", commands=[disabled, ordinary])
+
+        @child.cli(help_option=False)
+        def local():
+            self.fail()
+
+        @child.cli
+        def default():
+            self.fail()
+
+        root = hug.CLI()
+        root.include(child)
+        root.include(disabled, ordinary)
+        root.cli("renamed")(disabled)
+        root.cli("quiet", help_option=False)(ordinary)
+        self.assertEqual(
+            {entry.name: entry.command_help_option for entry in root.__hug_bindings__},
+            {
+                "child disabled": False,
+                "child ordinary": True,
+                "child local": False,
+                "child default": True,
+                "disabled": False,
+                "ordinary": True,
+                "renamed": False,
+                "quiet": False,
+            },
+        )
+
     def test_help_after_input_checks_syntax_without_running_user_code(self):
         calls = []
 

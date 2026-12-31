@@ -153,6 +153,38 @@ hug.mount(app)
         self.assertEqual(result.returncode, 0, result)
         self.assertEqual(events.read_text().splitlines(), ["root", "users", "show"])
 
+    def test_disabled_command_help_in_script_and_file_launcher(self):
+        source = self.root / "tool.py"
+        source.write_text(
+            """import hug
+
+@hug.cli(help_option=False)
+def main():
+    return "done"
+
+if __name__ == "__main__":
+    hug.run(main)
+""",
+            encoding="utf-8",
+        )
+        for prefix in (
+            [sys.executable, "-I", source.name],
+            [HUG, "run", source.name, "main"],
+        ):
+            for word in ("--help", "-h"):
+                result = subprocess.run(
+                    [*prefix, word],
+                    check=False,
+                    cwd=self.root,
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertEqual((result.returncode, result.stdout), (2, ""), result)
+                self.assertIn("Unknown option", result.stderr)
+                self.assertNotIn("Try", result.stderr)
+
     def test_missing_argument(self):
         result = self.launch("main")
         self.assertEqual(result.stdout, "")

@@ -994,8 +994,13 @@ def _application(
                 sig = signatures[id(function)] = resolved_signature(
                     function, selected[0][1]
                 )
-                if has_command_metadata(sig, function) or getattr(
-                    selected[0][1], "command_result", None
+                registration = selected[0][1]
+                if has_command_metadata(sig, function) or (
+                    registration
+                    and (
+                        registration.command_result
+                        or not registration.command_help_option
+                    )
                 ):
                     from ._registry import Registration
 

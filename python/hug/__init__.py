@@ -47,7 +47,9 @@ __all__ = [
     "TextInput",
     "TextOutput",
     "Unique",
+    "UnknownOption",
     "UploadFile",
+    "UsageError",
     "add_middleware",
     "argument",
     "assets",
@@ -319,6 +321,8 @@ if TYPE_CHECKING:
     )
     from ._commands import CliRunner as CliRunner
     from ._commands import ParameterConflict as ParameterConflict
+    from ._commands import UnknownOption as UnknownOption
+    from ._commands import UsageError as UsageError
     from ._commands import debug as debug
     from ._commands import debug_with_context as debug_with_context
     from ._commands import run as run
@@ -476,6 +480,8 @@ else:
         if name in (
             "CliRunner",
             "ParameterConflict",
+            "UnknownOption",
+            "UsageError",
             "debug",
             "debug_with_context",
             "run",

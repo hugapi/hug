@@ -145,6 +145,69 @@ app.include(branch)
 }
 
 #[test]
+fn help_option_is_literal_leaf_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("app.py");
+    let script = r#"
+import hug
+raise AssertionError("never import")
+@hug.cli(help_option=False)
+def copy(force: bool = False): pass
+if __name__ == "__main__":
+    hug.run(copy)
+"#;
+    fs::write(root.join(file), script).unwrap();
+    assert_eq!(
+        command_docs(root, file).unwrap()["commands"][0]["help_option"],
+        false
+    );
+    let flags = hug_source::mounted_command_completions(root, file).unwrap();
+    assert!(flags["copy"].contains("--force"));
+    assert!(!flags["copy"].contains("--help"));
+
+    let group = r#"
+import hug
+app = hug.CLI()
+@app.cli(help_option=False)
+def quiet(): pass
+@app.cli(help_option=True)
+def normal(): pass
+hug.mount(app)
+"#;
+    fs::write(root.join(file), group).unwrap();
+    for report in [
+        commands(root, file).unwrap(),
+        command_docs(root, file).unwrap(),
+    ] {
+        let rows = report["commands"].as_array().unwrap();
+        for row in rows {
+            assert_eq!(row["help_option"] == false, row["name"] == "quiet");
+        }
+    }
+    let flags = hug_source::mounted_command_completions(root, file).unwrap();
+    assert!(flags["quiet"].is_empty());
+    assert!(flags["normal"].contains("--help"));
+    fs::write(
+        root.join(file),
+        "import hug\n@hug.cli(help_option=False)\ndef quiet(): pass\napp = hug.CLI()\napp.cli(help_option=True)(quiet)\n",
+    )
+    .unwrap();
+    assert_eq!(
+        commands(root, file).unwrap()["commands"][0]["help_option"],
+        false
+    );
+    for invalid in [
+        group.replace("help_option=False", "help_option=compute()"),
+        group.replace("help_option=True", "help_option=1"),
+        group.replace("CLI()", "CLI(help_option=False)"),
+    ] {
+        fs::write(root.join(file), invalid).unwrap();
+        assert!(hug_source::mounted_command_completions(root, file).is_err());
+    }
+}
+
+#[test]
 fn launcher_exposes_only_visible_command_paths_and_flags() {
     use std::collections::{BTreeMap, BTreeSet};
 
