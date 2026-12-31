@@ -16,7 +16,8 @@ pub(super) fn group_name<'a>(stmt: &'a Stmt, names: &Names<'a>) -> Option<&'a st
     };
     let Expr::Name(n) = target else { return None };
     let call = outer(stmt)?;
-    (member(call) == Some("Group") && names.unique(n.id.as_str())).then_some(n.id.as_str())
+    (matches!(member(call), Some("Group" | "CLI")) && names.unique(n.id.as_str()))
+        .then_some(n.id.as_str())
 }
 
 pub(super) fn method(call: &ExprCall) -> Option<&'static str> {
@@ -28,7 +29,16 @@ pub(super) fn method(call: &ExprCall) -> Option<&'static str> {
         .find(|kind| kind.eq_ignore_ascii_case(value.value.to_str()))
 }
 
+pub(super) fn bare_cli(expression: &Expr) -> Option<&str> {
+    let attr = expression.as_attribute_expr()?;
+    let owner = attr.value.as_name_expr()?.id.as_str();
+    (owner != "hug" && attr.attr.as_str() == "cli").then_some(owner)
+}
+
 fn kind(expression: &Expr, groups: &BTreeMap<&str, TextSize>) -> Option<&'static str> {
+    if let Some(owner) = bare_cli(expression) {
+        return (*groups.get(owner)? <= expression.start()).then_some("cli");
+    }
     let Expr::Call(factory) = expression else {
         return None;
     };

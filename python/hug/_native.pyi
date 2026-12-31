@@ -103,7 +103,20 @@ def presentation(source: Path, name: str, fields: list[str]) -> str: ...
 def completion_script(
     shell: str, program: str, manifest: str, *, extensions: bool = False
 ) -> str | None: ...
-def run_command(handler: _Handler, args: list[str], json: bool) -> tuple[int, str]: ...
+def check_version_args(
+    handler: _Handler,
+    args: list[str],
+    positionals: list[tuple[str, str | None]],
+) -> str | None: ...
+def command_boolean(word: str) -> bool: ...
+def run_command(
+    handler: _Handler,
+    args: list[str],
+    json: bool,
+    positionals: list[tuple[str, str | None]] | None = None,
+    defaults: Callable[[list[str]], dict[str, Any]] | None = None,
+    spellings: dict[str, str] | None = None,
+) -> tuple[int, str]: ...
 def execute(
     action: str,
     handler: _Handler,

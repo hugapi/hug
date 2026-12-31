@@ -7,7 +7,7 @@ import math
 import os
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping
 from contextlib import (
     chdir,
     contextmanager,
@@ -16,87 +16,59 @@ from contextlib import (
     redirect_stdout,
 )
 from dataclasses import dataclass, replace
+from enum import EnumType
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 from types import UnionType
-from typing import Annotated, Any, Literal, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, Never, Union, get_args, get_origin
 
 from . import _native, console
+from ._argument import Argument, Option
 from ._async import AsyncBridge
+from ._command_files import _Files, _Mode
 from ._lifespan import registered, resources
 from ._registry import UNSET, _check_status
 from ._signatures import _hide_default, shape, signature
 
 
-@dataclass(frozen=True, slots=True)
-class Option:
-    """Make a parameter a named option. The long spelling follows its name."""
-
-    short: str | None = None
-    help: str = ""
-    env: str | None = None
-    prompt: str | None = None
-    hide_input: bool = False
-    confirmation: bool = False
-    path: bool | Literal["file", "directory"] = False
-    exists: bool = False
-    aliases: Sequence[str] = ()
-    negative: str | None = None
-    format: Literal["json"] | None = None
-    default: str | int | float | bool | None = UNSET
-
-    def __post_init__(self):
-        if (
-            self.default is not UNSET
-            and self.default is not None
-            and type(self.default) not in (str, int, float, bool)
-        ):
-            raise TypeError("Use a scalar or None for an option default.")
-        if isinstance(self.aliases, str):
-            raise TypeError("Supply a sequence of long aliases.")
-        object.__setattr__(self, "aliases", tuple(self.aliases))
-        names = self.aliases + (() if self.negative is None else (self.negative,))
-        if any(
-            not isinstance(name, str)
-            or not re.fullmatch("--[a-zA-Z][a-zA-Z0-9-]*", name)
-            for name in names
-        ):
-            raise ValueError("Use long option names such as --output-dir.")
-        if self.path not in (True, False, "file", "directory") or self.format not in (
-            None,
-            "json",
-        ):
-            raise ValueError("Use path='file', path='directory' or format='json'.")
-        if self.short is not None and (
-            not re.fullmatch("-[a-zA-Z]", self.short) or self.short == "-h"
-        ):
-            raise ValueError("Use a short option such as -s. Help reserves -h.")
-        if self.env is not None and not re.fullmatch(
-            "[a-zA-Z_][a-zA-Z_0-9]*", self.env
-        ):
-            raise ValueError("Use an environment variable name such as APP_REGION.")
-        if (self.hide_input or self.confirmation) and not self.prompt:
-            raise ValueError("Set prompt to enable masking or confirmation.")
+def _clamp(value, limits):
+    low, high = limits
+    if low is not None and value < low:
+        return type(value)(low)
+    if high is not None and value > high:
+        return type(value)(high)
+    return value
 
 
 @dataclass(frozen=True, slots=True)
-class Argument:
-    """Describe a required positional parameter without changing its spelling."""
-
-    help: str = ""
+class _Positional(Option):
+    sources: tuple[str, ...] = ()
+    passthrough: bool = False
 
 
 class _Usage(ValueError):
     pass
 
 
-def _named(kind, keyword, nullable, required):
-    return (
+def _named(kind, keyword, nullable, required, option):
+    return not isinstance(option, _Positional) and (
         keyword
         or not required
         or nullable
         or kind in ("strings", "integers", "floats", "booleans", "records")
     )
+
+
+def _flag(key, option):
+    if option and option.names:
+        return next(
+            (word for word in option.names if word.startswith("--")), option.names[0]
+        )
+    return "--" + key.replace("_", "-")
+
+
+def _exact_flags(options):
+    return {key: _flag(key, option) for key, option in options.items() if option.names}
 
 
 def validate_metadata(sig):
@@ -106,7 +78,7 @@ def validate_metadata(sig):
         parts = get_args(hint)
         if get_origin(hint) is Annotated:
             return any(
-                isinstance(item, (Option, Argument)) for item in parts[1:]
+                isinstance(item, (Option, Argument, _Mode)) for item in parts[1:]
             ) or nested(parts[0])
         return any(nested(part) for part in parts)
 
@@ -122,14 +94,512 @@ def validate_metadata(sig):
 
 
 def has_command_metadata(sig):
-    """Only explicit Option or Argument metadata opts a module command in."""
+    """Explicit CLI parameters opt a module command into named dispatch."""
     validate_metadata(sig)
     return any(
-        isinstance(item, (Option, Argument))
+        isinstance(item, (Option, Argument, _Mode))
         for param in sig.parameters.values()
         if get_origin(param.annotation) is Annotated
         for item in get_args(param.annotation)[1:]
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _Scalar:
+    """A command-line word with explicit Python validation before setup."""
+
+    annotation: object
+    default: object
+    label: str
+    convert: object = None
+    flag: str = ""
+    choices: tuple[str, ...] = ()
+    parse_default: bool = False
+    limit: "_Bounded | None" = None
+
+    def restore(self, values, key):
+        if key not in values:
+            if self.default is inspect.Parameter.empty:
+                return
+            values[key] = self.default
+            if not self.parse_default:
+                return
+        try:
+            if self.convert is not None:
+                values[key] = self.convert(values[key])
+            else:
+                from pydantic import TypeAdapter
+
+                values[key] = TypeAdapter(self.annotation).validate_python(values[key])
+        except _Usage:
+            raise
+        except Exception:  # noqa: BLE001 - converter errors can reveal private values
+            label = self.flag or key
+            raise _Usage(
+                f"Invalid value for '{label}': expected {self.label}."
+            ) from None
+
+
+def _duration(text):
+    from datetime import timedelta
+
+    match = re.fullmatch(
+        r"([+-]?)([0-9]+):([0-5][0-9]):([0-5][0-9])(?:\.([0-9]{1,6}))?", text
+    )
+    if not match:
+        raise ValueError
+    sign, hours, minutes, seconds, fraction = match.groups()
+    delta = timedelta(
+        hours=int(hours),
+        minutes=int(minutes),
+        seconds=int(seconds),
+        microseconds=int((fraction or "").ljust(6, "0")),
+    )
+    return -delta if sign == "-" else delta
+
+
+@dataclass(frozen=True, slots=True)
+class _Words:
+    """Bind CLI spellings without collapsing equal Python values like 1 and True."""
+
+    words: tuple[str, ...]
+    lookup: dict
+    folded: bool
+
+    def parse(self, word):
+        return self.lookup[word.casefold() if self.folded else word]
+
+    def accepts(self, value):
+        return any(
+            value is member
+            or type(value) is type(member)
+            and type(value) in (str, int, bool)
+            and value == member
+            for member in self.lookup.values()
+        )
+
+
+def _words(annotation, key, folded):
+    if isinstance(annotation, EnumType):
+        from ._enums import Choices
+
+        members = Choices(annotation, key).members
+    elif get_origin(annotation) is Literal:
+        values = get_args(annotation)
+        if not values or any(type(v) not in (str, int, bool) for v in values):
+            raise _Usage(f"{key}: use string, integer or boolean literals.")
+        members = {str(v): v for v in values}
+        if len(members) != len(values):
+            raise _Usage(f"{key}: ambiguous literal spellings.")
+    else:
+        return None
+    if any(not word.isprintable() for word in members):
+        raise _Usage(f"{key}: use printable choices.")
+    lookup = (
+        {word.casefold(): value for word, value in members.items()}
+        if folded
+        else members
+    )
+    if len(lookup) != len(members):
+        raise _Usage(f"{key}: ambiguous case-insensitive choices.")
+    return _Words(tuple(members), lookup, folded)
+
+
+def _choice_label(words):
+    return "|".join(
+        word if word and word.isprintable() and "|" not in word else repr(word)
+        for word in words
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Bounded:
+    """Reuse the scalar contract when a CLI parser or collection owns the wire type."""
+
+    base: type
+    rule: object
+    label: str
+
+    def validate(self, value, name):
+        try:
+            valid = self.rule.accepts(value)
+        except OverflowError:
+            raise _Usage(
+                f"Invalid value for '{name}': expected a signed 64-bit integer."
+            ) from None
+        if not valid:
+            raise _Usage(
+                f"Invalid value for '{name}': must be {self.rule.requirement()}."
+            )
+        return value
+
+
+def _bounded(annotation, key):
+    if get_origin(annotation) is not Annotated:
+        return None
+    from ._invariants import bounds
+
+    base, *metadata = get_args(annotation)
+    if not isinstance(base, type) or base is bool or not issubclass(base, (int, float)):
+        return None
+    number = int if issubclass(base, int) else float
+    result = bounds(number, metadata, key)
+    if not result:
+        return None
+    rule, _, description = result
+    return _Bounded(base, rule, _range_help(base.__name__, description))
+
+
+def _scalar(param, hint):
+    if hint and hint.parser is not None:
+        target = param.annotation
+        metadata = ()
+        if get_origin(target) is Annotated:
+            target, *metadata = get_args(target)
+        optional = (
+            get_origin(target) in (Union, UnionType)
+            and type(None) in get_args(target)
+            and len(get_args(target)) == 2
+        )
+        if optional:
+            target = next(t for t in get_args(target) if t is not type(None))
+        limit = None
+        if metadata:
+            limit = _bounded(Annotated[target, *metadata], param.name)
+            if limit is None:
+                raise _Usage(f"{param.name}: use a numeric range with a custom parser.")
+        if not isinstance(target, type) or target is Any or target is param.empty:
+            raise _Usage(f"{param.name}: annotate the parser's result type.")
+        if (
+            param.default is not param.empty
+            and param.default is not None
+            and type(param.default) is not str
+            and not isinstance(param.default, target)
+        ):
+            raise _Usage(f"{param.name}: use a text or typed parser default.")
+
+        def parse_word(value):
+            result = hint.parser(value)
+            if optional and result is None:
+                return None
+            if not isinstance(result, target) or (
+                target is int and type(result) is bool
+            ):
+                raise TypeError
+            if isinstance(result, float) and not math.isfinite(result):
+                raise ValueError
+            return result
+
+        return _Scalar(
+            target,
+            param.default,
+            limit.label if limit else target.__name__,
+            parse_word,
+            limit=limit,
+            parse_default=type(param.default) is str,
+        )
+
+    annotation = param.annotation
+    folded = bool(hint and not hint.case_sensitive)
+    if folded and get_origin(annotation) in (list, tuple, set, frozenset):
+        if hint.formats:
+            raise _Usage(f"{param.name}: formats requires datetime.")
+        return None
+    if folded or (
+        get_origin(annotation) is Literal
+        and any(type(v) is not str for v in get_args(annotation))
+    ):
+        if hint and hint.formats:
+            raise _Usage(f"{param.name}: formats requires datetime.")
+        choices = _words(annotation, param.name, folded)
+        if choices is None:
+            raise _Usage(
+                f"{param.name}: case_sensitive=False needs an Enum or Literal."
+            )
+        if param.default is not param.empty and not choices.accepts(param.default):
+            raise _Usage(f"{param.name}: use a declared choice as the default.")
+        label = "<" + _choice_label(choices.words) + ">"
+        if folded:
+            label += " (case insensitive)"
+        return _Scalar(
+            annotation, param.default, label, choices.parse, choices=choices.words
+        )
+
+    if hint and hint.formats:
+        from datetime import datetime
+
+        if param.annotation is not datetime:
+            raise _Usage(f"{param.name}: formats requires datetime.")
+
+        def parse(value):
+            for fmt in hint.formats:
+                try:
+                    return datetime.strptime(value, fmt)
+                except ValueError:
+                    continue
+            raise _Usage(f"Invalid value for '{param.name}': does not match {formats}.")
+
+        formats = ", ".join(map(repr, hint.formats))
+        return _Scalar(
+            datetime,
+            param.default,
+            "<" + console._diagnostic("|".join(hint.formats)) + ">",
+            parse,
+        )
+
+    annotation = param.annotation
+    base = annotation
+    metadata = ()
+    if get_origin(annotation) is Annotated:
+        base, *metadata = get_args(annotation)
+    if not isinstance(base, type):
+        return None
+    if not metadata:
+        if base.__module__ == "datetime":
+            from datetime import timedelta
+
+            if base is timedelta:
+                if (
+                    param.default is not param.empty
+                    and type(param.default) is not timedelta
+                ):
+                    raise _Usage(f"{param.name}: expected a timedelta default.")
+                return _Scalar(annotation, param.default, "HH:MM:SS", _duration)
+        if base is bytes:
+            return _Scalar(
+                annotation, param.default, "<bytes> (UTF-8 text)", str.encode
+            )
+        if base.__module__ == "ipaddress":
+            from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
+
+            if base in (IPv4Address, IPv4Network, IPv6Address, IPv6Network):
+                return _Scalar(annotation, param.default, base.__name__, base)
+    # Opt in only for explicit scalar types. Leave portable numeric bounds
+    # and mixed Hug metadata on the existing native validation path.
+    if base.__module__ in ("pydantic.networks", "pydantic.types"):
+        if base.__name__ not in {
+            "ByteSize",
+            "EmailStr",
+            "SecretStr",
+            "SecretBytes",
+            "HttpUrl",
+            "AnyHttpUrl",
+            "AnyUrl",
+            "PostgresDsn",
+            "IPvAnyAddress",
+            "IPvAnyNetwork",
+            "PastDate",
+            "FutureDate",
+            "AwareDatetime",
+            "NaiveDatetime",
+        }:
+            return None
+    elif not (
+        base in (str, int, float, bytes)
+        and any(
+            type(item).__module__
+            in ("pydantic.functional_validators", "pydantic.types")
+            and type(item).__name__ in ("AfterValidator", "EncodedBytes")
+            for item in metadata
+        )
+    ):
+        return None
+    if not all(
+        type(item).__module__
+        in ("pydantic.functional_validators", "pydantic.types", "annotated_types")
+        for item in metadata
+    ):
+        raise _Usage(f"{param.name}: do not mix scalar validators with other metadata.")
+    return _Scalar(annotation, param.default, base.__name__)
+
+
+def _tuple_item(annotation, value, name):
+    """Restore a mixed tuple after the native parser has bound its words."""
+    if isinstance(annotation, _Bounded):
+        return annotation.validate(_tuple_item(annotation.base, value, name), name)
+    if annotation is str:
+        return value
+    if annotation is Path:
+        return Path(value)
+    if annotation is bool:
+        return _native.command_boolean(value)
+    if annotation is int and re.fullmatch(r"[+-]?[0-9]+", value):
+        number = int(value)
+        if -(1 << 63) <= number < (1 << 63):
+            return number
+    if annotation is float:
+        return _finite_number(value)
+    if isinstance(annotation, _Words):
+        return annotation.parse(value)
+    raise ValueError
+
+
+@dataclass(frozen=True, slots=True)
+class _Collection:
+    """Restore typed CLI collections before setup or command effects."""
+
+    item: type
+    container: type
+    default: object
+    count: int | None
+    members: _Words | None
+    columns: tuple = ()
+    rows: bool = False
+    flag: str = ""
+    limit: _Bounded | None = None
+
+    def restore(self, values, key):
+        if key not in values:
+            if self.default is not inspect.Parameter.empty and self.default is not None:
+                values[key] = self.container(self.default)
+            return
+        items = values[key]
+        if self.count and len(items) != self.count:
+            raise _Usage(f"Argument '{key}' takes {self.count} values.")
+        if self.columns:
+            width = len(self.columns)
+            if len(items) % width:
+                raise _Usage(
+                    f"{key}: {width} values are required, but {len(items) % width} given."
+                )
+            rows = []
+            for start in range(0, len(items), width):
+                row = []
+                for index, annotation in enumerate(self.columns):
+                    try:
+                        row.append(
+                            _tuple_item(
+                                annotation, items[start + index], self.flag or key
+                            )
+                        )
+                    except _Usage:
+                        raise
+                    except (ValueError, KeyError, OverflowError):
+                        raise _Usage(
+                            f"Invalid value for '{self.flag or key}': expected {_column_label(annotation)} at position {index + 1}."
+                        ) from None
+                rows.append(tuple(row))
+            values[key] = self.container(rows) if self.rows else rows[0]
+            return
+        if self.members:
+            try:
+                items = [self.members.parse(item) for item in items]
+            except KeyError:
+                raise _Usage(
+                    f"Invalid value for '{self.flag or key}': choose from {', '.join(self.members.words)}."
+                ) from None
+        elif self.item is Path:
+            items = [Path(item) for item in items]
+        if self.limit:
+            for item in items:
+                self.limit.validate(item, self.flag or key)
+        values[key] = self.container(items)
+
+
+def _column_label(column):
+    if isinstance(column, _Bounded):
+        return column.base.__name__
+    return (
+        _choice_label(column.words) if isinstance(column, _Words) else column.__name__
+    )
+
+
+def _matches(column, value):
+    if isinstance(column, _Bounded):
+        try:
+            return type(value) is column.base and column.rule.accepts(value)
+        except OverflowError:
+            return False
+    if isinstance(column, _Words):
+        return column.accepts(value)
+    return isinstance(value, Path) if column is Path else type(value) is column
+
+
+def _collection(param, hint):
+    folded = bool(hint and not hint.case_sensitive)
+    base = param.annotation
+    if (
+        get_origin(base) in (Union, UnionType)
+        and len(get_args(base)) == 2
+        and type(None) in get_args(base)
+        and param.default is None
+    ):
+        base = next(arg for arg in get_args(base) if arg is not type(None))
+    container, items = get_origin(base), get_args(base)
+    if container not in (list, tuple, set, frozenset) or not items:
+        return None
+    item = items[0]
+    count = None
+    columns = ()
+    rows = False
+    if container is tuple and items != (item, Ellipsis):
+        count = len(items)
+        if not all(t is item for t in items):
+            columns = items
+    elif len(items) != (2 if container is tuple else 1):
+        return None
+    elif get_origin(item) is tuple and container in (list, tuple):
+        columns = get_args(item)
+        if not columns or Ellipsis in columns:
+            raise _Usage(f"{param.name}: repeated tuples need a fixed width.")
+        rows = True
+    default = param.default
+    if columns:
+        columns = tuple(
+            _words(t, param.name, folded) or _bounded(t, param.name) or t
+            for t in columns
+        )
+        if folded and not any(isinstance(t, _Words) for t in columns):
+            raise _Usage(
+                f"{param.name}: case_sensitive=False needs an Enum or Literal."
+            )
+        if any(
+            t not in (str, int, float, bool, Path)
+            and not isinstance(t, (_Words, _Bounded))
+            for t in columns
+        ):
+            raise _Usage(f"{param.name}: expected scalar tuple elements.")
+        if (
+            default is not param.empty
+            and default is not None
+            and (
+                type(default) is not container
+                or any(
+                    not isinstance(row, tuple)
+                    or len(row) != len(columns)
+                    or any(
+                        not _matches(t, v) for v, t in zip(row, columns, strict=True)
+                    )
+                    for row in (default if rows else [default])
+                )
+            )
+        ):
+            raise _Usage(f"{param.name}: expected a matching tuple default.")
+        return _Collection(str, container, default, count, None, columns, rows)
+    limit = _bounded(item, param.name)
+    if limit:
+        item = limit.base
+    members = _words(item, param.name, folded)
+    if folded and not members:
+        raise _Usage(f"{param.name}: case_sensitive=False needs an Enum or Literal.")
+    if (
+        not members
+        and not limit
+        and item is not Path
+        and not (container is not list and item in (int, float, str, bool))
+    ):
+        return None
+    if (
+        default is not param.empty
+        and default is not None
+        and (
+            type(default) is not container
+            or (count and len(default) != count)
+            or any(not _matches(limit or members or item, value) for value in default)
+        )
+    ):
+        raise _Usage(f"{param.name}: expected a matching collection default.")
+    return _Collection(item, container, default, count, members, limit=limit)
 
 
 def _plan(function, bridge, entry=None, sig=None):
@@ -142,6 +612,8 @@ def _plan(function, bridge, entry=None, sig=None):
         _check_status(entry, sig.return_annotation, entry.result_origin)
     hints = dict(entry.command_options) if entry else {}
     paths = set()
+    conversions = {}
+    files = _Files()
     params = []
     for param in sig.parameters.values():
         # Root callbacks previously ran without arguments. Keep unannotated
@@ -159,11 +631,17 @@ def _plan(function, bridge, entry=None, sig=None):
         if entry and param.annotation is list and param.default is None:
             param = param.replace(annotation=list[str] | None)
         base = param.annotation
+        others = []
         if get_origin(base) is Annotated:
             base, *metadata = get_args(base)
-            others = []
             for item in metadata:
-                if isinstance(item, (Option, Argument)):
+                if isinstance(item, _Mode):
+                    if not entry or param.name in files or param.name.startswith("_"):
+                        raise _Usage(
+                            f"{param.name}: use one file mode on a public command input."
+                        )
+                    files[param.name] = item.mode
+                elif isinstance(item, (Option, Argument)):
                     if param.name in hints:
                         raise _Usage(
                             f"{param.name}: declare only one Argument or Option."
@@ -175,6 +653,82 @@ def _plan(function, bridge, entry=None, sig=None):
                 annotation=Annotated[base, *others] if others else base
             )
         hint = hints.get(param.name)
+        if (
+            isinstance(hint, Argument)
+            and hint.passthrough
+            and (
+                entry is None
+                or param.annotation != list[str]
+                or param.default is not param.empty
+                or param.name in entry.defaults
+                or hint.default_factory is not None
+                or hint.parser is not None
+                or hint.path
+                or hint.exists
+                or hint.formats
+            )
+        ):
+            raise _Usage(
+                f"{param.name}: passthrough needs a plain list[str] without defaults."
+            )
+        if isinstance(hint, Option):
+            hint.check_group(param.name)
+        if hint and (hint.default_factory is not None or hint.parser is not None):
+            if not entry or param.name in files or getattr(hint, "format", None):
+                raise _Usage(
+                    f"{param.name}: use input hooks on ordinary command values."
+                )
+            if hint.default_factory is not None and (
+                param.default is not param.empty
+                or param.name in entry.defaults
+                or getattr(hint, "default", UNSET) is not UNSET
+            ):
+                raise _Usage(f"{param.name}: choose a factory or a default.")
+        if (
+            hint
+            and not hint.case_sensitive
+            and (not entry or hint.formats or param.name in files)
+        ):
+            raise _Usage(
+                f"{param.name}: use case_sensitive=False only on command choices."
+            )
+        if hint and hint.atomic:
+            mode = files.get(param.name)
+            if mode == "a":
+                raise _Usage(
+                    f"{param.name}: Appending to an existing file is not supported with atomic replacement."
+                )
+            if mode == "x":
+                raise _Usage(
+                    f"{param.name}: exclusive creation cannot replace an existing file. Use TextOutput for atomic replacement."
+                )
+            if mode not in ("w", "wb"):
+                raise _Usage(
+                    f"{param.name}: Atomic writes only make sense with `w`-mode. Use TextOutput or BinaryOutput."
+                )
+            files.atomic.add(param.name)
+        if param.name in files:
+            if (
+                others
+                or param.default is not param.empty
+                or param.name in entry.defaults
+                or (
+                    hint
+                    and (
+                        hint.path
+                        or hint.exists
+                        or hint.formats
+                        or getattr(hint, "default", UNSET) is not UNSET
+                    )
+                )
+            ):
+                raise _Usage(
+                    f"{param.name}: use a required file stream without extra conversions."
+                )
+            paths.add(param.name)
+            param = param.replace(annotation=str)
+        if hint and hint.formats and (entry is None or getattr(hint, "format", None)):
+            raise _Usage(f"{param.name}: formats requires a datetime command input.")
         if isinstance(hint, Option) and hint.format == "json":
             if param.annotation != base:
                 raise _Usage(
@@ -195,6 +749,45 @@ def _plan(function, bridge, entry=None, sig=None):
                     f"{param.name}: use format='json' with dict or dict[str, Any]."
                 )
             param = param.replace(annotation=str | None if nullable else str)
+        if entry and (scalar := _scalar(param, hint)):
+            if (
+                param.name in entry.defaults
+                or getattr(hint, "default", UNSET) is not UNSET
+            ):
+                raise _Usage(f"{param.name}: declare the typed default in Python.")
+            if isinstance(hint, Option) and (hint.path or hint.exists or hint.format):
+                raise _Usage(
+                    f"{param.name}: do not mix path or JSON conversion with scalar validators."
+                )
+            conversions[param.name] = scalar
+            if param.default is param.empty:
+                param = param.replace(annotation=str)
+            else:
+                param = param.replace(annotation=str | None, default=None)
+        elif entry and (collection := _collection(param, hint)):
+            if isinstance(hint, Option) and (hint.path or hint.exists or hint.prompt):
+                raise _Usage(
+                    f"{param.name}: use a scalar for path checks or prompt input."
+                )
+            if (
+                param.name in entry.defaults
+                or getattr(hint, "default", UNSET) is not UNSET
+            ):
+                raise _Usage(f"{param.name}: declare the collection default in Python.")
+            if collection.rows and not (
+                isinstance(hint, Option) or param.kind == param.KEYWORD_ONLY
+            ):
+                raise _Usage(f"{param.name}: declare repeated tuples as an option.")
+            conversions[param.name] = collection
+            wire = list[
+                str
+                if collection.members or collection.item is Path
+                else collection.item
+            ]
+            if param.default is param.empty:
+                param = param.replace(annotation=wire)
+            else:
+                param = param.replace(annotation=wire | None, default=None)
         if base is Path or base == (Path | None):
             paths.add(param.name)
         params.append(param)
@@ -208,7 +801,12 @@ def _plan(function, bridge, entry=None, sig=None):
             raise _Usage("Use Option(default=...) on a command parameter.")
         entry = replace(entry, defaults={**option_defaults, **entry.defaults})
     handler, name, doc, fields = _handler(
-        function, sig.replace(parameters=params), "command", entry, bridge
+        function,
+        sig.replace(parameters=params),
+        "command",
+        entry,
+        bridge,
+        command_files=files,
     )
     if unknown := hints.keys() - {f[0] for f in fields}:
         raise _Usage(
@@ -225,42 +823,173 @@ def _plan(function, bridge, entry=None, sig=None):
             reserved.add("--null-" + flag[2:])
         if kind == "bool" and not required:
             reserved.add("--no-" + flag[2:])
+    variadic = False
     for index, description in enumerate(fields):
         key, kind, choices, default, keyword, nullable, required = description
+        if key in conversions:
+            nullable = False
+            conversion = conversions[key]
+            if isinstance(conversion, _Collection):
+                choices = list(conversion.members.words) if conversion.members else []
         hint = hints.get(key)
         keyword = keyword or isinstance(hint, Option) or entry is None
-        if isinstance(hint, Argument):
-            if _named(kind, keyword, nullable, required):
-                raise _Usage(f"{key}: use Argument on a required positional parameter.")
-            hint = Option(help=hint.help)
+        positional = sig.parameters.get(key)
+        before_slash = (
+            positional is not None and positional.kind == positional.POSITIONAL_ONLY
+        )
+        # A fixed tuple binds one group of positional words. Make this
+        # explicit even when another parameter accepts repeated options.
+        fixed = isinstance(conversions.get(key), _Collection) and conversions[key].count
+        if isinstance(hint, Argument) or (
+            (before_slash or (required and fixed)) and not keyword and hint is None
+        ):
+            if keyword or kind == "records" or (not required and not before_slash):
+                raise _Usage(
+                    f"{key}: use Argument on a scalar positional parameter. Put defaults before /."
+                )
+            marker = hint or Argument()
+            sources = (marker.env,) if isinstance(marker.env, str) else marker.env or ()
+            if kind in ("strings", "integers", "floats", "booleans") and sources:
+                raise _Usage(f"{key}: environment fallback needs a scalar argument.")
+            if marker.passthrough:
+                if len(fields) != 1 or kind != "strings":
+                    raise _Usage(
+                        f"{key}: passthrough must be the only public command input."
+                    )
+                required = False
+                default = []
+            hint = _Positional(
+                passthrough=marker.passthrough,
+                help=marker.help,
+                atomic=marker.atomic,
+                metavar=marker.metavar,
+                panel=marker.panel,
+                default_label=marker.default_label,
+                hidden=marker.hidden,
+                show_env=marker.show_env,
+                show_choices=marker.show_choices,
+                case_sensitive=marker.case_sensitive,
+                clamp=marker.clamp,
+                default_factory=marker.default_factory,
+                parser=marker.parser,
+                sources=sources,
+                check=marker.check,
+                suggest=marker.suggest,
+                path=marker.path,
+                exists=marker.exists,
+                readable=marker.readable,
+                writable=marker.writable,
+                resolve=marker.resolve,
+            )
+        named = _named(kind, keyword, nullable, required, hint)
+        if named and key in conversions:
+            conversions[key] = replace(conversions[key], flag=_flag(key, hint))
+        if not named:
+            repeated = kind in ("strings", "integers", "floats", "booleans")
+            if variadic and (not required or repeated):
+                raise _Usage(
+                    f"{key}: only required scalars may follow a variadic argument."
+                )
+            variadic |= repeated
         if key in paths and not (hint and hint.path):
             hint = replace(hint or Option(), path=True)
+        if key in files:
+            direction = "stdin" if files[key].startswith("r") else "stdout"
+            guidance = (
+                "Replace a file atomically."
+                if key in files.atomic
+                else f"Use - for {direction}."
+            )
+            hint = replace(hint, help=f"{hint.help} {guidance}".strip())
         if hint:
-            if (hint.exists or hint.path) and (kind != "str" or hint.format):
+            if hint.clamp is not None:
+                conversion = conversions.get(key)
+                numeric = (
+                    conversion.annotation.__name__
+                    if isinstance(conversion, _Scalar)
+                    and conversion.annotation in (int, float)
+                    else kind
+                )
+                if numeric not in ("int", "float") or hint.count:
+                    raise _Usage(f"{key}: use clamp on a plain numeric parameter.")
+                if numeric == "int" and any(
+                    type(bound) is float for bound in hint.clamp
+                ):
+                    raise _Usage(f"{key}: use integer clamp limits for an integer.")
+                if (
+                    default is not None
+                    and not required
+                    and _clamp(default, hint.clamp) != default
+                ):
+                    raise _Usage(f"{key}: the default must be inside the clamp limits.")
+            if (
+                hint.default_label is not None
+                and required
+                and hint.default_factory is None
+            ):
+                raise _Usage(f"{key}: only optional parameters have a default label.")
+            if not hint.case_sensitive and hint.suggest:
+                raise _Usage(f"{key}: choices already supply suggestions.")
+            if (hint.exists or hint.path) and (
+                kind != "str" or hint.format or key in conversions
+            ):
                 raise _Usage(f"{key}: path checks need Path or str.")
-            if hint.negative and (kind != "bool" or required):
+            if hint.check is not None and (
+                key in conversions
+                or hint.path
+                or hint.format
+                or choices
+                or (
+                    kind not in ("str", "int", "float", "bool")
+                    and not (isinstance(hint, _Positional) and hint.passthrough)
+                )
+            ):
+                raise _Usage(f"{key}: use a check on a plain scalar option.")
+            if hint.suggest and (
+                kind not in ("str", "strings")
+                or hint.path
+                or hint.format
+                or choices
+                or hint.hide_input
+                or _hide_default(key)
+            ):
+                raise _Usage(
+                    f"{key}: only public free-text options accept suggestions."
+                )
+            if hint.count and (kind != "int" or required or nullable):
+                raise _Usage(f"{key}: count needs an integer with a default.")
+            if hint.negative is not None and (kind != "bool" or required):
                 raise _Usage(f"{key}: negative requires an optional boolean flag.")
             options[key] = hint
             flag = "--" + key.replace("_", "-")
-            names = list(hint.aliases)
+            names = list(hint.names or hint.aliases)
+            if hint.names:
+                if flag in hint.names:
+                    names.remove(flag)
+                else:
+                    aliases[flag] = None
             if hint.short:
                 names.append(hint.short)
-            if hint.negative:
-                names.append(hint.negative)
+            names.extend(hint.negative_names)
+            # The binder uses --no-NAME internally. A replacement spelling
+            # must not leave that internal flag accessible through argv.
+            inverse = "--no-" + flag[2:]
+            if (
+                kind == "bool"
+                and not required
+                and inverse not in _negative_flags(hint, flag[2:])
+            ):
+                aliases[inverse] = None
             for alias in names:
-                if (
-                    alias in reserved
-                    or alias in aliases
-                    or (entry is None and alias == "--no-input")
-                ):
+                if alias in reserved or alias in aliases or alias == "--no-input":
                     label = "short option" if len(alias) == 2 else "option"
                     raise _Usage(f"Conflicting {label} {alias}.")
-                aliases[alias] = "--no-" + flag[2:] if alias == hint.negative else flag
+                aliases[alias] = inverse if alias in hint.negative_names else flag
         fields[index] = key, kind, choices, default, keyword, nullable, required
     plan = (handler, name, doc, fields)
     if error := _native.check_plan(plan, True):
         raise _Usage(error)
-    return plan, options, aliases
+    return plan, options, aliases, conversions, files
 
 
 def _command_plan(entry, bridge, sig=None):
@@ -270,56 +999,341 @@ def _command_plan(entry, bridge, sig=None):
         raise _Usage(f"{entry.name}: {error}") from None
 
 
-def _labels(fields, options):
+def _command_help(entry, bridge, sig, prog, standalone):
+    """Keep display plans separate from every path that can run a command."""
+    if sig is None:
+        try:
+            sig = signature(entry.function, entry)
+        except (TypeError, ValueError, _native.PlanError) as error:
+            raise _Usage(f"{entry.name}: {error}") from None
+    try:
+        plan, options, _, conversions, _ = _command_plan(entry, bridge, sig)
+    except _Usage as error:
+        # Some commands supply a string placeholder for a non-text input.
+        # Only explicitly declared CLI inputs can be described without it.
+        params = []
+        removed = False
+        for param in sig.parameters.values():
+            if (
+                type(param.default) is str
+                and not param.name.startswith("_")
+                and param.name not in entry.defaults
+                and get_origin(param.annotation) is Annotated
+                and get_args(param.annotation)[0] is not str
+                and any(
+                    (
+                        (isinstance(marker, Option) and marker.default is UNSET)
+                        or (
+                            isinstance(marker, Argument)
+                            and param.kind == param.POSITIONAL_ONLY
+                        )
+                    )
+                    and marker.default_factory is None
+                    for marker in get_args(param.annotation)[1:]
+                )
+            ):
+                param = param.replace(default=param.empty)
+                removed = True
+            params.append(param)
+        if not removed:
+            raise
+        try:
+            display = sig.replace(parameters=params)
+            plan, options, _, conversions, _ = _command_plan(entry, bridge, display)
+        except ValueError:
+            raise error from None
+        print(
+            "Invalid command declaration. Showing help without text defaults. Fix the defaults before running.",
+            file=sys.stderr,
+        )
+    _help(
+        plan,
+        options,
+        prog,
+        conversions,
+        entry,
+        standalone=standalone,
+        parameters=sig.parameters,
+    )
+    return 0
+
+
+def _argument_help(doc, fields):
+    """Move a simple final Args section onto the matching help lines."""
+    lines = doc.splitlines()
+    if lines.count("Args:") != 1:
+        return doc, {}
+    start = lines.index("Args:")
+    names = {field[0] for field in fields}
+    descriptions = {}
+    for line in lines[start + 1 :]:
+        key, _, text = line.strip().partition(": ")
+        if key not in names or key in descriptions or not text.strip():
+            # Leave complex sections intact, including continuation lines.
+            return doc, {}
+        descriptions[key] = text.strip()
+    if not descriptions:
+        return doc, {}
+    return "\n".join(lines[:start]).rstrip(), descriptions
+
+
+def _render_help(text, markup, *, plain=False):
+    """Render authored prose only. Argument values and labels stay literal."""
+    if not text or not markup:
+        return text
+    try:
+        from rich.console import Console
+        from rich.errors import MarkupError
+    except ImportError:
+        raise _Usage(
+            "Install rich to render formatted help, or omit markup=."
+        ) from None
+
+    output = Console(
+        file=sys.stdout,
+        force_terminal=not plain and sys.stdout.isatty(),
+        highlight=False,
+    )
+    try:
+        with output.capture() as capture:
+            if markup == "markdown":
+                from rich.emoji import Emoji
+                from rich.markdown import Markdown
+
+                output.print(Markdown(Emoji.replace(text)))
+            else:
+                output.print(text, markup=True)
+        return "\n".join(line.rstrip() for line in capture.get().splitlines()).strip()
+    except MarkupError:
+        raise _Usage("Check the markup in the command help text.") from None
+
+
+def _range_help(kind, choices):
+    encoded, guidance = choices
+    limits = json.loads(encoded)
+    interval = "x"
+    if "ge" in limits:
+        interval = f"{limits['ge']}<=x"
+    elif "gt" in limits:
+        interval = f"{limits['gt']}<x"
+    if "le" in limits:
+        interval += f"<={limits['le']}"
+    elif "lt" in limits:
+        interval += f"<{limits['lt']}"
+    return f"<{kind.removeprefix('range_')} range> {interval}. {guidance}"
+
+
+def _choice_type(annotation):
+    """Describe the declared type without listing its accepted values."""
+    if get_origin(annotation) in (Union, UnionType):
+        members = [t for t in get_args(annotation) if t is not type(None)]
+        return _choice_type(members[0]) if len(members) == 1 else "choice"
+    if get_origin(annotation) is Literal:
+        types = {type(value) for value in get_args(annotation)}
+        return types.pop().__name__ if len(types) == 1 else "choice"
+    if isinstance(annotation, EnumType):
+        return annotation.__name__
+    if get_origin(annotation) in (list, set, frozenset, tuple):
+        container = get_origin(annotation).__name__
+        elements = get_args(annotation)
+        if container == "tuple" and Ellipsis not in elements:
+            return ",".join(_choice_type(t) for t in elements)
+        return f"{container}[{_choice_type(elements[0])}]"
+    return getattr(annotation, "__name__", "value")
+
+
+def _labels(
+    fields,
+    options,
+    conversions=None,
+    *,
+    descriptions=None,
+    panels,
+    markup=None,
+    parameters=None,
+):
     positionals = []
     flags = []
     for key, kind, choices, default, keyword, nullable, required in fields:
         option = options.get(key, Option())
         flag = key.replace("_", "-")
-        named = _named(kind, keyword, nullable, required)
-        label = f"--{flag}" if named else key
+        named = _named(kind, keyword, nullable, required, option)
+        if option.hidden:
+            continue
+        label = (
+            (", ".join(option.names) or f"--{flag}") if named else option.metavar or key
+        )
         if option.short:
             label = f"{option.short}, {label}"
         if option.aliases:
             label += ", " + ", ".join(option.aliases)
-        if kind == "bool" and not required:
-            label += " / " + (option.negative or f"--no-{flag}")
+        conversion = conversions.get(key) if conversions else None
+        param = parameters.get(key) if parameters else None
+        annotation = param.annotation if param else None
+        metadata = ()
+        if get_origin(annotation) is Annotated:
+            annotation, *metadata = get_args(annotation)
+        if named and option.metavar:
+            label += " " + option.metavar
+        elif not option.show_choices and (
+            (kind in ("str", "strings") and choices)
+            or getattr(conversion, "choices", ())
+            or (
+                isinstance(conversion, _Collection)
+                and (
+                    conversion.members
+                    or any(isinstance(c, _Words) for c in conversion.columns)
+                )
+            )
+        ):
+            label += " <" + console._diagnostic(_choice_type(annotation)) + ">"
+            if isinstance(conversion, _Collection) and (
+                conversion.count or conversion.rows
+            ):
+                label += "..."
+        elif isinstance(conversion, _Scalar):
+            label += " " + conversion.label
+        elif isinstance(conversion, _Collection) and conversion.limit:
+            label += " " + conversion.limit.label + " (repeatable)"
+        elif isinstance(conversion, _Collection) and (
+            conversion.columns or conversion.count
+        ):
+            columns = (
+                conversion.columns
+                or (conversion.members or conversion.item,) * conversion.count
+            )
+            parts = ",".join(
+                _choice_label(tuple(w.casefold() for w in column.words))
+                if isinstance(column, _Words) and column.folded
+                else _column_label(column)
+                for column in columns
+            )
+            if conversion.rows:
+                parts = f"{conversion.container.__name__}[tuple[{parts}]]"
+            label += f" <{parts}>..."
+            for index, column in enumerate(columns, 1):
+                if isinstance(column, _Bounded):
+                    label += f" (value {index}: {column.rule.requirement()})"
+            if conversion.rows:
+                label += " (repeatable)"
+        elif named and kind == "bool" and not required:
+            if negatives := _negative_flags(option, flag):
+                label += " / " + ", ".join(negatives)
+        elif option.count:
+            label += " (repeat to increase)"
         elif option.format:
             label += " JSON OBJECT"
         elif option.path and kind == "str" and not choices:
-            label += " PATH"
+            if option.path == "directory":
+                label += " <dir>"
+            elif option.path == "file":
+                label += " <file>"
+            elif any(isinstance(m, _Mode) for m in metadata):
+                mode = next(m.mode for m in metadata if isinstance(m, _Mode))
+                label += (
+                    " <"
+                    + {
+                        "r": "TextInput",
+                        "rb": "BinaryInput",
+                        "w": "TextOutput",
+                        "wb": "BinaryOutput",
+                        "a": "TextAppend",
+                        "x": "TextExclusive",
+                    }[mode]
+                    + ">"
+                )
+            elif annotation is str and option.resolve:
+                label += " <str> (resolved path)"
+            elif annotation is Path and named:
+                label += " <path>"
+            else:
+                label += " PATH"
+        elif kind in ("strings", "integers", "floats", "booleans"):
+            container = (
+                conversion.container.__name__
+                if isinstance(conversion, _Collection)
+                else "list"
+            )
+            elements = (
+                _choice_label(choices)
+                if choices
+                else (
+                    "Path"
+                    if isinstance(conversion, _Collection) and conversion.item is Path
+                    else {
+                        "strings": "str",
+                        "integers": "int",
+                        "floats": "float",
+                        "booleans": "bool",
+                    }[kind]
+                )
+            )
+            if container == "tuple":
+                elements += ", ..."
+            label += f" <{container}[{elements}]> (repeatable)"
         elif kind == "str" and choices:
-            label += " {" + ", ".join(repr(c) for c in choices) + "}"
-        elif kind in ("range_int", "range_float", "length_str"):
+            label += " <" + _choice_label(choices) + ">"
+        elif kind == "length_str":
             label += " " + choices[1]
+        elif kind in ("range_int", "range_float"):
+            label += " " + _range_help(kind, choices)
         else:
             label += " " + {
-                "strings": "TEXT (repeatable)",
-                "integers": "INT (repeatable)",
-                "floats": "FLOAT (repeatable)",
-                "booleans": "BOOL (repeatable)",
+                "str": "<str>",
+                "int": "<int>",
+                "float": "<float>",
+                "datetime": "<datetime>",
                 "records": "JSON ARRAY",
             }.get(kind, kind.upper())
+        if isinstance(conversion, _Collection) and not option.case_sensitive:
+            label += " (case insensitive)"
+        if option.clamp is not None:
+            low, high = option.clamp
+            limits = [f"min {low}"] if low is not None else []
+            if high is not None:
+                limits.append(f"max {high}")
+            label += f" (clamp to {', '.join(limits)})"
         if nullable:
             label += f" / --null-{flag}"
-        if required:
-            label += " (required)"
+        if isinstance(conversion, _Collection) and conversion.count:
+            label += f" (exactly {conversion.count} values)"
+        if isinstance(option, _Positional) and option.passthrough:
+            label += " [accepts flags, use -- for literal help flags]"
+        elif option.default_factory is not None:
+            label += f" [default: ({option.default_label or 'dynamic'})]"
+        elif required:
+            label += " [required]"
+        elif option.default_label is not None:
+            label += f" [default: ({option.default_label})]"
+        elif conversion:
+            label += " (default hidden)"
+        elif (
+            kind == "str"
+            and choices
+            and option.show_choices
+            and type(default) is str
+            and not _hide_default(key)
+            and not option.hide_input
+        ):
+            label += " [default: " + _choice_label([default]) + "]"
         elif (
             not _hide_default(key)
             and not option.hide_input
-            and (
-                default is None
-                or type(default) in (int, float, bool)
-                or kind == "str"
-                and choices
-            )
+            and (default is None or type(default) in (int, float, bool))
         ):
             label += f" (default {default!r})"
         else:
             label += " (default hidden)"
-        if option.env:
-            label += f" [env {option.env}]"
-        (flags if named else positionals).append(f"  {label}  {option.help}".rstrip())
+        if option.show_env and isinstance(option, _Positional) and option.sources:
+            label += " [env var: " + ", ".join(option.sources) + "]"
+        if option.show_env and option.env:
+            label += f" [env var: {option.env}]"
+        help_text = option.help or (descriptions or {}).get(key, "")
+        help_text = _render_help(help_text, markup)
+        rows = flags if named else positionals
+        if option.panel:
+            rows = panels.setdefault(option.panel, [])
+        rows.append(f"  {label}  {help_text}".rstrip())
     return positionals, flags
 
 
@@ -329,20 +1343,74 @@ def _output(*parts, sep=" "):
     return _print_command(None, 0, sep.join(map(str, parts)))
 
 
-def _help(plan, options, prog):
+def _print_panels(panels):
+    for title, rows in panels.items():
+        if rows:
+            _output(f"\n{title}:", *rows, sep="\n")
+
+
+def _help(
+    plan,
+    options,
+    prog,
+    conversions,
+    entry,
+    *,
+    standalone=False,
+    parameters=None,
+):
     _, name, doc, fields = plan
-    positionals, flags = _labels(fields, options)
-    _output(
-        f"Usage: {prog} {name} [OPTIONS]", *(line.split()[0] for line in positionals)
+    markup = entry.command_markup
+    version = entry.command_version
+    if entry.command_help is not None:
+        doc = entry.command_help
+    doc, descriptions = _argument_help(doc.partition("\f")[0].rstrip(), fields)
+    doc = _render_help(doc, markup)
+    epilog = _render_help(entry.command_epilog, markup)
+    panels = {}
+    positionals, flags = _labels(
+        fields,
+        options,
+        conversions,
+        descriptions=descriptions,
+        parameters=parameters,
+        panels=panels,
+        markup=markup,
     )
+    if version is not None:
+        flags.append("  --version  Show the application version.")
+    if standalone:
+        flags.append("  --completion SHELL  Print a completion script.")
+    usage = []
+    for key, kind, _, _, keyword, nullable, required in fields:
+        option = options.get(key)
+        if _named(kind, keyword, nullable, required, option):
+            continue
+        word = option.metavar if option and option.metavar else key
+        if not required or option and option.default_factory is not None:
+            if not (word.startswith("[") and word.endswith("]")):
+                word = f"[{word}]"
+        elif not (option and option.metavar):
+            word = "{" + word + "}"
+        if kind in ("strings", "integers", "floats", "booleans"):
+            collection = conversions.get(key) if conversions else None
+            if not (isinstance(collection, _Collection) and collection.count):
+                word += "..."
+        usage.append(word)
+    _output("Usage:", prog, *(() if standalone else (name,)), "[OPTIONS]", *usage)
+    if entry.deprecated:
+        _output("\n(deprecated)")
     if doc:
         _output("\n" + doc)
     if positionals:
         _output("\nArguments:", *positionals, sep="\n")
     _output("\nOptions:", *flags, "  -h, --help  Show this help.", sep="\n")
+    _print_panels(panels)
+    if epilog:
+        _output("\n" + epilog)
 
 
-def _prompt(option, simulated):
+def _prompt(option, simulated, *, boolean=False):
     def read(label):
         if option.hide_input and not simulated:
             import getpass
@@ -355,26 +1423,52 @@ def _prompt(option, simulated):
         return input()
 
     try:
-        value = read(option.prompt)
-        if option.confirmation and read("Repeat to confirm") != value:
+        value = read(option.prompt + (" [y/n]" if boolean else ""))
+        if option.confirmation and read("Repeat for confirmation") != value:
             raise _Usage("Confirmation did not match.")
+        if boolean:
+            answer = value.strip().lower()
+            if answer in ("y", "yes", "true"):
+                return "true"
+            if answer in ("n", "no", "false"):
+                return "false"
+            raise _Usage("Answer yes or no.")
         return value
     except EOFError:
         raise _Usage("Input ended before the prompt was answered.") from None
 
 
+def _negative_flags(option, name):
+    flags = option.negative_names
+    if (
+        option.negative is False
+        or (option.names and option.negative is None)
+        or any(flag.startswith("--") for flag in flags)
+    ):
+        return flags
+    return (*flags, "--no-" + name)
+
+
+def _counters(options):
+    return {"--" + key.replace("_", "-") for key, opt in options.items() if opt.count}
+
+
 def _switches(fields):
     return {
-        "--" + key.replace("_", "-")
+        prefix + key.replace("_", "-")
         for key, kind, *_, required in fields
         if kind == "bool" and not required
+        for prefix in ("--", "--no-")
     }
 
 
 def _expand(arg, aliases, switches):
     if arg.startswith("--"):
         name, equals, value = arg.partition("=")
-        return [aliases.get(name, name) + equals + value]
+        canonical = aliases.get(name, name)
+        if canonical is None:
+            raise _Usage(f"No such option: {name}.")
+        return [canonical + equals + value]
     tokens = []
     while arg[:2] in aliases:
         flag, suffix = aliases[arg[:2]], arg[2:]
@@ -389,17 +1483,148 @@ def _expand(arg, aliases, switches):
     return [arg]
 
 
-def _arguments(args, fields, options, aliases, simulated):
+def _public_flag(flag, options):
+    key = flag[2:].replace("-", "_")
+    return _flag(key, options.get(key))
+
+
+def _tuple_options(tokens, conversions, options, fields, switches):
+    """Group complete flag occurrences before lowering to repeated native words."""
+    groups = {
+        "--" + key.replace("_", "-"): value
+        for key, value in conversions.items()
+        if isinstance(value, _Collection) and (value.count or value.rows)
+    }
+    if not groups:
+        return tokens
+    reserved = {"--help", "--version", "--completion", "--traceback", "--no-input"}
+    reserved.update(switches)
+    reserved.update("--" + key.replace("_", "-") for key, *_ in fields)
+    seen = set()
+    repeated = set()
+    for token in tokens:
+        flag = token.partition("=")[0]
+        if flag in groups:
+            if flag in seen:
+                repeated.add(flag)
+            seen.add(flag)
+    result = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        i += 1
+        flag, attached, first = token.partition("=")
+        group = groups.get(flag)
+        if group is None:
+            result.append(token)
+            continue
+        width = group.count or len(group.columns)
+        # Preserve the previous repeated spelling for homogeneous tuples.
+        if not group.columns and (attached or flag in repeated):
+            result.append(token)
+            continue
+        words = [first] if attached else []
+        while len(words) < width:
+            # A repeated row may itself describe flags, e.g. --item --width 2.
+            # Never consume a known option or a control flag as a row label.
+            if (
+                i == len(tokens)
+                or tokens[i] == "-h"
+                or (
+                    tokens[i].startswith("--")
+                    and not (
+                        group.rows
+                        and not words
+                        and group.columns[0] is str
+                        and width > 1
+                        and tokens[i].partition("=")[0] not in reserved
+                    )
+                )
+            ):
+                raise _Usage(
+                    f"Option '{_public_flag(flag, options)}' requires {width} arguments."
+                )
+            words.append(tokens[i])
+            i += 1
+        result.extend(f"{flag}={word}" for word in words)
+    return result
+
+
+def _arguments(
+    args,
+    fields,
+    options,
+    aliases,
+    simulated,
+    *,
+    syntax_only=False,
+    defaults=(),
+    conversions=None,
+):
     # Apply fallbacks as attached values so environment or prompt text can
     # never become a second option. The native binder validates every value.
     stop = args.index("--") if "--" in args else len(args)
     tokens = []
     supplied = set()
-    switches = _switches(fields)
+    counters = _counters(options)
+    switches = _switches(fields) | counters
+    no_value = switches | {
+        "--null-" + key.replace("_", "-") for key, *_, nullable, _ in fields if nullable
+    }
+    counts = {}
     for arg in args[:stop]:
         for token in _expand(arg, aliases, switches):
-            supplied.add(token.partition("=")[0])
+            flag, equals, _ = token.partition("=")
+            supplied.add(flag)
+            if flag in counters:
+                if equals:
+                    raise _Usage(
+                        f"{_public_flag(flag, options)} takes no value. Repeat it to increase the count."
+                    )
+                # Keep the first occurrence in place so a preceding option
+                # cannot consume a later word as its missing value.
+                if flag in counts:
+                    if (
+                        tokens
+                        and tokens[-1].startswith("--")
+                        and "=" not in tokens[-1]
+                        and tokens[-1] not in no_value
+                    ):
+                        raise _Usage(
+                            f"Missing value for {_public_flag(tokens[-1], options)}."
+                        )
+                    index, total = counts[flag]
+                    counts[flag] = index, total + 1
+                    continue
+                counts[flag] = len(tokens), 1
             tokens.append(token)
+    for flag, (index, total) in counts.items():
+        tokens[index] = f"{flag}={total}"
+    if conversions:
+        tokens = _tuple_options(tokens, conversions, options, fields, no_value)
+    # Diagnose missing values before prompting, using only public spellings.
+    for index, token in enumerate(tokens):
+        if token in no_value or not token.startswith("--") or "=" in token:
+            continue
+        following = tokens[index + 1] if index + 1 < len(tokens) else None
+        if (
+            following is not None
+            and following != "-h"
+            and not following.startswith("--")
+        ):
+            continue
+        for key, kind, _, _, keyword, nullable, required in fields:
+            option = options.get(key)
+            if token == "--" + key.replace("_", "-") and _named(
+                kind, keyword, nullable, required, option
+            ):
+                label = _flag(key, option)
+                message = f"Option '{label}' requires an argument."
+                if following:
+                    message += f" Use {label}=VALUE for text that looks like an option."
+                raise _Usage(message)
+    if syntax_only:
+        return tokens + args[stop:]
     for key, kind, _, _, _, nullable, required in fields:
         if key not in options:
             continue
@@ -415,18 +1640,31 @@ def _arguments(args, fields, options, aliases, simulated):
         value = os.environ.get(option.env) if option.env else None
         if (
             value is None
+            and key not in defaults
             and option.prompt
             and simulated is not None
             and "CI" not in os.environ
             and (simulated or sys.stdin.isatty() and sys.stderr.isatty())
         ):
-            value = _prompt(option, simulated)
+            value = _prompt(option, simulated, boolean=kind == "bool")
         if value is None:
             continue
+        if kind in ("strings", "integers", "floats", "booleans"):
+            conversion = conversions.get(key) if conversions else None
+            paths = isinstance(conversion, _Collection) and conversion.item is Path
+            words = value.split(os.pathsep) if paths and value else value.split()
+            if not words and required:
+                raise _Usage(f"Missing option '{_flag(key, option)}'.")
+            tokens.extend(f"{flag}={word}" for word in words)
+            continue
         if kind == "bool" and not required:
-            if value.lower() not in ("true", "false"):
-                raise _Usage(f"{flag}: use true or false.")
-            tokens.append(flag if value.lower() == "true" else "--no-" + name)
+            try:
+                enabled = _native.command_boolean(value)
+            except ValueError as error:
+                raise _Usage(
+                    f"Invalid value for '{_flag(key, option)}': {error}"
+                ) from None
+            tokens.append(flag if enabled else "--no-" + name)
         else:
             tokens.append(f"{flag}={value}")
     return tokens + args[stop:]
@@ -443,18 +1681,38 @@ def _completion(paths, prog, shell):
         for path, entry in paths.items():
             if not all(map(inert, path)):
                 continue
-            plan, options, _ = _command_plan(entry, bridge)
-            flags = {}
+            plan, options, _, conversions, files = _command_plan(entry, bridge)
+            flags = {"--version": None} if entry.command_version is not None else {}
             positional = []
             for key, kind, values, _, keyword, nullable, required in plan[3]:
                 option = options.get(key, Option())
                 choices = []
+                if option.hidden:
+                    if not _named(kind, keyword, nullable, required, option):
+                        positional.append([])
+                    continue
+                conversion = conversions.get(key)
+                if isinstance(conversion, _Scalar) and conversion.choices:
+                    values = conversion.choices
                 if not option.hide_input and not _hide_default(key):
-                    if kind == "str" and values:
+                    if kind in ("str", "strings") and values and option.show_choices:
                         choices = [v for v in values if inert(v)]
-                    elif option.path:
+                        if choices and not option.case_sensitive:
+                            choices = {"words": choices, "ignore_case": True}
+                    elif option.suggest:
+                        labels = {}
+                        for item in option.suggest:
+                            if isinstance(item, tuple):
+                                word, label = item
+                                labels[word] = label
+                            else:
+                                word = item
+                            choices.append(word)
+                        if labels:
+                            choices = {"words": choices, "descriptions": labels}
+                    elif option.path or key in files:
                         choices = ["/"]
-                if not _named(kind, keyword, nullable, required):
+                if not _named(kind, keyword, nullable, required, option):
                     positional.append(choices)
                     continue
                 name = key.replace("_", "-")
@@ -462,15 +1720,26 @@ def _completion(paths, prog, shell):
                     continue
                 if kind == "bool" and not required:
                     choices = None
-                    flags[option.negative or "--no-" + name] = None
+                    for negative in _negative_flags(option, name):
+                        flags[negative] = None
+                if option.count:
+                    choices = None
                 if nullable:
                     flags["--null-" + name] = None
-                flags["--" + name] = choices
+                for spelling in option.names or ("--" + name,):
+                    flags[spelling] = choices
                 for alias in option.aliases:
                     flags[alias] = choices
                 if option.short:
                     flags[option.short] = choices
-            commands[" ".join(path)] = {"flags": flags, "positional": positional}
+            command = {"flags": flags, "positional": positional}
+            if path:
+                doc = plan[2] if entry.command_help is None else entry.command_help
+                summary = (doc or "").partition("\f")[0].partition("\n")[0]
+                summary = _render_help(summary, entry.command_markup, plain=True)
+                if re.fullmatch(r"[A-Za-z0-9 .,!?_:/-]{1,240}", summary):
+                    command["description"] = summary
+            commands[" ".join(path)] = command
     script = _native.completion_script(
         shell, prog.removesuffix(".exe"), json.dumps(commands, sort_keys=True)
     )
@@ -488,7 +1757,7 @@ def _root_options(callback):
                 yield param
 
 
-def _split_root(args, plan, aliases):
+def _split_root(args, plan, aliases, options):
     # Find the command boundary only. Leave all parsing and validation to Rust.
     flags = {}
     for key, kind, _, _, _, nullable, required in plan[3]:
@@ -506,7 +1775,9 @@ def _split_root(args, plan, aliases):
         "--traceback",
     }:
         raise _Usage(f"Reserved root option {min(reserved)}.")
-    switches = _switches(plan[3])
+    switches = _switches(plan[3]) | _counters(options)
+    for counter in _counters(options):
+        flags[counter] = True
     index = 0
     while index < len(args) and args[index].startswith("-"):
         if args[index] in ("--help", "-h"):
@@ -521,47 +1792,99 @@ def _split_root(args, plan, aliases):
                 or args[index].startswith("--")
                 or re.match(r"^-[a-zA-Z]", args[index])
             ):
-                raise _Usage(f"Missing value for {flag}.")
+                raise _Usage(f"Missing value for {_public_flag(flag, options)}.")
             index += 1
     return args[:index], args[index:]
 
 
-def _select(paths, args, prog, flags, introduction):
+def _select(paths, args, prog, flags, group, root_panels):
+    markup = group.markup if group else None
+    sections = {}
+    for parts, entry in paths.items():
+        for depth, text in enumerate(entry.command_sections, 1):
+            if text:
+                key = parts[:depth]
+                if sections.setdefault(key, text) != text:
+                    raise _Usage(f"Conflicting command help for {' '.join(key)}.")
     prefix = ()
     while prefix not in paths:
         depth = len(prefix)
         children = {}
         for parts, entry in sorted(paths.items()):
             if parts[:depth] == prefix:
-                doc = inspect.getdoc(entry.function) or ""
-                children[parts[depth]] = (
-                    doc.split("\n")[0] if len(parts) == depth + 1 else ""
-                )
+                children[parts[depth]] = entry
         if len(args) == depth or args[depth] in ("--help", "-h"):
+            description = (
+                sections.get(prefix) if depth else group.cli_help if group else ""
+            )
+            description = _render_help(description, markup)
+            epilog = _render_help(group.epilog, markup) if group and not depth else None
+            panels = {"Commands": []}
+            for key, entry in children.items():
+                path = (*prefix, key)
+                leaf = path in paths
+                if leaf:
+                    doc = entry.command_help
+                    if doc is None:
+                        doc = inspect.getdoc(entry.function)
+                else:
+                    doc = sections.get(path)
+                summary = (doc or "").partition("\f")[0].partition("\n")[0]
+                summary = _render_help(
+                    summary, entry.command_markup if leaf else markup
+                )
+                if leaf and entry.deprecated:
+                    summary = "(deprecated) " + summary
+                panel = entry.command_panel if leaf else None
+                panels.setdefault(panel or "Commands", []).append(
+                    f"  {key}  {summary}".rstrip()
+                )
             _output(
                 "Usage:",
                 prog,
                 *prefix,
-                "COMMAND [ARGS]..." if depth else "[OPTIONS] COMMAND [ARGS]...",
+                "[OPTIONS] [COMMAND [ARGS]...]"
+                if not depth and getattr(group, "default", None) is not None
+                else "[OPTIONS] COMMAND [ARGS]...",
             )
-            if not depth and introduction:
-                _output("\n" + introduction)
-            _output("\nCommands:")
-            for key, summary in children.items():
-                _output(f"  {key}  {summary}".rstrip())
+            if description:
+                _output("\n" + description)
+            _print_panels(panels)
+            if depth:
+                _output("\nOptions:", "  -h, --help  Show this help.", sep="\n")
             if not depth:
+                if not group or group.completion:
+                    flags.append("  --completion SHELL  Print a completion script.")
                 _output(
                     "\nOptions:",
                     *flags,
                     "  --no-input  Disable prompts.",
                     "  --traceback  Show application errors (may reveal private data).",
-                    "  --completion SHELL  Print a completion script.",
                     "  -h, --help  Show this help.",
                     sep="\n",
                 )
+                _print_panels(root_panels)
+                if epilog:
+                    _output("\n" + epilog)
             return None
         if args[depth] not in children:
-            raise _Usage(f"Unknown command. Choose from {', '.join(children)}.")
+            message = "No such command."
+            if (not group or group.suggest_commands) and 2 <= len(args[depth]) <= 64:
+                from difflib import get_close_matches
+
+                suggestions = get_close_matches(
+                    args[depth],
+                    [key for key in children if len(key) <= 64],
+                    n=3,
+                    cutoff=0.7,
+                )
+                if suggestions:
+                    message += (
+                        " Did you mean " + " or ".join(map(repr, suggestions)) + "?"
+                    )
+            if not group or group.suggest_commands:
+                message += f" Choose from {', '.join(children)}."
+            raise _Usage(message)
         prefix += (args[depth],)
     return paths[prefix], args[len(prefix) :]
 
@@ -573,7 +1896,27 @@ def _finite_number(text):
     return value
 
 
-def _validate(values, options, fields):
+def _check_option(check, key, value, label):
+    """A check can reject input. It cannot rewrite a validated value."""
+    try:
+        parameter = inspect.signature(check).parameters.get("name")
+        if parameter and parameter.kind == parameter.KEYWORD_ONLY:
+            result = check(value, name=key)
+        else:
+            result = check(value)
+    except console.CommandError as error:
+        raise _Usage(f"Invalid value for '{label}': {error}") from None
+    except Exception:  # noqa: BLE001 - a validator may include private input in an exception
+        raise _Usage(f"Invalid value for '{label}'.") from None
+    if result is False:
+        raise _Usage(f"Invalid value for '{label}'.")
+    if result is not None and result is not True:
+        if inspect.iscoroutine(result):
+            result.close()
+        raise _Usage(f"{label}: a check must return a boolean or None.")
+
+
+def _validate(values, options, fields, conversions=None):
     """Validate bound inputs before resources, callbacks or handlers run."""
     for key, _, _, default, *_ in fields:
         option = options.get(key)
@@ -581,9 +1924,23 @@ def _validate(values, options, fields):
             continue
         # Rust omits absent inputs so that Python defaults stay intact.
         value = values.get(key, default)
+        flag = key if isinstance(option, _Positional) else _flag(key, option)
+        if option.clamp is not None and value is not None and key in values:
+            value = values[key] = _clamp(value, option.clamp)
+        conversion = conversions.get(key) if conversions else None
+        if isinstance(conversion, _Scalar) and conversion.limit and value is not None:
+            conversion.limit.validate(value, flag)
+        if option.atomic and (value == "-" or isinstance(value, io.IOBase)):
+            raise _Usage(f"{flag}: atomic replacement requires a file path.")
+        if option.check is not None:
+            _check_option(
+                option.check,
+                key,
+                value.copy() if isinstance(value, list) else value,
+                flag,
+            )
         if value is None:
             continue
-        flag = "--" + key.replace("_", "-")
         if option.format == "json":
             try:
                 obj = json.loads(
@@ -594,24 +1951,222 @@ def _validate(values, options, fields):
             if not isinstance(obj, dict):
                 raise _Usage(f"{flag}: expected a JSON object.")
             values[key] = obj
-        if option.exists or option.path in ("file", "directory"):
+        if (
+            option.exists
+            or option.path in ("file", "directory")
+            or option.readable
+            or option.writable
+            or option.resolve
+        ):
             path = Path(value)
             try:
+                if option.resolve:
+                    path = path.resolve()
+                    values[key] = str(path)
                 exists = path.exists()
                 if option.exists and not exists:
-                    raise _Usage(f"{flag}: path does not exist.")
+                    kind = option.path if isinstance(option.path, str) else "path"
+                    raise _Usage(f"Invalid value for '{flag}': {kind} does not exist.")
                 if exists and option.path == "file" and not path.is_file():
-                    raise _Usage(f"{flag}: expected a file.")
+                    reason = (
+                        "path is a directory" if path.is_dir() else "expected a file"
+                    )
+                    raise _Usage(f"Invalid value for '{flag}': {reason}.")
                 if exists and option.path == "directory" and not path.is_dir():
-                    raise _Usage(f"{flag}: expected a directory.")
-            except OSError:
+                    reason = (
+                        "path is a file" if path.is_file() else "expected a directory"
+                    )
+                    raise _Usage(f"Invalid value for '{flag}': {reason}.")
+                if exists and option.readable and not os.access(path, os.R_OK):
+                    raise _Usage(f"Invalid value for '{flag}': path is not readable.")
+                if exists and option.writable and not os.access(path, os.W_OK):
+                    raise _Usage(f"Invalid value for '{flag}': path is not writable.")
+            except (OSError, RuntimeError):
                 raise _Usage(f"{flag}: cannot inspect path.") from None
 
 
-def _dispatch(group, args, overrides, simulated, sig, inferred):
-    from ._registry import Group, bindings
+def _standalone(function):
+    """Resolve one command without publishing a registration on import or invocation."""
+    from ._registry import Registration, _declared_command, declarations
+
+    module = inspect.getmodule(function) or function
+    if any(item.function is function and item.grouped for item in declarations(module)):
+        raise _Usage("Pass the declaring Group to preserve its command policy.")
+    entry = Registration(
+        "cli",
+        function.__name__,
+        function,
+        None,
+        {},
+        None,
+        function.__code__.co_firstlineno,
+    )
+    try:
+        return module, _declared_command(function, entry)
+    except (TypeError, ValueError) as error:
+        raise _Usage(str(error)) from None
+
+
+def _default_command(group):
+    """Bind the root action with the same checks as a named command."""
+    from ._argument import _declared_cli, _grouped_cli
+
+    fn = group.default
+    if (
+        not inspect.isfunction(fn)
+        or inspect.signature(fn).parameters
+        or inspect.isgeneratorfunction(fn)
+        or inspect.isasyncgenfunction(fn)
+        or hasattr(fn, "__wrapped__")
+        or any(index.get(id(fn)) is fn for index in (_declared_cli, _grouped_cli))
+    ):
+        raise _Usage("Use a plain function without parameters for default=.")
+    _, entry = _standalone(fn)
+    return replace(
+        entry,
+        grouped=True,
+        group_checks=group.group_checks,
+        callbacks=tuple(f for f in group.callbacks if f is not fn),
+        command_result=group.cli_result,
+    )
+
+
+def _runner_value(value):
+    """Encode a test input as data for the command binder, never as argv."""
+    from datetime import date, time
+    from enum import Enum
+    from uuid import UUID
+
+    if isinstance(value, Enum):
+        value = value.value
+    if isinstance(value, os.PathLike):
+        return os.fsdecode(value)
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    if isinstance(value, (date, time)):
+        return value.isoformat()
+    if isinstance(value, UUID):
+        return str(value)
+    if value is None or type(value) in (int, str, float, bool):
+        return value
+    raise TypeError
+
+
+def _runner_defaults(defaults, fields, options, conversions, files, typed):
+    """Select only absent public inputs. Retain borrowed streams in Python."""
+    factories = {
+        key: opt.default_factory
+        for key, opt in options.items()
+        if opt.default_factory is not None
+    }
+    if not defaults and not factories:
+        return None
+
+    def resolve(missing):
+        from datetime import datetime, timedelta
+
+        values = {}
+        for key, kind, _, _, keyword, nullable, required in fields:
+            if key not in missing or (key not in defaults and key not in factories):
+                continue
+            named = _named(kind, keyword, nullable, required, options.get(key))
+            label = _flag(key, options.get(key)) if named else key
+            value = defaults[key] if key in defaults else factories[key]()
+            conversion = conversions.get(key)
+            try:
+                if key in files and isinstance(value, io.IOBase):
+                    mode = files[key]
+                    if ("b" in mode) == isinstance(
+                        value, io.TextIOBase
+                    ) or value.closed:
+                        raise TypeError
+                    # Only a selected default installs a borrowed stream.
+                    # An explicit dash always retains its standard meaning.
+                    typed[key] = value
+                    values[key] = "-"
+                elif (
+                    isinstance(conversion, _Scalar)
+                    and conversion.annotation in (datetime, timedelta)
+                    and type(value) is conversion.annotation
+                ):
+                    # A datetime already has a time, even when the accepted
+                    # textual formats would discard the hour and minute.
+                    typed[key] = value
+                    values[key] = str(value)
+                elif kind in ("strings", "integers", "floats", "booleans"):
+                    if not isinstance(value, (tuple, list)):
+                        if isinstance(conversion, _Collection) and conversion.count:
+                            raise _Usage(
+                                f"Invalid value for '{label}': value is not a valid tuple."
+                            )
+                        raise TypeError
+                    if required and not value:
+                        raise _Usage(
+                            f"Missing {'option' if named else 'argument'} '{label}'."
+                        )
+                    if (
+                        isinstance(conversion, _Collection)
+                        and conversion.count
+                        and len(value) != conversion.count
+                    ):
+                        raise _Usage(
+                            f"Invalid value for '{label}': {conversion.count} values are required, but {len(value)} given."
+                        )
+                    if isinstance(conversion, _Collection) and conversion.columns:
+                        rows = value if conversion.rows else [value]
+                        if any(
+                            not isinstance(row, (tuple, list))
+                            or len(row) != len(conversion.columns)
+                            or any(item is None for item in row)
+                            for row in rows
+                        ):
+                            raise TypeError
+                        values[key] = [
+                            str(_runner_value(item)) for row in rows for item in row
+                        ]
+                    else:
+                        values[key] = [_runner_value(item) for item in value]
+                else:
+                    values[key] = _runner_value(value)
+            except _Usage:
+                raise
+            except (ValueError, TypeError, OSError):
+                raise _Usage(f"Invalid value for '{label}'.") from None
+        return values
+
+    return resolve
+
+
+def _command_defaults(default_map, entry, standalone):
+    if not default_map or standalone:
+        return default_map
+    # A group accepts the canonical command path, including mounted groups.
+    current = default_map
+    for name in entry.name.split():
+        if not isinstance(current.get(name), Mapping):
+            break
+        current = current[name]
+    return current
+
+
+def _program_name():
+    """Preserve python -m in help without mistaking a runner for a module."""
+    executable = sys.argv[0]
+    spec = getattr(sys.modules.get("__main__"), "__spec__", None)
+    if spec is not None and spec.origin == executable:
+        module = spec.name.removesuffix(".__main__")
+        if all(part.isidentifier() for part in module.split(".")):
+            return f"python -m {module}"
+    return Path(executable).name
+
+
+def _dispatch(group, args, overrides, simulated, sig, inferred, default_map):
+    from ._registry import CLI, Group, bindings
     from ._worker import _print_command
 
+    standalone = inspect.isfunction(group)
+    if standalone:
+        group, inferred = _standalone(group)
     paths = {}
     for entry in (inferred,) if inferred else bindings(group):
         if entry.kind == "cli":
@@ -623,14 +2178,16 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
     for path in paths:
         if any(path[:index] in paths for index in range(1, len(path))):
             raise _Usage(f"Command hides a nested command: {' '.join(path)}.")
-    prog = Path(sys.argv[0]).name
-    if inspect.ismodule(group) and getattr(group, "__file__", None):
+    prog = _program_name()
+    if not standalone and inspect.ismodule(group) and getattr(group, "__file__", None):
         prog = f"hug run {Path(group.__file__).name}"
+    root = isinstance(group, Group)
     if args[:1] == ["--completion"]:
+        if root and not group.completion:
+            raise _Usage("Completion is disabled for this application.")
         if len(args) != 2:
             raise _Usage("Choose bash, zsh, fish or powershell.")
-        return _completion(paths, prog, args[1])
-    root = isinstance(group, Group)
+        return _completion({(): inferred} if standalone else paths, prog, args[1])
     if root and args == ["--version"]:
         return _output(prog, group.version)
     with AsyncBridge() as bridge:
@@ -638,13 +2195,43 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
         flags = ["  --version  Show the application version."] if root else []
         callback = group.callbacks[0] if root and group.callbacks else None
         root_plan = None
+        root_panels = {}
         try:
             if any(_root_options(callback)):
-                root_plan, settings, aliases = _plan(callback, bridge)
-                root_args, args = _split_root(args, root_plan, aliases)
-                flags.extend(_labels(root_plan[3], settings)[1])
-            selected = _select(paths, args, prog, flags, group.cli_help if root else "")
+                root_plan, settings, aliases, _, _ = _plan(callback, bridge)
+                root_args, args = _split_root(args, root_plan, aliases, settings)
+                if not args or args[0] in ("--help", "-h"):
+                    flags.extend(
+                        _labels(
+                            root_plan[3],
+                            settings,
+                            panels=root_panels,
+                            markup=group.markup,
+                        )[1]
+                    )
+            default_action = (
+                isinstance(group, CLI) and group.default is not None and not args
+            )
+            if standalone:
+                selected = inferred, args
+            elif default_action:
+                selected = _default_command(group), args
+            else:
+                selected = _select(
+                    paths,
+                    args,
+                    prog,
+                    flags,
+                    group if root else None,
+                    root_panels,
+                )
             if selected is None:
+                if (
+                    root
+                    and group.require_command
+                    and not any(a in ("--help", "-h") for a in args)
+                ):
+                    return 2
                 return 0
             entry, args = selected
             if root_plan and (
@@ -656,12 +2243,62 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
             check_policy(group, entry.function, entry)
         except (TypeError, ValueError) as error:
             raise _Usage(str(error)) from None
-        if args == ["--version"] and entry.command_version is not None:
-            return _output(entry.name, entry.command_version)
-        plan, options, command_aliases = _command_plan(entry, bridge, sig)
         if args in (["--help"], ["-h"]):
-            _help(plan, options, prog)
+            return _command_help(entry, bridge, sig, prog, standalone)
+        plan, options, command_aliases, conversions, files = _command_plan(
+            entry, bridge, sig
+        )
+        if entry.command_version is not None:
+            if (
+                standalone
+                and "--version" in args[: args.index("--") if "--" in args else None]
+            ):
+                tokens = _arguments(
+                    args,
+                    plan[3],
+                    options,
+                    command_aliases,
+                    simulated,
+                    syntax_only=True,
+                    conversions=conversions,
+                )
+                positional = [
+                    (key, None)
+                    for key, option in options.items()
+                    if isinstance(option, _Positional)
+                ]
+                if error := _native.check_version_args(plan, tokens, positional):
+                    raise _Usage(error)
+                return _output(entry.command_version)
+            if args == ["--version"]:
+                return _output(entry.name, entry.command_version)
+        passthrough = next(
+            (
+                key
+                for key, option in options.items()
+                if isinstance(option, _Positional) and option.passthrough
+            ),
+            None,
+        )
+        if passthrough:
+            # A delimiter quotes every subsequent token, including another --.
+            stop = args.index("--") if "--" in args else len(args)
+            if any(arg in ("--help", "-h") for arg in args[:stop]):
+                args = ["--help"]
+            else:
+                args = ["--", *args[:stop], *args[stop + 1 :]]
+        if args in (["--help"], ["-h"]):
+            _help(
+                plan,
+                options,
+                prog,
+                conversions,
+                entry,
+                standalone=standalone,
+            )
             return 0
+        if entry.deprecated:
+            print(f"Warning: command {entry.name!r} is deprecated.", file=sys.stderr)
         if root_plan:
             # Bind root options with the native parser, but defer the callback
             # until command validation succeeds. No application code on help.
@@ -671,10 +2308,21 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
                 bound.update(values)
 
             root_tokens = _arguments(
-                root_args, root_plan[3], settings, aliases, simulated
+                root_args,
+                root_plan[3],
+                settings,
+                aliases,
+                simulated,
+                defaults=default_map,
             )
             code, text = _native.run_command(
-                (collect, prog, "", root_plan[3]), root_tokens, False
+                (collect, prog, "", root_plan[3]),
+                root_tokens,
+                False,
+                spellings=_exact_flags(settings),
+                defaults=_runner_defaults(
+                    default_map, root_plan[3], settings, {}, {}, {}
+                ),
             )
             if code:
                 raise _Usage(text)
@@ -692,13 +2340,47 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
                         f"Use the installed command with {option} before {entry.name} "
                         "or give the root callback a default."
                     )
-        tokens = _arguments(args, plan[3], options, command_aliases, simulated)
+        defaults = _command_defaults(default_map, entry, standalone)
+        if passthrough and passthrough in defaults:
+            raise _Usage("Passthrough arguments come only from the command line.")
+        typed = {}
+        resolve = _runner_defaults(
+            defaults, plan[3], options, conversions, files, typed
+        )
+        tokens = _arguments(
+            args,
+            plan[3],
+            options,
+            command_aliases,
+            simulated,
+            defaults=defaults,
+            conversions=conversions,
+        )
+        positionals = [
+            (
+                key,
+                next(
+                    (os.environ[name] for name in option.sources if name in os.environ),
+                    None,
+                ),
+            )
+            for key, option in options.items()
+            if isinstance(option, _Positional)
+        ]
         silent = False
         failed = False
 
         def call(authorization, /, **kwargs):
             nonlocal silent, failed
-            _validate(kwargs, options, plan[3])
+            for key, conversion in conversions.items():
+                if key not in typed:
+                    conversion.restore(kwargs, key)
+            kwargs.update(typed)
+            if passthrough:
+                kwargs.setdefault(passthrough, [])
+            _validate(kwargs, options, plan[3], conversions)
+            if not standalone and not default_action:
+                console._command_name.set(entry.name)
             with resources(registered(group, http=False), bridge):
                 callbacks = entry.callbacks
                 if root_plan:
@@ -715,20 +2397,40 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
                     silent = True
                     return None
                 # Native text rendering cannot distinguish None from the string "null".
-                silent = value is None and entry.grouped and entry.output is None
+                silent = (
+                    value is None
+                    and (standalone or entry.grouped)
+                    and entry.output is None
+                )
                 return value
 
-        inherit = root and group.cli_stdout == "inherit"
-        with nullcontext() if inherit else redirect_stdout(sys.stderr):
+        inherit = (standalone and entry.output is None) or (
+            root
+            and group.cli_stdout == "inherit"
+            and (not isinstance(group, CLI) or entry.output is None)
+        )
+        with (
+            files.dispatch(),
+            nullcontext() if inherit else redirect_stdout(sys.stderr),
+        ):
             code, text = _native.run_command(
-                (call, *plan[1:]), tokens, entry.output == "json"
+                (call, *plan[1:]),
+                tokens,
+                entry.output == "json",
+                positionals,
+                resolve,
+                spellings=_exact_flags(options),
             )
+            if not code and not failed:
+                files.publish()
     if failed and not code:
         return 1
     return _print_command(bridge, code, text, silent)
 
 
-def _run(group, args, overrides, simulated, sig=None, *, inferred=None):
+def _run(
+    group, args, overrides, simulated, sig=None, *, inferred=None, default_map=None
+):
     args = list(args)
     diagnostic = False
     while args and args[0] in ("--traceback", "--no-input"):
@@ -736,16 +2438,19 @@ def _run(group, args, overrides, simulated, sig=None, *, inferred=None):
             diagnostic = True
         else:
             simulated = None
+    name_token = console._command_name.set(None)
     token = console._input_enabled.set(simulated is not None)
     try:
-        return _dispatch(group, args, overrides, simulated, sig, inferred), None
+        return _dispatch(
+            group, args, overrides, simulated, sig, inferred, default_map or {}
+        ), None
     except console.CommandError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"Error: {console._diagnostic(exc)}", file=sys.stderr)
         return 1, exc
     except console.Exit as exc:
         return exc.code, None
     except (_Usage, _native.PlanError) as exc:
-        print(f"{exc} Try --help.", file=sys.stderr)
+        print(f"{console._diagnostic(exc)} Try --help.", file=sys.stderr)
         return 2, exc
     except PermissionError as exc:
         print("Permission denied.", file=sys.stderr)
@@ -754,9 +2459,8 @@ def _run(group, args, overrides, simulated, sig=None, *, inferred=None):
         print("Interrupted.", file=sys.stderr)
         return 130, exc
     except SystemExit as exc:
-        return (
-            0 if exc.code is None else exc.code if type(exc.code) is int else 1
-        ), exc
+        code = 0 if exc.code is None else exc.code if type(exc.code) is int else 1
+        return code, exc if code else None
     except Exception as exc:  # noqa: BLE001 - keep application errors private by default
         if diagnostic:
             import traceback
@@ -766,6 +2470,16 @@ def _run(group, args, overrides, simulated, sig=None, *, inferred=None):
         return 1, exc
     finally:
         console._input_enabled.reset(token)
+        console._command_name.reset(name_token)
+
+
+def run(command, /) -> Never:
+    """Run a single function or an explicit Group as a script and exit with its status."""
+    from ._registry import Group
+
+    if not inspect.isfunction(command) and not isinstance(command, Group):
+        raise TypeError("Pass a Python function or a Group to hug.run.")
+    raise SystemExit(main(command))
 
 
 def main(group, argv=None) -> int:
@@ -784,6 +2498,8 @@ class CliResult:
     stdout: str
     stderr: str
     exception: BaseException | None
+    stdout_bytes: bytes = b""
+    stderr_bytes: bytes = b""
 
     def __repr__(self):
         error = type(self.exception).__name__ if self.exception is not None else None
@@ -801,7 +2517,10 @@ class CliResult:
 def _capture(fd, capture_fds):
     """Include inherited child writes in the same stream as Python writes."""
     if not capture_fds:
-        yield io.StringIO()
+        with io.TextIOWrapper(
+            io.BytesIO(), encoding="utf-8", errors="replace", write_through=True
+        ) as output:
+            yield output
         return
     stream = sys.stdout if fd == 1 else sys.stderr
     if stream is not None:
@@ -834,16 +2553,28 @@ class CliRunner:
         with TemporaryDirectory() as directory, chdir(directory):
             yield Path(directory)
 
-    def invoke(self, args, *, input=None, env=None, cwd=None, prog_name=None):
+    def invoke(
+        self, args, *, input=None, env=None, cwd=None, prog_name=None, default_map=None
+    ):
         from unittest.mock import patch
 
+        if default_map is not None and not isinstance(default_map, Mapping):
+            raise TypeError("Supply a mapping of command defaults.")
         args = list(args)
+        if prog_name is None and inspect.isfunction(self.group):
+            prog_name = self.group.__name__
         with (
             _capture(1, self.capture_fds) as stdout,
             _capture(2, self.capture_fds) as stderr,
             patch.dict(os.environ),
             chdir(cwd or Path.cwd()),
-            patch.object(sys, "stdin", io.StringIO(input or "")),
+            io.TextIOWrapper(
+                io.BytesIO(
+                    input if isinstance(input, bytes) else (input or "").encode()
+                ),
+                encoding="utf-8",
+            ) as stdin,
+            patch.object(sys, "stdin", stdin),
             patch.object(sys, "argv", [prog_name or sys.argv[0], *args]),
             redirect_stdout(stdout),
             redirect_stderr(stderr),
@@ -853,7 +2584,21 @@ class CliRunner:
                     os.environ.pop(key, None)
                 else:
                     os.environ[key] = value
-            code, error = _run(self.group, args, self.overrides, input is not None)
+            code, error = _run(
+                self.group,
+                args,
+                self.overrides,
+                input is not None,
+                default_map=default_map,
+            )
             stdout.seek(0)
             stderr.seek(0)
-            return CliResult(code, stdout.read(), stderr.read(), error)
+            out, err = stdout.buffer.read(), stderr.buffer.read()
+            return CliResult(
+                code,
+                out.decode("utf-8", "replace"),
+                err.decode("utf-8", "replace"),
+                error,
+                out,
+                err,
+            )

@@ -83,7 +83,7 @@ def legacy():
         self.assertFalse((self.root / "imported").exists())
         help_text = self.cli("run", "team.py", "choose", "-h")
         self.assertIn("-p, --profile", help_text)
-        self.assertIn("[env TEAM_PROFILE]", help_text)
+        self.assertIn("[env var: TEAM_PROFILE]", help_text)
         self.assertIn("Item to show", self.cli("run", "team.py", "show", "--help"))
         self.assertIn("Product name", self.cli("run", "team.py", "order", "--help"))
         self.assertFalse((self.root / "called").exists())

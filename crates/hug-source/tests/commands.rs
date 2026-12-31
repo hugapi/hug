@@ -191,3 +191,230 @@ fn competing_absolute_imports_and_external_policies_are_unresolved() {
     .unwrap();
     assert!(commands(root, entry).unwrap_err().contains("external CLI"));
 }
+
+#[test]
+fn standalone_metadata_is_inert_and_partial() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("tool.py");
+    fs::write(&file,r#"import hug
+from typing import Annotated, Literal
+from pathlib import Path
+raise AssertionError("never import")
+def copy(source: Annotated[Path,hug.Argument(panel="Files")], *, mode: Annotated[Literal["fast","safe"],hug.Option("-m", panel="Modes")]="safe", jobs: int=1): raise AssertionError
+copying=hug.Command(copy, options={"jobs":hug.Option(names=("-j","--jobs"), implicit=-1, choices=compute())})
+"#).unwrap();
+    let v = commands(dir.path(), &file).unwrap();
+    let fields = &v["commands"][0]["parameters"];
+    assert_eq!(fields[0]["positional"], true);
+    assert_eq!(fields[0]["group"], "Files");
+    assert_eq!(fields[1]["group"], "Modes");
+    assert_eq!(fields[1]["short"], "-m");
+    assert_eq!(fields[1]["choices"][1], "safe");
+    assert_eq!(fields[2]["choices"]["unresolved"], true);
+    assert_eq!(fields[2]["implicit"], -1);
+    assert_eq!(fields[2]["names"][1], "--jobs");
+    assert!(!check(&file)
+        .unwrap()
+        .iter()
+        .any(|d| d.code == "HUG-CLI-001"));
+}
+
+#[test]
+fn standalone_mistakes_fail_inspection_and_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("tool.py");
+    for (decorator, options, expected) in [
+        ("", r#""jbos":Option("-j")"#, "jbos"),
+        (
+            "",
+            r#""jobs":Option("-j"),"count":Option("-j")"#,
+            "Duplicate flag",
+        ),
+        ("", r#""jobs":Option(env="JOBS")"#, "env"),
+        ("", r#""jobs":Option(group="Jobs", panel="More")"#, "panel"),
+        ("@hug.cli(defaults={'jobs': 2})\n", "", "policy"),
+    ] {
+        fs::write(&file,format!("import hug\nfrom hug import Command, Option\n{decorator}def run(jobs: int=1, count: int=1): pass\ncmd=Command(run, options={{{options}}})\n")).unwrap();
+        assert!(commands(dir.path(), &file).unwrap_err().contains(expected));
+        assert!(
+            check(&file)
+                .unwrap()
+                .iter()
+                .any(|d| d.code == "HUG-CLI-001"),
+            "{expected}"
+        );
+    }
+}
+
+#[test]
+fn group_rejects_standalone_metadata_before_invocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("app.py");
+    for (before, after) in [("@app.cli('run')\n", ""), ("", "app.cli(run)\n")] {
+        fs::write(&file,format!("import hug\nfrom typing import Annotated\napp=hug.Group()\n{before}def run(jobs: Annotated[int,hug.Option('-j',implicit=-1)]=1): pass\n{after}")).unwrap();
+        assert!(commands(dir.path(), &file)
+            .unwrap_err()
+            .contains("implicit"));
+        assert!(check(&file)
+            .unwrap()
+            .iter()
+            .any(|d| d.code == "HUG-CLI-001"));
+    }
+}
+
+#[test]
+fn unpacked_keyword_schema_is_checked_without_importing() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("app.py");
+    let source = r#"import hug
+from typing import Annotated, NotRequired, Required, TypedDict, Unpack
+raise AssertionError("never import")
+class Inputs(TypedDict, total=False):
+    files: Required[Annotated[list[str], hug.Argument()]]
+    limit: Annotated[int, hug.Option("-l")]
+    quiet: NotRequired[bool]
+def run(**options: Unpack[Inputs]): raise AssertionError
+command = hug.Command(run, help={"Settings":{"limit":"Maximum count", "quiet":build()}})
+"#;
+    fs::write(&file, source).unwrap();
+    let report = commands(dir.path(), &file).unwrap();
+    let fields = &report["commands"][0]["parameters"];
+    assert_eq!(fields[0]["required"], true);
+    assert_eq!(fields[0]["positional"], true);
+    assert_eq!(fields[1]["required"], false);
+    assert_eq!(fields[1]["group"], "Settings");
+    assert_eq!(fields[1]["help"], "Maximum count");
+    assert_eq!(fields[1]["short"], "-l");
+    assert_eq!(fields[2]["help"]["unresolved"], true);
+    assert!(check(&file).unwrap().is_empty());
+    for (old, new) in [
+        ("Unpack[Inputs]", "dict"),
+        ("TypedDict, total=False", "Other"),
+        ("total=False", "total=compute()"),
+        ("\"limit\":", "\"limti\":"),
+        ("quiet: NotRequired[bool]", "limit: bool"),
+        ("hug.Option(\"-l\")", "hug.Option(\"-l\",help='again')"),
+        (
+            "from typing import",
+            "Unpack = object()\nfrom typing import",
+        ),
+    ] {
+        fs::write(&file, source.replace(old, new)).unwrap();
+        assert!(commands(dir.path(), &file).is_err(), "{new}");
+        assert!(
+            check(&file)
+                .unwrap()
+                .iter()
+                .any(|d| d.code == "HUG-CLI-001"),
+            "{new}"
+        );
+    }
+}
+
+#[test]
+fn standalone_command_reads_inline_help_without_execution() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("app.py");
+    let source = r#"from hug import Command, Option
+from typing import Annotated
+raise AssertionError
+def run(limit: Annotated[int, Option("-l"), "Maximum"], quiet: Annotated[bool, "Silent"] = False): pass
+cmd = Command(run, section_starts={"limit": "Settings"})
+"#;
+    fs::write(&file, source).unwrap();
+    let report = commands(dir.path(), &file).unwrap();
+    let fields = &report["commands"][0]["parameters"];
+    assert_eq!(fields[0]["help"], "Maximum");
+    assert_eq!(fields[1]["help"], "Silent");
+    assert_eq!(fields[1]["group"], "Settings");
+    fs::write(
+        &file,
+        source.replace("Option(\"-l\")", "Option(help='again')"),
+    )
+    .unwrap();
+    assert!(commands(dir.path(), &file)
+        .unwrap_err()
+        .contains("Duplicate"));
+}
+
+#[test]
+fn imported_handlers_and_dynamic_options_are_unresolved() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("tool.py");
+    fs::write(
+        &file,
+        r#"import hug
+from typing import Optional
+from handlers import run, OPTIONS
+def local(name: Optional[str] = None): raise AssertionError
+remote = hug.Command(run)
+dynamic = hug.Command(local, options=OPTIONS)
+simple = hug.Command(local)
+"#,
+    )
+    .unwrap();
+    let report = commands(dir.path(), &file).unwrap();
+    let items = &report["commands"];
+    assert_eq!(items[0]["unresolved"], "handler");
+    assert_eq!(items[1]["unresolved"], "options");
+    assert!(items[1]["parameters"].is_null());
+    assert_eq!(items[2]["parameters"][0]["nullable"], true);
+    assert!(!check(&file)
+        .unwrap()
+        .iter()
+        .any(|d| d.code == "HUG-CLI-001"));
+}
+
+#[test]
+fn passthrough_requires_one_explicit_text_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |params: &str| {
+        fs::write(dir.path().join(file), format!("import hug\nfrom typing import Annotated\nraise AssertionError\napp=hug.Group()\n@app.cli()\ndef forward({params}): raise AssertionError\n")).unwrap();
+        commands(dir.path(), file)
+    };
+    let args = "args: Annotated[list[str], hug.Argument(passthrough=True)]";
+    let report = inspect(args).unwrap();
+    let field = &report["commands"][0]["parameters"][0];
+    assert_eq!(field["passthrough"], true);
+    assert_eq!(field["positional"], true);
+    for bad in [
+        args.replace("list[str]", "list[int]"),
+        args.replace("True", "compute()"),
+        args.replace("True", "True, env='ARGS'"),
+        format!("{args}, debug: bool=False"),
+        format!("{args}=[]"),
+        format!("*, {args}"),
+    ] {
+        assert!(inspect(&bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn choice_visibility_is_static_boolean_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |setting: &str| {
+        fs::write(
+            dir.path().join(file),
+            format!(
+                r#"import hug
+from typing import Annotated, Literal
+raise AssertionError
+app = hug.Group()
+@app.cli()
+def color(value: Annotated[Literal["red", "green"], hug.Option(show_choices={setting})]):
+    raise AssertionError
+"#
+            ),
+        )
+        .unwrap();
+        commands(dir.path(), file)
+    };
+    let report = inspect("False").unwrap();
+    assert_eq!(
+        report["commands"][0]["parameters"][0]["show_choices"],
+        false
+    );
+    assert!(inspect("compute()").is_err());
+}

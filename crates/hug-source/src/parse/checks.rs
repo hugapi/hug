@@ -1440,20 +1440,16 @@ fn analyze(
         }
     }
     if matches!(inputs, siblings::Inputs::Disk)
-        && (command_claims.is_some() || text.contains("cli") || text.contains("include"))
+        && (command_claims.is_some()
+            || text.contains("Command")
+            || text.contains("cli")
+            || text.contains("include"))
     {
         if let Some(contract) =
             command_claims.get_or_insert_with(|| super::commands::contract(path))
         {
-            for (range, message) in &contract.errors {
-                checks.report(
-                    "HUG-CLI-001",
-                    "error",
-                    *range,
-                    None,
-                    message,
-                    "Return a boolean or use result='data' to print the value.",
-                );
+            for (range, message, hint) in &contract.errors {
+                checks.report("HUG-CLI-001", "error", *range, None, message, *hint);
             }
         }
     }

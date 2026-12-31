@@ -1,0 +1,1081 @@
+"""Single-function entry points share the named CLI executor."""
+
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Annotated
+from unittest.mock import patch
+
+import hug
+
+
+class ScriptCommands(unittest.TestCase):
+    def test_command_name_is_scoped_to_dispatch(self):
+        seen = []
+
+        async def before():
+            seen.append(hug.console.command_name())
+
+        child = hug.CLI("user")
+        app = hug.CLI(callback=before)
+
+        def nested():
+            seen.append(hug.console.command_name())
+
+        @child.cli(aliases=("new",))
+        def create(name: str):
+            seen.append(hug.console.command_name())
+            self.assertEqual(hug.CliRunner(nested).invoke([]).exit_code, 0)
+            seen.append(hug.console.command_name())
+            raise RuntimeError(name)
+
+        app.include(child)
+        runner = hug.CliRunner(app)
+        self.assertIsNone(hug.console.command_name())
+        self.assertEqual(runner.invoke(["user", "create", "--help"]).exit_code, 0)
+        self.assertEqual(runner.invoke(["user", "create"]).exit_code, 2)
+        self.assertEqual(seen, [])
+        result = runner.invoke(["user", "new", "private"])
+        self.assertEqual(result.exit_code, 1, result)
+        self.assertNotIn("private", result.stderr)
+        self.assertEqual(seen, ["user create", "user create", None, "user create"])
+        self.assertIsNone(hug.console.command_name())
+
+    def test_passthrough_preserves_words(self):
+        calls = []
+
+        def forward(args: Annotated[list[str], hug.Argument(passthrough=True)]):
+            calls.append(args.copy())
+            args.append("modified")
+
+        runner = hug.CliRunner(forward)
+        for words in (
+            [],
+            [],
+            ["--name", "Ada", "-vv", "--name=Sam", "", "a b", "-"],
+            ["--foo", "--", "--help", "--", "--traceback"],
+        ):
+            result = runner.invoke(words)
+            self.assertEqual(
+                (result.exit_code, result.stdout, result.stderr), (0, "", ""), result
+            )
+        self.assertEqual(
+            calls,
+            [
+                [],
+                [],
+                ["--name", "Ada", "-vv", "--name=Sam", "", "a b", "-"],
+                ["--foo", "--help", "--", "--traceback"],
+            ],
+        )
+        for argv in (["--help"], ["first", "-h"]):
+            result = runner.invoke(argv)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertIn("[args]...", result.stdout)
+            self.assertIn("accepts flags", result.stdout)
+        self.assertEqual(
+            runner.invoke([], default_map={"args": ["--other"]}).exit_code, 2
+        )
+        self.assertEqual(len(calls), 4)
+        forward(["--help"])
+        self.assertEqual(calls[-1], ["--help"])
+
+    def test_passthrough_validates_before_setup(self):
+        seen = []
+        app = hug.CLI(callback=lambda: seen.append("setup"))
+
+        @app.cli
+        def forward(
+            args: Annotated[
+                list[str],
+                hug.Argument(passthrough=True, check=lambda args: "--deny" not in args),
+            ],
+        ):
+            seen.append(args)
+
+        runner = hug.CliRunner(app)
+        self.assertEqual(runner.invoke(["forward", "--deny"]).exit_code, 2)
+        self.assertEqual(seen, [])
+        self.assertEqual(runner.invoke(["forward", "--color=always"]).exit_code, 0)
+        self.assertEqual(seen, ["setup", ["--color=always"]])
+
+    def test_passthrough_rejects_ambiguous_inputs(self):
+        marker = hug.Argument(passthrough=True)
+
+        def ordinary(args: Annotated[list[str], hug.Argument()]):
+            self.fail("ordinary argument accepted an unknown option")
+
+        def mixed(args: Annotated[list[str], marker], flag: bool = False):
+            self.fail("mixed input")
+
+        def wrong(args: Annotated[list[int], marker]):
+            self.fail("wrong type")
+
+        def default(args: Annotated[list[str] | None, marker] = None):
+            self.fail("default")
+
+        for fn in (ordinary, mixed, wrong, default):
+            result = hug.CliRunner(fn).invoke(["--unknown"])
+            self.assertEqual(result.exit_code, 2, result)
+        with self.assertRaises(ValueError):
+            hug.Argument(env="ARGS", passthrough=True)
+        with self.assertRaises(TypeError):
+            hug.Argument(passthrough=1)
+        with self.assertRaisesRegex(TypeError, "passthrough"):
+            hug.Command(mixed)
+
+    @patch.object(sys, "argv", ["team"])
+    def test_default_command(self):
+        seen = []
+
+        async def start():
+            seen.append("started")
+            print("ready")
+
+        app = hug.CLI(default=start, callback=start)
+
+        @app.cli
+        def run(name: str):
+            seen.append(name)
+
+        runner = hug.CliRunner(app)
+        for args, code in [
+            (["--help"], 0),
+            (["--completion", "bash"], 0),
+            (["--version"], 0),
+            (["run", "--help"], 0),
+            (["bad"], 2),
+            (["run"], 2),
+            (["--bad"], 2),
+        ]:
+            self.assertEqual(runner.invoke(args).exit_code, code, args)
+        self.assertEqual(seen, [])
+        result = runner.invoke([])
+        self.assertEqual(
+            (result.exit_code, result.stdout, result.stderr), (0, "ready\n", ""), result
+        )
+        self.assertEqual(seen, ["started"])
+        self.assertEqual(runner.invoke(["run", "Ada"]).exit_code, 0)
+        self.assertEqual(seen, ["started", "started", "Ada"])
+
+    def test_default_is_root_only(self):
+        seen = []
+
+        def home():
+            seen.append("home")
+
+        def setup(limit: int = 2):
+            seen.append(limit)
+
+        child = hug.CLI("users", default=home)
+
+        @child.cli
+        def create():
+            seen.append("create")
+
+        app = hug.CLI(default=home, callback=setup)
+        app.include(child)
+        runner = hug.CliRunner(app)
+        self.assertEqual(runner.invoke(["--limit", "bad"]).exit_code, 2)
+        self.assertEqual(runner.invoke(["users"]).exit_code, 0)
+        self.assertEqual(seen, [])
+        self.assertEqual(runner.invoke(["--limit", "3"]).exit_code, 0)
+        self.assertEqual(seen, [3, "home"])
+        self.assertEqual(runner.invoke(["users", "create"]).exit_code, 0)
+        self.assertEqual(seen, [3, "home", 2, "create"])
+
+    def test_default_authority_and_failure(self):
+        seen = []
+
+        def home():
+            seen.append("home")
+            raise RuntimeError("private")
+
+        def deny(request):
+            seen.append("deny")
+            return False
+
+        denied = hug.CliRunner(hug.CLI(default=home, requires=deny)).invoke([])
+        self.assertEqual(denied.exit_code, 1, denied)
+        self.assertEqual(seen, ["deny"])
+        app = hug.CLI(default=home)
+        failure = hug.CliRunner(app).invoke([])
+        self.assertEqual(failure.exit_code, 1, failure)
+        self.assertNotIn("private", failure.stderr)
+        self.assertEqual(seen, ["deny", "home"])
+        hug.CLI(requires=deny).cli(home)
+        self.assertEqual(hug.CliRunner(app).invoke([]).exit_code, 2)
+        self.assertEqual(seen, ["deny", "home"])
+        with self.assertRaises(ValueError):
+            hug.CLI(default=home, require_command=True)
+        with self.assertRaises(TypeError):
+            hug.CLI(default=lambda name: name)
+
+    def test_command_discovery_settings(self):
+        seen = []
+        child = hug.CLI("users")
+
+        @child.cli
+        def create():
+            seen.append("create")
+
+        @child.cli
+        def createnew():
+            seen.append("createnew")
+
+        app = hug.CLI(
+            callback=lambda: seen.append("setup"),
+            completion=False,
+            suggest_commands=False,
+            require_command=True,
+        )
+        app.include(child)
+        runner = hug.CliRunner(app)
+        for args in ([], ["users"]):
+            missing = runner.invoke(args)
+            self.assertEqual(missing.exit_code, 2, missing)
+            self.assertFalse(missing.stderr)
+            self.assertIn("Usage:", missing.stdout)
+            explicit = runner.invoke([*args, "--help"])
+            self.assertEqual(explicit.exit_code, 0)
+            self.assertEqual(missing.stdout, explicit.stdout)
+            self.assertNotIn("--completion", explicit.stdout)
+        for args in (["--completion", "bash"], ["users", "crate"], ["user"]):
+            error = runner.invoke(args)
+            self.assertEqual((error.exit_code, error.stdout), (2, ""), error)
+            self.assertNotIn("Did you mean", error.stderr)
+            self.assertNotIn("create", error.stderr)
+        self.assertEqual(seen, [])
+        self.assertEqual(runner.invoke(["users", "create"]).exit_code, 0)
+        self.assertEqual(seen, ["setup", "create"])
+        for key in ("suggest_commands", "completion", "require_command"):
+            with self.assertRaises(TypeError):
+                hug.CLI(**{key: 1})
+
+    def test_typo_lists_matches_without_dispatch(self):
+        group = hug.CLI()
+
+        @group.cli
+        def create():
+            self.fail("must not autocorrect")
+
+        @group.cli
+        def createnew():
+            self.fail("must not autocorrect")
+
+        runner = hug.CliRunner(group)
+        typo = runner.invoke(["crate"])
+        self.assertEqual(typo.exit_code, 2)
+        self.assertIn("Did you mean 'create' or 'createnew'?", typo.stderr)
+        unknown = runner.invoke(["private"])
+        self.assertNotIn("Did you mean", unknown.stderr)
+        self.assertNotIn("private", unknown.stderr)
+
+    def test_module_usage_and_explicit_script_names(self):
+        with TemporaryDirectory() as tmp:
+            package = Path(tmp, "tasks")
+            package.mkdir()
+            (package / "__init__.py").touch()
+            source = """import hug
+app = hug.CLI()
+@app.cli
+def start():
+    raise AssertionError("help must not run the command")
+if __name__ == "__main__":
+    app()
+"""
+            (package / "tool.py").write_text(source)
+            (package / "__main__.py").write_text("from .tool import app\napp()\n")
+            for args, label in (
+                (["-m", "tasks"], "python -m tasks"),
+                (["-m", "tasks.tool"], "python -m tasks.tool"),
+                (["tasks/tool.py"], "tool.py"),
+            ):
+                for command in ([], ["start"]):
+                    result = subprocess.run(
+                        [sys.executable, "-E", *args, *command, "--help"],
+                        capture_output=True,
+                        text=True,
+                        cwd=tmp,
+                        check=True,
+                        timeout=10,
+                    )
+                    self.assertEqual(result.stderr, "")
+                    self.assertIn(
+                        "Usage: " + " ".join([label, *command]) + " [OPTIONS]",
+                        result.stdout,
+                    )
+
+    def test_command_help_is_independent_of_python_documentation(self):
+        app = hug.CLI(epilog="See the manual.")
+
+        @app.cli(help="Public description.", epilog="Example command.")
+        def create():
+            """Private Python notes."""
+            self.fail("Help must not run the handler")
+
+        @app.cli
+        def show():
+            """Visible instructions.\fPrivate Python notes."""
+            self.fail("Help must not run the handler")
+
+        self.assertEqual(create.__doc__, "Private Python notes.")
+        runner = hug.CliRunner(app)
+        for args, expected, ending in (
+            ([], "Public description.", "See the manual."),
+            (["create"], "Public description.", "Example command."),
+            (["show"], "Visible instructions.", "Show this help."),
+        ):
+            result = runner.invoke([*args, "--help"])
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertIn(expected, result.stdout)
+            self.assertNotIn("Private", result.stdout)
+            self.assertTrue(result.stdout.rstrip().endswith(ending), result.stdout)
+            self.assertFalse(result.stderr)
+        with self.assertRaises(ValueError):
+            hug.CLI(markup="html")
+        with self.assertRaises(TypeError):
+            app.cli(help=123)
+
+    def test_markup_dependency_only_on_help(self):
+        from unittest.mock import patch
+
+        app = hug.CLI(markup="rich")
+
+        @app.cli
+        def greet():
+            """[green]Welcome[/green]"""
+            print("[literal]")
+
+        with patch.dict(sys.modules, {"rich.console": None}):
+            runner = hug.CliRunner(app)
+            self.assertEqual(runner.invoke(["greet"]).stdout, "[literal]\n")
+            result = runner.invoke(["greet", "--help"])
+            self.assertEqual(result.exit_code, 2)
+            self.assertIn("Install rich", result.stderr)
+            self.assertFalse(result.stdout)
+
+    def test_optional_rich_rendering(self):
+        try:
+            import rich.console  # noqa: F401
+        except ImportError:
+            self.skipTest("Install rich to test styled help")
+        for mode, title in (
+            ("rich", "[green]Create[/green]"),
+            ("markdown", "**Create**"),
+        ):
+            app = hug.CLI(markup=mode, cli_help=title)
+
+            @app.cli(help=title, epilog="Done :sparkles:")
+            def create(
+                name: Annotated[
+                    str, hug.Argument("Person :sparkles:", metavar="[red]USER[/red]")
+                ],
+            ):
+                self.fail("Help must not run the handler")
+
+            runner = hug.CliRunner(app)
+            listing = runner.invoke(["--help"])
+            self.assertIn("create  Create", listing.stdout)
+            result = runner.invoke(["create", "--help"])
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertIn("Person ✨", result.stdout)
+            self.assertIn("[red]USER[/red]", result.stdout)
+            self.assertNotIn(title, result.stdout)
+            self.assertNotIn("\x1b", result.stdout)
+            self.assertTrue(result.stdout.rstrip().endswith("Done ✨"))
+
+    def test_help_panels_and_deprecation(self):
+        app = hug.CLI()
+        calls = []
+
+        @app.cli(panel="Maintenance", deprecated=True)
+        def clean(
+            target: Annotated[str, hug.Argument(panel="Files")],
+            keep: Annotated[bool, hug.Option(panel="Files")] = False,
+            secret: Annotated[bool, hug.Option(hidden=True, panel="Private")] = False,
+        ):
+            """Remove files."""
+            calls.append(target)
+            print(target)
+
+        runner = hug.CliRunner(app)
+        listing = runner.invoke(["--help"])
+        self.assertIn(
+            "Maintenance:\n  clean  (deprecated) Remove files.", listing.stdout
+        )
+        detail = runner.invoke(["clean", "--help"])
+        self.assertIn("(deprecated)", detail.stdout)
+        self.assertEqual(detail.stdout.count("Files:"), 1)
+        files = detail.stdout.split("Files:")[1]
+        self.assertIn("target", files)
+        self.assertIn("--keep", files)
+        self.assertNotIn("Private", detail.stdout)
+        self.assertNotIn("secret", detail.stdout)
+        self.assertFalse(detail.stderr or listing.stderr or calls)
+        result = runner.invoke(["clean", "data"])
+        self.assertEqual(result.stdout, "data\n")
+        self.assertIn("deprecated", result.stderr)
+        self.assertEqual(calls, ["data"])
+        for marker in (hug.Option, hug.Argument, app.cli, hug.cli):
+            with self.assertRaises(ValueError):
+                marker(panel="Files\nInjected")
+
+    def test_argument_docstrings(self):
+        def greet(
+            name: str, loud: Annotated[bool, hug.Option(help="Explicit")] = False
+        ):
+            """Greet a person.
+
+            Args:
+                name: Person to greet
+                loud: From docstring
+            """
+            self.fail("Help must not run the function")
+
+        result = hug.CliRunner(greet).invoke(["--help"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertIn("Greet a person.", result.stdout)
+        self.assertRegex(result.stdout, r"name .*Person to greet")
+        self.assertRegex(result.stdout, r"--loud .*Explicit")
+        self.assertNotIn("From docstring", result.stdout)
+
+        def example(name: str):
+            """Args:
+            name: Keep this
+                and its continuation
+            """
+
+        self.assertIn(
+            "and its continuation", hug.CliRunner(example).invoke(["--help"]).stdout
+        )
+
+    def test_script(self):
+        with TemporaryDirectory() as directory:
+            script = Path(directory) / "hello.py"
+            script.write_text("""import hug
+
+def greet(name: str, loud: bool = False):
+    print(name.upper() if loud else name)
+
+if __name__ == "__main__":
+    hug.run(greet)
+""")
+
+            def invoke(*args):
+                return subprocess.run(
+                    [sys.executable, "-I", *args],
+                    cwd=directory,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+
+            imported = invoke(
+                "-c", "import runpy; runpy.run_path('hello.py')['greet']('Ada')"
+            )
+            self.assertEqual(
+                (imported.returncode, imported.stdout, imported.stderr),
+                (0, "Ada\n", ""),
+            )
+            result = invoke(script, "Ada", "--loud")
+            self.assertEqual(
+                (result.returncode, result.stdout, result.stderr), (0, "ADA\n", "")
+            )
+            help_result = invoke(script, "--help")
+            self.assertIn("Usage: hello.py [OPTIONS] {name}", help_result.stdout)
+            self.assertNotIn("greet", help_result.stdout)
+            missing = invoke(script)
+            self.assertEqual((missing.returncode, missing.stdout), (2, ""))
+            self.assertIn("name", missing.stderr)
+
+    def test_variadic_paths_and_trailing_word(self):
+        events = []
+
+        def collect(files: list[Path], message: str, /, loud: bool = False):
+            events.append((files, message, loud))
+
+        runner = hug.CliRunner(collect)
+        self.assertIn("{files}... {message}", runner.invoke(["--help"]).stdout)
+        for argv in ([], ["alone"], ["--files=a", "message"]):
+            self.assertEqual(runner.invoke(argv).exit_code, 2)
+        self.assertEqual(events, [])
+        result = runner.invoke(["a", "--loud", "--", "--file", "done"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(events, [([Path("a"), Path("--file")], "done", True)])
+
+    def test_collection_validation_before_setup(self):
+        from enum import StrEnum
+
+        class Food(StrEnum):
+            apple = "Apple"
+            pear = "Pear"
+
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def groceries(items: list[Food] = [Food.pear]):  # noqa: B006 - verify default isolation
+            events.append(tuple(items))
+            items.clear()
+
+        @app.cli
+        def pair(names: tuple[str, str] = ("private", "default"), /):
+            events.append(names)
+
+        runner = hug.CliRunner(app)
+        help_text = runner.invoke(["pair", "--help"]).stdout
+        self.assertIn("exactly 2 values", help_text)
+        self.assertNotIn("private", help_text)
+        for args in (
+            ["pair", "only"],
+            ["pair", "a", "b", "c"],
+            ["groceries", "--items", "Other"],
+        ):
+            result = runner.invoke(args)
+            self.assertEqual(result.exit_code, 2, result)
+        self.assertEqual(events, [])
+        for args in (
+            ["pair"],
+            ["pair", "Ada", "Jo"],
+            ["groceries"],
+            ["groceries"],
+            ["groceries", "--items", "Apple", "--items", "Pear"],
+        ):
+            result = runner.invoke(args)
+            self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(
+            events,
+            [
+                "setup",
+                ("private", "default"),
+                "setup",
+                ("Ada", "Jo"),
+                "setup",
+                (Food.pear,),
+                "setup",
+                (Food.pear,),
+                "setup",
+                (Food.apple, Food.pear),
+            ],
+        )
+        self.assertIs(events[-1][0], Food.apple)
+
+    def test_option_checks_precede_setup(self):
+        events = []
+
+        def validate(value, *, name):
+            events.append((name, value))
+            if value is None:
+                raise hug.CommandError("Choose a user.")
+            if value == "private":
+                raise ValueError("secret details")
+            return value == "Camila"
+
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def greet(user: Annotated[str | None, hug.Option(check=validate)] = None):
+            events.append("handler")
+
+        runner = hug.CliRunner(app)
+        self.assertEqual(runner.invoke(["greet", "--help"]).exit_code, 0)
+        self.assertEqual(
+            runner.invoke(["--completion", "bash"], prog_name="users").exit_code, 0
+        )
+        self.assertEqual(events, [])
+        for name in (None, "private", "other"):
+            result = runner.invoke(["greet"] + (["--user", name] if name else []))
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("Invalid value for '--user'", result.stderr)
+            self.assertNotIn("secret", result.stderr)
+            if not name:
+                self.assertIn("Choose a user.", result.stderr)
+            self.assertEqual(events, [("user", name)])
+            events.clear()
+        self.assertEqual(runner.invoke(["greet", "--user", "Camila"]).exit_code, 0)
+        self.assertEqual(events, [("user", "Camila"), "setup", "handler"])
+
+    def test_function_completion_and_version(self):
+        events = []
+
+        def check(value):
+            events.append(value)
+            return True
+
+        @hug.cli(version="Users 1.0")
+        def users(
+            name: Annotated[str, hug.Option(check=check, suggest=["Ada", "Lin"])],
+        ):
+            return name
+
+        runner = hug.CliRunner(users)
+        for shell in ("bash", "zsh", "fish", "powershell"):
+            script = runner.invoke(["--completion", shell], prog_name="users")
+            self.assertEqual(script.exit_code, 0, script)
+            for word in ("--name", "--version", "Ada", "Lin"):
+                self.assertIn(word, script.stdout)
+        self.assertIn("--version", runner.invoke(["--help"]).stdout)
+        for args in (["--version"], ["--name", "Jo", "--version"]):
+            version = runner.invoke(args)
+            self.assertEqual((version.exit_code, version.stdout), (0, "Users 1.0\n"))
+        for args in (
+            ["--version", "--unknown=private"],
+            ["--name", "--version"],
+            ["--version", "--name"],
+            ["--", "--version"],
+        ):
+            bad = runner.invoke(args)
+            self.assertEqual((bad.exit_code, bad.stdout), (2, ""), bad)
+            self.assertNotIn("private", bad.stderr)
+        self.assertEqual(events, [])
+        self.assertEqual(runner.invoke(["--name=--version"]).stdout, "--version\n")
+        self.assertEqual(events.pop(), "--version")
+        self.assertEqual(runner.invoke(["--name", "Jo"]).stdout, "Jo\n")
+        self.assertEqual(events, ["Jo"])
+        with self.assertRaises(ValueError):
+            hug.Option(suggest=["word with spaces"])
+
+    def test_argument_check_and_option_date(self):
+        from datetime import datetime
+
+        seen = []
+
+        def check(value):
+            seen.append(value)
+            return value == "Jo"
+
+        def greet(
+            name: Annotated[str, hug.Argument(check=check, suggest=["Jo", "Jane"])],
+            day: Annotated[datetime, hug.Option(formats=("%d/%m/%Y",))],
+        ):
+            return f"{name} {day.date()}"
+
+        runner = hug.CliRunner(greet)
+        script = runner.invoke(["--completion", "bash"], prog_name="greet")
+        self.assertIn('"positional": [["Jo", "Jane"]]', script.stdout)
+        self.assertEqual(runner.invoke(["--help"]).exit_code, 0)
+        self.assertEqual(seen, [])
+        result = runner.invoke(["Mo", "--day", "29/02/2024"])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertIn("Invalid value for 'name'", result.stderr)
+        result = runner.invoke(["Jo", "--day", "29/02/2024"])
+        self.assertEqual(result.stdout, "Jo 2024-02-29\n")
+        self.assertEqual(seen, ["Mo", "Jo"])
+
+    def test_counted_flags(self):
+        events = []
+
+        def show(
+            message: str,
+            verbose: Annotated[int, hug.Option("-v", count=True, env="LEVEL")] = 0,
+            quiet: Annotated[bool, hug.Option("-q")] = False,
+            name: Annotated[str, hug.Option("-n")] = "",
+        ):
+            events.append((message, verbose, quiet, name))
+
+        runner = hug.CliRunner(show)
+        for argv in (
+            ["-v=1", "x"],
+            ["--verbose=3", "x"],
+            ["-v3", "x"],
+            ["-v", "-n", "-v", "x", "y"],
+        ):
+            self.assertEqual(runner.invoke(argv).exit_code, 2)
+        self.assertEqual(events, [])
+        self.assertIn("repeat", runner.invoke(["--help"]).stdout)
+        for argv in (["ok"], ["-qvvnAda", "hi", "--verbose"], ["-v", "--", "-v"]):
+            result = runner.invoke(argv, env={"LEVEL": "7"})
+            self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(
+            events, [("ok", 7, False, ""), ("hi", 3, True, "Ada"), ("-v", 1, False, "")]
+        )
+
+    def test_root_count(self):
+        events = []
+
+        def setup(verbose: Annotated[int, hug.Option("-v", count=True)] = 0):
+            events.append(verbose)
+
+        app = hug.CLI(callback=setup)
+
+        @app.cli
+        def show():
+            events.append("show")
+
+        runner = hug.CliRunner(app)
+        self.assertEqual(runner.invoke(["-vv", "show", "--help"]).exit_code, 0)
+        self.assertEqual(events, [])
+        self.assertEqual(runner.invoke(["-vv", "show"]).exit_code, 0)
+        self.assertEqual(events, [2, "show"])
+
+    def test_explicit_date_formats(self):
+        from datetime import datetime
+
+        events = []
+
+        def display(
+            day: Annotated[datetime, hug.Argument(formats=("%Y-%m-%d", "%m/%d/%Y"))],
+        ):
+            events.append(day)
+
+        runner = hug.CliRunner(display)
+        self.assertIn("%m/%d/%Y", runner.invoke(["--help"]).stdout)
+        for value in ("02/30/2024", "2024-02-01T01:02:03", "secret"):
+            result = runner.invoke([value])
+            self.assertEqual(result.exit_code, 2)
+            self.assertNotIn(value, result.stderr)
+        self.assertEqual(events, [])
+        for value in ("2024-02-29", "02/29/2024"):
+            self.assertEqual(runner.invoke([value]).exit_code, 0)
+        self.assertEqual(events, [datetime(2024, 2, 29)] * 2)
+
+    def test_path_preflight_before_setup(self):
+        from unittest.mock import patch
+
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def edit(
+            config: Annotated[
+                Path,
+                hug.Option(
+                    path="file", exists=True, readable=True, writable=True, resolve=True
+                ),
+            ],
+        ):
+            events.append(config)
+
+        runner = hug.CliRunner(app)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "example.txt"
+            args = ["edit", "--config", str(path)]
+            self.assertEqual(runner.invoke(args).exit_code, 2)
+            path.write_text("original")
+            with patch("os.access", return_value=False) as access:
+                self.assertEqual(runner.invoke(["edit", "--help"]).exit_code, 0)
+                access.assert_not_called()
+                self.assertEqual(runner.invoke(args).exit_code, 2)
+            self.assertEqual(events, [])
+            result = runner.invoke(["edit", "--config", "example.txt"], cwd=directory)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(events, ["setup", path.resolve()])
+            self.assertEqual(path.read_text(), "original")
+
+    def test_each_invalid_field_gets_one_diagnostic_line(self):
+        def quote(account: int, age: int):
+            self.fail("Invalid input reached the handler")
+
+        runner = hug.CliRunner(quote)
+        result = runner.invoke(["bad", "bad"])
+        self.assertEqual(result.exit_code, 2)
+        first, second = result.stderr.splitlines()
+        self.assertIn("account / invalid_integer", first)
+        self.assertIn("age / invalid_integer", second)
+        forged = runner.invoke(["--unknown\nage / invalid_integer"])
+        self.assertEqual(forged.exit_code, 2)
+        self.assertEqual(len(forged.stderr.splitlines()), 1)
+        self.assertIn(r"\x0a", forged.stderr)
+
+    def test_control_characters_are_data(self):
+        events = []
+
+        def echo(text: str):
+            events.append(text)
+            print(text, end="")
+
+        runner = hug.CliRunner(echo)
+        raw = "日本\x1b[2J\x9b\t\r\n\x7f"
+        escaped = r"日本\x1b[2J\x9b\x09\x0d\x0a\x7f"
+        error = runner.invoke(["--input-" + raw + "=private"])
+        self.assertEqual((error.exit_code, error.stdout), (2, ""))
+        self.assertIn("--input-" + escaped, error.stderr)
+        self.assertNotIn("private", error.stderr)
+        self.assertEqual(events, [])
+        self.assertEqual(runner.invoke([raw]).stdout, raw)
+        self.assertEqual(events, [raw])
+
+        def reject():
+            raise hug.console.CommandError(raw)
+
+        self.assertEqual(hug.CliRunner(reject).invoke([]).stderr, f"Error: {escaped}\n")
+
+    def test_typed_words(self):
+        from ipaddress import IPv4Network
+
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def show(network: IPv4Network, data: bytes):
+            events.append((network, data))
+
+        runner = hug.CliRunner(app)
+        result = runner.invoke(["show", "private-data", "word"])
+        self.assertEqual(result.exit_code, 2)
+        self.assertNotIn("private-data", result.stderr)
+        self.assertEqual(events, [])
+        result = runner.invoke(["show", "192.0.2.0/24", "café"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(
+            events, ["setup", (IPv4Network("192.0.2.0/24"), "café".encode())]
+        )
+
+    def test_optional_validator(self):
+        try:
+            from pydantic import AfterValidator
+        except ImportError:
+            self.skipTest("requires Pydantic 2")
+
+        events = []
+
+        def normalize(word):
+            events.append("validate")
+            if word == "bad":
+                raise ValueError("private error")
+            return word.upper()
+
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def show(word: Annotated[str, AfterValidator(normalize)]):
+            events.append(word)
+
+        runner = hug.CliRunner(app)
+        self.assertEqual(runner.invoke(["show", "--help"]).exit_code, 0)
+        self.assertEqual(events, [])
+        failed = runner.invoke(["show", "bad"])
+        self.assertEqual(failed.exit_code, 2)
+        self.assertNotIn("private", failed.stderr)
+        self.assertEqual(events, ["validate"])
+        self.assertEqual(runner.invoke(["show", "ok"]).exit_code, 0)
+        self.assertEqual(events, ["validate", "validate", "setup", "OK"])
+
+    def test_negative_short_flag(self):
+        events = []
+
+        def action(
+            force: Annotated[bool, hug.Option("-f", negative="-F")] = True,
+            verbose: Annotated[bool, hug.Option("-v")] = False,
+        ):
+            events.append((force, verbose))
+
+        runner = hug.CliRunner(action)
+        for flag in ("--force", "--no-force", "-f", "-F"):
+            self.assertIn(flag, runner.invoke(["--help"]).stdout)
+            self.assertEqual(runner.invoke([flag]).exit_code, 0)
+        self.assertEqual(runner.invoke(["-Fv"]).exit_code, 0)
+        for args in (["-Ff"], ["-F=true"], ["--no-force", "-F"]):
+            self.assertEqual(runner.invoke(args).exit_code, 2)
+        self.assertEqual(events, [(True, False), (False, False)] * 2 + [(False, True)])
+        with self.assertRaises(ValueError):
+            hug.Option(negative="-h")
+
+    def test_boolean_prompt(self):
+        from unittest.mock import patch
+
+        events = []
+
+        def remove(force: Annotated[bool, hug.Option(prompt="Delete?")] = False):
+            if force:
+                events.append("removed")
+
+        runner = hug.CliRunner(remove)
+        with patch.dict("os.environ", {}, clear=True):
+            for answer in ("", "\n", "maybe\n", "y --other\n"):
+                self.assertEqual(runner.invoke([], input=answer).exit_code, 2)
+            for answer in ("n", "No", "false"):
+                result = runner.invoke([], input=answer + "\n")
+                self.assertEqual(result.exit_code, 0)
+                self.assertIn("Delete? [y/n]:", result.stderr)
+            self.assertEqual(events, [])
+            for answer in ("y", "YES", "true"):
+                self.assertEqual(runner.invoke([], input=answer + "\n").exit_code, 0)
+            result = runner.invoke(["--force"], input="n\n")
+            self.assertEqual((result.exit_code, result.stderr), (0, ""))
+            self.assertEqual(events, ["removed"] * 4)
+
+    def test_runner(self):
+        calls = []
+
+        async def greet(name: Annotated[str, hug.Option(prompt="Name")]):
+            calls.append(name)
+            if name == "private":
+                raise PermissionError("hidden")
+            if name == "exit":
+                raise hug.Exit(6)
+            return name
+
+        runner = hug.CliRunner(greet)
+        self.assertEqual(runner.invoke(["--help"]).exit_code, 0)
+        self.assertEqual(runner.invoke(["--bad"]).exit_code, 2)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke([], input="Ada\n").exit_code, 0)
+        denied = runner.invoke(["--name", "private"])
+        self.assertEqual(denied.exit_code, 1)
+        self.assertNotIn("hidden", denied.stderr)
+        self.assertEqual(runner.invoke(["--name", "exit"]).exit_code, 6)
+        self.assertEqual(calls, ["Ada", "private", "exit"])
+
+    def test_declared_policy(self):
+        @hug.cli(output="json")
+        def data():
+            print("progress")
+            return 123
+
+        result = hug.CliRunner(data).invoke([])
+        self.assertEqual((result.stdout, result.stderr), ("123\n", "progress\n"))
+
+    def test_plain_print_with_declaration(self):
+        @hug.cli()
+        def hello():
+            print("Hello")
+
+        result = hug.CliRunner(hello).invoke([])
+        self.assertEqual(
+            (result.exit_code, result.stdout, result.stderr), (0, "Hello\n", "")
+        )
+
+    def test_group_policy(self):
+        events = []
+        app = hug.Group(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def action():
+            events.append("call")
+
+        self.assertEqual(hug.CliRunner(action).invoke([]).exit_code, 2)
+        self.assertEqual(events, [])
+        self.assertEqual(hug.CliRunner(app).invoke(["action"]).exit_code, 0)
+        self.assertEqual(events, ["setup", "call"])
+
+    def test_positional_defaults_and_environment(self):
+        calls = []
+
+        def greet(
+            name: Annotated[
+                str, hug.Argument(env=("TEST_HUG_PRIMARY", "TEST_HUG_OTHER"))
+            ] = "World",
+            /,
+            *,
+            loud: bool = False,
+        ):
+            calls.append(name)
+            return name.upper() if loud else name
+
+        runner = hug.CliRunner(greet)
+        env = {"TEST_HUG_PRIMARY": "Ada", "TEST_HUG_OTHER": "Lin"}
+        help_result = runner.invoke(["--help"], env=env)
+        self.assertIn("[name]", help_result.stdout)
+        self.assertNotIn("Ada", help_result.stdout)
+        self.assertNotIn("--name", help_result.stdout)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["--name", "Joe"]).exit_code, 2)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["--loud", "Joe"], env=env).stdout, "JOE\n")
+        self.assertEqual(runner.invoke([], env=env).stdout, "Ada\n")
+        env["TEST_HUG_PRIMARY"] = None
+        self.assertEqual(runner.invoke([], env=env).stdout, "Lin\n")
+        env["TEST_HUG_OTHER"] = "--loud"
+        self.assertEqual(runner.invoke([], env=env).stdout, "--loud\n")
+        env["TEST_HUG_OTHER"] = None
+        self.assertEqual(runner.invoke([], env=env).stdout, "World\n")
+        self.assertEqual(greet(), "World")
+
+    def test_optional_positionals_and_explicit_option(self):
+        app = hug.Group()
+
+        @app.cli
+        def quote(quantity: int = 1, /, price: int = 2):
+            return quantity * price
+
+        runner = hug.CliRunner(app)
+        for args, total in [
+            ([], 2),
+            (["3"], 6),
+            (["--price", "4", "3"], 12),
+            (["3", "--price", "4"], 12),
+        ]:
+            result = runner.invoke(["quote", *args])
+            self.assertEqual(result.stdout, f"{total}\n", result)
+        for args in (["bad"], ["2", "3"], ["--quantity", "2"]):
+            self.assertEqual(runner.invoke(["quote", *args]).exit_code, 2)
+
+    def test_nested_group_help(self):
+        calls = []
+        app = hug.Group()
+        team = hug.Group("team", cli_help="Manage team.\nSecond line.")
+        people = hug.Group(
+            cli_help="Find people.", callback=lambda: calls.append("setup")
+        )
+
+        @people.cli
+        def find(name: str):
+            """Look up by name."""
+            calls.append(name)
+
+        team.include(people, name="people")
+        app.include(team)
+        people.cli_help = "Changed after inclusion"
+        runner = hug.CliRunner(app)
+        top = runner.invoke(["--help"])
+        self.assertIn("team  Manage team.", top.stdout)
+        self.assertNotIn("Second line.", top.stdout)
+        self.assertNotIn("Find people.", top.stdout)
+        sub = runner.invoke(["team", "--help"])
+        self.assertIn("Second line.", sub.stdout)
+        self.assertIn("people  Find people.", sub.stdout)
+        leaf = runner.invoke(["team", "people", "--help"])
+        self.assertIn("Find people.", leaf.stdout)
+        self.assertIn("find  Look up by name.", leaf.stdout)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["team", "people", "find", "Ada"]).exit_code, 0)
+        self.assertEqual(calls, ["setup", "Ada"])
+
+    def test_script_group_entry_and_output(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+
+        events = []
+        app = hug.CLI(callback=lambda: events.append("ready"))
+
+        @app.cli
+        def create(name: str):
+            print(f"Creating {name}")
+
+        @app.cli(output="json")
+        def count():
+            print("progress")
+            return 42
+
+        runner = hug.CliRunner(app)
+        self.assertIn("create", runner.invoke(["--help"]).stdout)
+        typo = runner.invoke(["crate", "Camila"])
+        self.assertEqual(typo.exit_code, 2)
+        self.assertIn("Did you mean 'create'?", typo.stderr)
+        self.assertEqual(events, [])
+        result = runner.invoke(["count"])
+        self.assertEqual((result.stdout, result.stderr), ("42\n", "progress\n"))
+        output = StringIO()
+        with (
+            patch.object(sys, "argv", ["tool", "create", "Ada"]),
+            redirect_stdout(output),
+            self.assertRaises(SystemExit) as exit_status,
+        ):
+            app()
+        self.assertEqual(exit_status.exception.code, 0)
+        self.assertEqual(output.getvalue(), "Creating Ada\n")
+        self.assertEqual(events, ["ready", "ready"])
+        with (
+            patch.object(sys, "argv", ["tool", "create"]),
+            redirect_stderr(StringIO()),
+            self.assertRaises(SystemExit) as failed,
+        ):
+            app()
+        self.assertEqual(failed.exception.code, 2)
+        self.assertEqual(events, ["ready", "ready"])

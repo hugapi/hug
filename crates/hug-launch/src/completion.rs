@@ -184,26 +184,51 @@ fn render(shell: &str, program: &str, manifest: &str, mode: &str) -> Option<Stri
         "bash" => {
             r#"@base@_hug_@id@() {
     local catalog='@data@'
-@fallback@    local word
+@fallback@    local word strip= index=$COMP_CWORD current="${COMP_WORDS[COMP_CWORD]-}"
+    if (( index > ${#COMP_WORDS[@]} )); then index=1; current=; fi
+    # Readline replaces only the suffix after a colon when it is a word break.
+    if [[ $COMP_WORDBREAKS == *:* ]]; then
+        if (( index >= 2 )) && [[ $current == : ]]; then
+            strip="${COMP_WORDS[index-1]}:"
+            current=
+            index=$((index-1))
+        fi
+        while (( index >= 3 )) && [[ ${COMP_WORDS[index-1]} == : ]]; do
+            strip="${COMP_WORDS[index-2]}:$strip"
+            index=$((index-2))
+        done
+    fi
     COMPREPLY=()
-    while IFS= read -r word; do COMPREPLY+=("$word"); done < <(
-        printf '%s\n' "$catalog" "${COMP_WORDS[@]:1:COMP_CWORD-1}" "${COMP_WORDS[COMP_CWORD]-}" | command hug completion --stdin@mode@ 2>/dev/null
+    while IFS= read -r word; do COMPREPLY+=("${word#"$strip"}"); done < <(
+        printf '%s\n' "$catalog" "${COMP_WORDS[@]:1:index-1}" "$strip$current" | command hug completion --stdin@mode@ 2>/dev/null
     )
 }
 complete -F _hug_@id@ @prog@"#
         }
         "zsh" => {
             r#"_hug_@id@() {
-    local -a replies
-    replies=("${(@f)$(printf '%s\n' '@data@' "${(@)words[2,CURRENT-1]}" "$PREFIX" | command hug completion --stdin@mode@ 2>/dev/null)}")
-    [[ -n $replies[1] ]] && compadd -- "${replies[@]}"
+    local -a replies labels
+    local word label
+    local -i described=0
+    while IFS=$'\t' read -r word label; do
+        replies+=("$word")
+        if [[ -n $label ]]; then
+            described=1
+            labels+=("$word -- $label")
+        else
+            labels+=("$word")
+        fi
+    done < <(printf '%s\n' '@data@' "${(@)words[2,CURRENT-1]}" "$PREFIX" | command hug completion --stdin@details@ 2>/dev/null)
+    (( ${#replies} )) || return 1
+    if (( described )); then compadd -d labels -- "${replies[@]}"; else compadd -- "${replies[@]}"; fi
 }
 compdef _hug_@id@ @prog@"#
         }
         "fish" => {
             r#"function _hug_@id@
     set -l args (commandline -opc)
-    printf '%s\n' '@data@' $args[2..-1] (commandline -ct | string collect -N | string trim -r -c \n) | command hug completion --stdin@mode@ 2>/dev/null
+    set -l current (commandline -ct)
+    printf '%s\n' '@data@' $args[2..-1] "$current" | command hug completion --stdin@details@ 2>/dev/null
 end
 complete -c @prog@ -f -a '(_hug_@id@)'"#
         }
@@ -215,8 +240,10 @@ complete -c @prog@ -f -a '(_hug_@id@)'"#
         if ($item.Extent.EndOffset -lt $cursorPosition) { $tokens += $item.Extent.Text }
     }
     $tokens += [string]$wordToComplete
-    $tokens | & hug completion --stdin@mode@ 2>$null | ForEach-Object {
-        [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+    $tokens | & hug completion --stdin@details@ 2>$null | ForEach-Object {
+        $pair = $_ -split "`t", 2
+        $tip = if ($pair.Length -eq 2) { $pair[1] } else { $pair[0] }
+        [System.Management.Automation.CompletionResult]::new($pair[0], $pair[0], 'ParameterValue', $tip)
     }
 }"#
         }
@@ -229,6 +256,14 @@ complete -c @prog@ -f -a '(_hug_@id@)'"#
             .replace("@id@", &program.replace(['-', '.'], "_"))
             .replace("@prog@", program)
             .replace("@mode@", mode)
+            .replace(
+                "@details@",
+                if mode.is_empty() && manifest != "null" {
+                    " --descriptions"
+                } else {
+                    mode
+                },
+            )
             .replace("@data@", manifest),
     )
 }

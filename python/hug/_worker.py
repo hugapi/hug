@@ -418,7 +418,12 @@ def _fields(
                     if not _safe_message(message):
                         message = getattr(hint, "__hug_error_text__", None)
                     if not _safe_message(message):
-                        message = "Invalid value."
+                        if cli and hint is UUID:
+                            message = f"Invalid value for '{key}': input should be a valid UUID."
+                        elif cli and hint is Decimal:
+                            message = f"Invalid value for '{key}': expected a finite decimal number."
+                        else:
+                            message = "Invalid value."
                     raise InputError(key, message) from None
 
             parse.__hug_schema__ = schema_for(annotation)
@@ -1162,8 +1167,11 @@ def _application(
 
 def _print_command(bridge, code, text, silent=False):
     if not code and getattr(bridge, "command_status", 200) >= 400:
-        code = 1
+        from .console import _diagnostic
+
+        code, text = 1, _diagnostic(text)
     if code:
+        # The native renderer already escaped each field before joining.
         print(text, file=sys.stderr)
     else:
         try:
@@ -1410,6 +1418,7 @@ def _handler(
     destinations=(),
     local_form=False,
     telemetry=None,
+    command_files=None,
 ):
     from ._local import guard, raw
     from ._providers import bind
@@ -1598,6 +1607,10 @@ def _handler(
         local_form=local_form,
         destinations=destinations,
     )
+    if command_files:
+        from ._command_files import bind_files
+
+        handler = bind_files(handler, command_files)
     if composed is not function:
         if not isinstance(fields, InputFields):
             fields = InputFields(fields, {})

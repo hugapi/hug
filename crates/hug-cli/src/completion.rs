@@ -1,5 +1,9 @@
 //! Offer inert words only. A completion request never imports or runs Python.
-use std::{collections::BTreeSet, env, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    path::Path,
+};
 
 const USAGE: &str = "Usage: hug completion bash|zsh|fish|powershell
 Print a shell completion function. Load it for this shell with:
@@ -11,9 +15,12 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     let args: Vec<_> = args.collect();
     match args.split_first() {
         Some((cmd, [])) if cmd == "bash" => print!("{}", hug_launch::completion::BASH),
-        Some((cmd, [])) if cmd == "--stdin" => return complete_stdin(false),
+        Some((cmd, [])) if cmd == "--stdin" => return complete_stdin(false, false),
+        Some((cmd, [flag])) if cmd == "--stdin" && flag == "--descriptions" => {
+            return complete_stdin(false, true)
+        }
         Some((cmd, [flag])) if cmd == "--stdin" && flag == "--extensions" => {
-            return complete_stdin(true)
+            return complete_stdin(true, false)
         }
         Some((cmd, [])) if matches!(cmd.as_str(), "zsh" | "fish" | "powershell") => {
             println!(
@@ -567,13 +574,29 @@ fn targets(root: &Path, out: &mut BTreeSet<String>, mode: Targets) {
 }
 
 #[derive(serde::Deserialize)]
-struct Command {
-    // null means a switch. An empty list means free text.
-    flags: std::collections::BTreeMap<String, Option<Vec<String>>>,
-    positional: Vec<Vec<String>>,
+#[serde(untagged)]
+enum Choices {
+    // Keep accepting existing completion scripts and extension manifests.
+    Words(Vec<String>),
+    Detailed {
+        words: Vec<String>,
+        #[serde(default)]
+        descriptions: BTreeMap<String, String>,
+        #[serde(default)]
+        ignore_case: bool,
+    },
 }
 
-fn complete_stdin(extensions: bool) -> Result<u8, String> {
+#[derive(serde::Deserialize)]
+struct Command {
+    // null means a switch. An empty list means free text.
+    flags: BTreeMap<String, Option<Choices>>,
+    positional: Vec<Choices>,
+    #[serde(default)]
+    description: String,
+}
+
+fn complete_stdin(extensions: bool, describe: bool) -> Result<u8, String> {
     use std::io::Read;
     let mut data = String::new();
     std::io::stdin()
@@ -592,6 +615,7 @@ fn complete_stdin(extensions: bool) -> Result<u8, String> {
         return Ok(0);
     };
     let root = env::current_dir().map_err(|e| e.to_string())?;
+    let mut descriptions = BTreeMap::new();
     let mut candidates = if manifest == "null" || extensions {
         if let [cmd, target, .., flag] = context {
             if cmd == "run"
@@ -616,21 +640,36 @@ fn complete_stdin(extensions: bool) -> Result<u8, String> {
         let Ok(commands) = serde_json::from_str(manifest) else {
             return Ok(0);
         };
-        app_words(&root, commands, context, prefix)
+        app_words(&root, commands, context, prefix, &mut descriptions)
     };
     if extensions {
         if let Ok(commands) = serde_json::from_str(manifest) {
-            candidates.extend(app_words(&root, commands, context, prefix));
+            candidates.extend(app_words(
+                &root,
+                commands,
+                context,
+                prefix,
+                &mut descriptions,
+            ));
         }
     }
+    // Detailed choices have already matched their own prefix policy,
+    // which can ignore case while retaining the original spelling.
     for word in candidates {
-        if (word.starts_with(prefix) || prefix == "=")
+        if (word.starts_with(prefix) || prefix == "=" || descriptions.contains_key(&word))
             && word
                 .split('=')
-                .all(|part| part.split('/').all(|p| inert(p) || p.is_empty()))
+                .all(|part| part.split(['/', ':']).all(|p| inert(p) || p.is_empty()))
             && !word.is_empty()
         {
-            println!("{word}");
+            if let Some(label) = descriptions
+                .get(&word)
+                .filter(|text| describe && !text.is_empty() && !text.chars().any(char::is_control))
+            {
+                println!("{word}\t{label}");
+            } else {
+                println!("{word}");
+            }
         }
     }
     Ok(0)
@@ -638,9 +677,10 @@ fn complete_stdin(extensions: bool) -> Result<u8, String> {
 
 fn app_words(
     root: &Path,
-    commands: std::collections::BTreeMap<String, Command>,
+    commands: BTreeMap<String, Command>,
     context: &[String],
     prefix: &str,
+    descriptions: &mut BTreeMap<String, String>,
 ) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     // Bash splits --flag=value into three words with default COMP_WORDBREAKS.
@@ -657,7 +697,13 @@ fn app_words(
             continue;
         }
         if context.len() < parts.len() {
-            out.insert(parts[context.len()].to_string());
+            let next = parts[context.len()];
+            if next.starts_with(prefix) {
+                if parts.len() == context.len() + 1 {
+                    descriptions.insert(next.to_owned(), command.description);
+                }
+                out.insert(next.to_owned());
+            }
             continue;
         }
         let mut positional = 0;
@@ -690,11 +736,32 @@ fn app_words(
             }
         }
         if let Some(choices) = pending.or_else(|| command.positional.get(positional)) {
-            for choice in choices {
+            let (words, labels, ignore_case) = match choices {
+                Choices::Words(words) => (words, None, false),
+                Choices::Detailed {
+                    words,
+                    descriptions,
+                    ignore_case,
+                } => (words, Some(descriptions), *ignore_case),
+            };
+            let folded = ignore_case.then(|| value.to_ascii_lowercase());
+            for choice in words {
                 if choice == "/" {
                     paths(root, value, &attach, &mut out);
-                } else if inert(choice) {
-                    out.insert(format!("{attach}{choice}"));
+                } else if choice.split(['/', ':']).all(inert)
+                    && (choice.starts_with(value)
+                        || folded
+                            .as_ref()
+                            .is_some_and(|prefix| choice.to_ascii_lowercase().starts_with(prefix)))
+                {
+                    let candidate = format!("{attach}{choice}");
+                    if let Some(labels) = labels {
+                        descriptions.insert(
+                            candidate.clone(),
+                            labels.get(choice).cloned().unwrap_or_default(),
+                        );
+                    }
+                    out.insert(candidate);
                 }
             }
         }

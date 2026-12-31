@@ -94,6 +94,16 @@ pub enum Source {
     Json,
 }
 
+/// Parse explicit command data only. Switches and interactive confirmation
+/// have separate syntax. In particular, an empty word is never consent.
+pub fn command_boolean(word: &str) -> Result<bool, &'static str> {
+    match word.trim().to_ascii_lowercase().as_str() {
+        "true" | "yes" | "on" | "1" | "t" | "y" => Ok(true),
+        "false" | "no" | "off" | "0" | "f" | "n" => Ok(false),
+        _ => Err("Input should be a valid boolean. Use true or false."),
+    }
+}
+
 /// A pragmatic address syntax check. No mailbox or DNS lookup.
 fn email(address: &str) -> bool {
     let Some((user, host)) = address.split_once('@') else {
@@ -251,14 +261,32 @@ impl Field {
                 .or_else(|| text.filter(|_| external)?.parse().ok())
                 .map(Value::from)
                 .ok_or_else(|| error("invalid_integer", "an integer")),
-            Kind::Boolean => raw
-                .as_bool()
-                .or_else(|| text.filter(|_| external)?.parse().ok())
-                .map(Value::from)
-                .ok_or_else(|| error("invalid_boolean", "true or false")),
+            Kind::Boolean => {
+                match (source, text) {
+                    (Source::Command, Some(word)) => command_boolean(word)
+                        .map(Value::Bool)
+                        .map_err(|message| FieldError {
+                            field: self.name.clone(),
+                            code: "invalid_boolean",
+                            message: message.into(),
+                        }),
+                    _ => raw
+                        .as_bool()
+                        .or_else(|| text.filter(|_| external)?.parse().ok())
+                        .map(Value::from)
+                        .ok_or_else(|| error("invalid_boolean", "true or false")),
+                }
+            }
         }?;
         if let Kind::Bounded(rule) = &self.kind {
-            if !rule.accepts(&value) {
+            if let Some(key) = rule.violation(&value) {
+                if source == Source::Command && rule.scalar != "str" {
+                    return Err(FieldError {
+                        field: self.name.clone(),
+                        code: "outside_bounds",
+                        message: rule.correction(key),
+                    });
+                }
                 return Err(error("outside_bounds", &rule.requirement()));
             }
         }
@@ -418,7 +446,7 @@ impl Plan {
         Ok(())
     }
 
-    fn unknown_option(&self, arg: &str) -> String {
+    fn unknown_option(&self, arg: &str, named: impl Fn(&Field) -> bool) -> String {
         let error = format!("Unknown option {arg}");
         // Bound edit-distance work on arbitrary input. Never guess between ties.
         let option = &arg[2..];
@@ -428,7 +456,7 @@ impl Plan {
         let mut matches = self
             .fields
             .iter()
-            .filter(|f| f.named() && f.name.len() <= 64)
+            .filter(|f| named(f) && f.name.len() <= 64)
             .map(|f| f.name.replace('_', "-"))
             .filter(|name| strsim::levenshtein(option, name) == 1);
         match (matches.next(), matches.next()) {
@@ -438,8 +466,63 @@ impl Plan {
     }
 
     pub fn command(&self, tokens: &[String]) -> Result<Inputs, String> {
+        self.command_with_positionals(tokens, &[])
+    }
+
+    /// Explicit positional bindings and their optional fallback text. Never
+    /// feed fallback text back through flag parsing.
+    pub fn command_with_positionals(
+        &self,
+        tokens: &[String],
+        positionals: &[(String, Option<String>)],
+    ) -> Result<Inputs, String> {
+        let input = self.command_inputs(tokens, positionals)?;
+        self.bind_command(&input)
+    }
+
+    /// Parse argv and environment fallbacks before applying per-call defaults.
+    /// The result is unvalidated. Always call bind_command before dispatch.
+    pub fn command_inputs(
+        &self,
+        tokens: &[String],
+        positionals: &[(String, Option<String>)],
+    ) -> Result<Inputs, String> {
+        self.parse_command(tokens, positionals, false)
+    }
+
+    /// Validate all command inputs together, including any programmatic defaults.
+    pub fn bind_command(&self, input: &Inputs) -> Result<Inputs, String> {
+        self.bind(input, Source::Command).map_err(|errors| {
+            errors
+                .into_iter()
+                .map(|e| format!("{} / {} · {}", e.field, e.code, e.message))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+    }
+
+    /// Check the surrounding syntax of an eager version request. Values,
+    /// missing required fields and defaults are deliberately left unbound.
+    pub fn check_version_args(
+        &self,
+        tokens: &[String],
+        positionals: &[(String, Option<String>)],
+    ) -> Result<(), String> {
+        self.parse_command(tokens, positionals, true).map(|_| ())
+    }
+
+    fn parse_command(
+        &self,
+        tokens: &[String],
+        positionals: &[(String, Option<String>)],
+        version: bool,
+    ) -> Result<Inputs, String> {
+        let named = |field: &Field| {
+            field.named() && !positionals.iter().any(|(name, _)| *name == field.name)
+        };
         let mut iter = tokens.iter();
-        let mut positional = self.fields.iter().filter(|f| !f.named());
+        let mut positional = self.fields.iter().filter(|f| !named(f)).peekable();
+        let mut tail = Vec::new();
         let rest = match self.fields.as_slice() {
             [field]
                 if !field.keyword_only
@@ -454,6 +537,8 @@ impl Plan {
         while let Some(arg) = iter.next() {
             let (field, value) = if options && arg == "--" {
                 options = false;
+                continue;
+            } else if options && version && arg == "--version" {
                 continue;
             } else if options && matches!(arg.as_str(), "-h" | "--help") {
                 return Err(format!(
@@ -485,7 +570,7 @@ impl Plan {
                     continue;
                 }
                 let (name, negated) = match option.strip_prefix("no_") {
-                    Some(name) if !self.fields.iter().any(|f| f.named() && f.name == option) => {
+                    Some(name) if !self.fields.iter().any(|f| named(f) && f.name == option) => {
                         (name, true)
                     }
                     _ => (option.as_str(), false),
@@ -493,8 +578,8 @@ impl Plan {
                 let f = self
                     .fields
                     .iter()
-                    .find(|f| f.named() && f.name == name)
-                    .ok_or_else(|| self.unknown_option(arg))?;
+                    .find(|f| named(f) && f.name == name)
+                    .ok_or_else(|| self.unknown_option(arg, named))?;
                 let v = if f.kind == Kind::Boolean && f.default.is_some() {
                     // A following boolean word may still be positional data.
                     let extra_bool = matches!(
@@ -522,6 +607,11 @@ impl Plan {
                     Value::String(value.to_owned())
                 };
                 (f, v)
+            } else if positional.peek().is_some_and(|f| f.kind.repeated()) {
+                // After removing switches and their values we can reserve
+                // exactly one word for each trailing required scalar.
+                tail.push(Value::String(arg.clone()));
+                continue;
             } else {
                 (
                     positional
@@ -544,13 +634,29 @@ impl Plan {
                 return Err(format!("{} was supplied twice", field.name));
             }
         }
-        self.bind(&input, Source::Command).map_err(|errors| {
-            errors
-                .into_iter()
-                .map(|e| format!("{} / {} · {}", e.field, e.code, e.message))
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
+        if let Some(many) = positional.find(|f| f.kind.repeated()) {
+            for field in positional.rev() {
+                if !field.required() || field.kind.repeated() {
+                    return Err(
+                        "Only required scalar arguments may follow a variadic argument.".into(),
+                    );
+                }
+                if let Some(value) = tail.pop() {
+                    input.insert(field.name.clone(), value);
+                }
+            }
+            if !tail.is_empty() {
+                input.insert(many.name.clone(), Value::Array(tail));
+            }
+        }
+        for (name, fallback) in positionals {
+            if let Some(value) = fallback {
+                input
+                    .entry(name.clone())
+                    .or_insert_with(|| Value::String(value.clone()));
+            }
+        }
+        Ok(input)
     }
 }
 
@@ -582,6 +688,65 @@ mod tests {
             ],
         }
     }
+    #[test]
+    fn boolean_words_are_only_command_inputs() {
+        let field = &plan().fields[1];
+        for (word, expected) in [(" On ", true), ("YES", true), ("0", false), ("N", false)] {
+            let raw = json!(word);
+            assert_eq!(field.parse(&raw, Source::Command), Ok(json!(expected)));
+            for source in [Source::Json, Source::Form, Source::Query] {
+                assert_eq!(
+                    field.parse(&raw, source).unwrap_err().code,
+                    "invalid_boolean"
+                );
+            }
+        }
+        for raw in [json!(" "), json!("2"), json!(1), json!(null)] {
+            assert_eq!(
+                field.parse(&raw, Source::Command).unwrap_err().code,
+                "invalid_boolean"
+            );
+        }
+    }
+
+    #[test]
+    fn repeated_positionals_reserve_a_trailing_scalar() {
+        let mut quote = plan();
+        let mut names = quote.fields[0].clone();
+        names.name = "names".into();
+        names.kind = Kind::Strings;
+        quote.fields.insert(0, names);
+        let fields = [("names".into(), None)];
+        let args = ["first", "--no-large", "second", "3"].map(String::from);
+        let bound = quote.command_with_positionals(&args, &fields).unwrap();
+        assert_eq!(bound["names"], json!(["first", "second"]));
+        assert_eq!(bound["weight"], json!(3.0));
+        assert_eq!(bound["large"], json!(false));
+        assert!(quote
+            .command_with_positionals(&["3".into()], &fields)
+            .is_err());
+    }
+
+    #[test]
+    fn positional_fallback_is_data_and_cli_values_win() {
+        let mut quote = plan();
+        quote.fields[0].default = Some(json!(3.0));
+        let fields = [("weight".into(), Some("4".into()))];
+        assert_eq!(
+            quote.command_with_positionals(&[], &fields).unwrap()["weight"],
+            json!(4.0)
+        );
+        let args = ["--no-large".into(), "5".into()];
+        let values = quote.command_with_positionals(&args, &fields).unwrap();
+        assert_eq!(values["weight"], json!(5.0));
+        assert_eq!(values["large"], json!(false));
+        assert!(quote
+            .command_with_positionals(&["--weight=9".into()], &fields)
+            .is_err());
+        let bad = [("weight".into(), Some("--large".into()))];
+        assert!(quote.command_with_positionals(&[], &bad).is_err());
+    }
+
     #[test]
     fn omission_without_a_json_default_does_not_authorize_null_or_path_capture() {
         let mut patch = plan();

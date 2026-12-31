@@ -392,7 +392,7 @@ class FileCommands(unittest.TestCase):
         for text in ("--version", "-v, --verbose / --no-verbose", "Show progress"):
             self.assertIn(text, root.stdout, root)
         help_text = self.runner.invoke(["--verbose", "files", "cv", "--help"])
-        self.assertIn("source PATH (required)  Input file", help_text.stdout, help_text)
+        self.assertIn("source PATH [required]  Input file", help_text.stdout, help_text)
         self.assertNotIn("--source", help_text.stdout)
         self.assertIn("--dest PATH", help_text.stdout)
         script = self.runner.invoke(["--completion", "bash"], prog_name="tool")
@@ -687,7 +687,7 @@ raise SystemExit(app.main())
                 transcript = b""
                 try:
                     if not args:
-                        for label in (b"Answer: ", b"Repeat to confirm: "):
+                        for label in (b"Answer: ", b"Repeat for confirmation: "):
                             while label not in transcript:
                                 self.assertTrue(
                                     select.select([master], [], [], 5)[0], transcript

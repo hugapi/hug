@@ -58,6 +58,177 @@ class StaticCliTests(unittest.TestCase):
             self.assertTrue(result.stderr)
         return result
 
+    def test_script_group_bare_decorators_are_static(self):
+        self.file.write_text(
+            SHIPPING
+            + """
+from typing import Annotated
+import hug
+app = hug.CLI()
+
+@app.cli
+def create(name: Annotated[str, hug.Argument(check=missing_check, suggest=("A", ("image:dev", "Local build")))], verbose: Annotated[int, hug.Option("-v", count=True)] = 0):
+    raise AssertionError
+
+@app.cli("remove")
+def delete(force: Annotated[bool, hug.Option("-f", negative="-F")] = False):
+    raise AssertionError
+
+if __name__ == "__main__":
+    app()
+""",
+            encoding="utf-8",
+        )
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        rows = json.loads(result.stdout)["commands"]
+        self.assertEqual([row["name"] for row in rows], ["create", "remove"])
+        self.assertTrue(rows[0]["parameters"][0]["check"])
+        self.assertEqual(
+            rows[0]["parameters"][0]["suggest"], ["A", ["image:dev", "Local build"]]
+        )
+        self.assertTrue(rows[0]["parameters"][1]["count"])
+        force = rows[1]["parameters"][0]
+        self.assertEqual(force["negative"], "--no-force")
+        self.assertEqual(force["negative_short"], "-F")
+
+    def test_exact_positive_forms_are_static(self):
+        self.file.write_text("""
+from pathlib import Path
+from typing import Annotated
+import hug
+Path("imported").touch()
+app = hug.CLI()
+
+@app.cli
+def lookup(user_name: Annotated[str, hug.Option(names=["-n", "--name"])],
+           limit: Annotated[int, hug.Option(names=("-l",))]):
+    raise AssertionError
+""")
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        user, limit = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertEqual((user["flag"], user["aliases"]), ("--name", ["-n"]))
+        self.assertEqual(limit["flag"], "-l")
+        self.assertNotIn("--user-name", result.stdout)
+        self.assertNotIn("--limit", result.stdout)
+
+    def test_exact_negative_forms_are_static(self):
+        self.file.write_text("""
+from pathlib import Path
+from typing import Annotated
+import hug
+Path("imported").touch()
+app = hug.CLI()
+
+@app.cli
+def deploy(force: Annotated[bool, hug.Option(negative=False)]=False,
+           prod: Annotated[bool, hug.Option(negative=("--demo", "-d"))]=True):
+    raise AssertionError
+""")
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        force, prod = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertNotIn("negative", force)
+        self.assertEqual((prod["negative"], prod["negative_short"]), ("--demo", "-d"))
+
+    def test_help_settings_are_inspected_without_imports(self):
+        self.file.write_text(
+            SHIPPING
+            + """
+from typing import Annotated
+import hug
+app = hug.CLI()
+
+@app.cli
+def search(name: Annotated[str, hug.Argument(panel="People", metavar="USER", env="WHO", show_env=False)],
+           area: Annotated[str, hug.Option("-s", aliases=["-x"], panel="Location", default_label="working area")] = "internal",
+           old: Annotated[bool, hug.Option(hidden=True)] = False,
+           rank: Annotated[int, hug.Option(clamp=(-1, None))] = 0):
+    raise AssertionError
+""",
+            encoding="utf-8",
+        )
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        name, area, old, rank = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertEqual(name["panel"], "People")
+        self.assertEqual(area["panel"], "Location")
+        self.assertEqual(name["metavar"], "USER")
+        self.assertFalse(name["show_env"])
+        self.assertEqual(area["aliases"], ["-x"])
+        self.assertEqual(area["default_label"], "working area")
+        self.assertTrue(old["hidden"])
+        self.assertEqual(rank["clamp"], [-1, None])
+
+    def test_hook_metadata_without_executing_user_functions(self):
+        self.file.write_text(
+            SHIPPING
+            + """
+from typing import Annotated
+import hug
+app = hug.CLI()
+
+@app.cli
+def search(name: Annotated[str, hug.Argument(default_factory=unresolved)],
+           count: Annotated[int, hug.Option(parser=another_missing_name)]):
+    raise AssertionError
+""",
+            encoding="utf-8",
+        )
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        name, count = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertTrue(name["default_factory"])
+        self.assertTrue(count["parser"])
+
+    def test_file_stream_metadata_does_not_open_files(self):
+        self.file.write_text(
+            SHIPPING
+            + """
+import hug
+from hug import BinaryInput, TextAppend
+from typing import Annotated
+app = hug.CLI()
+
+@app.cli
+def copy(source: BinaryInput, *, dest: Annotated[hug.BinaryOutput, hug.Option("-d")]):
+    raise AssertionError
+
+@app.cli
+def log(source: hug.TextInput, *, out: hug.TextOutput, audit: TextAppend):
+    raise AssertionError
+""",
+            encoding="utf-8",
+        )
+        rows = json.loads(
+            self.cli("inspect", "file.py", "--commands", "--json").stdout
+        )["commands"]
+        fields = [field for row in rows for field in row["parameters"]]
+        self.assertEqual([p["file_mode"] for p in fields], ["rb", "wb", "r", "w", "a"])
+        self.assertTrue(fields[0]["positional"])
+        self.assertEqual(fields[1]["short"], "-d")
+        self.assertEqual(fields[3]["flag"], "--out")
+        self.file.write_text(self.file.read_text() + "\nBinaryInput = str\n")
+        self.cli("inspect", "file.py", "--commands", "--json", status=2)
+
+    def test_atomic_file_metadata(self):
+        source = (
+            SHIPPING
+            + """
+import hug
+from typing import Annotated
+app = hug.CLI()
+
+@app.cli
+def save(out: Annotated[hug.BinaryOutput, hug.Option(atomic=True)]):
+    raise AssertionError
+"""
+        )
+        self.file.write_text(source)
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        (field,) = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertTrue(field["atomic"])
+        self.assertEqual(field["file_mode"], "wb")
+        for kind in ("TextInput", "TextAppend", "TextExclusive"):
+            self.file.write_text(source.replace("BinaryOutput", kind))
+            self.cli("inspect", "file.py", "--commands", "--json", status=2)
+
     def test_live_commands_are_not_discarded_decorators(self):
         package = self.root / "pkg"
         package.mkdir()

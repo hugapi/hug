@@ -1,5 +1,75 @@
 # Implementation status
 
+**Typed CLI help.** Command help describes collections, streams and date
+formats. Boolean `show_choices` controls choice labels and automatic
+suggestions. Explicit help can warn and describe inputs with incompatible
+text defaults. Command execution and completion still require a valid plan.
+
+**CLI numeric inputs.** Repeated numbers, typed tuple columns and custom
+numeric parsers use the same scalar range rules. Optional parsers may
+return `None`. Validation finishes before command setup.
+
+**CLI context.** Named dispatch exposes the registered path through
+`hug.console.command_name()`. A sole positional `list[str]` can accept
+unrecognized flags with `hug.Argument(passthrough=True)`. Static command
+inspection records this choice without running application code.
+
+**CLI entry points.** Installed packages display the module invocation in
+help when started with `python -m`. Root CLI groups can require a command,
+disable shell completion and suppress command suggestions. Close matches
+are listed without invoking them. An explicit `hug.CLI(default=welcome)`
+runs a zero-argument root action when no command is given. Sharing the
+function with `callback=` runs it once on either invocation path.
+
+**CLI names.** [Named options](docs/named-commands.md) support explicit
+spellings with `names=` in functions and groups. Help distinguishes required
+arguments from optional ones. Missing inputs identify an argument or the
+public option spelling. Direct Python calls keep their parameter names.
+
+**Completion.** [Shell scripts](docs/named-commands.md#completion-without-imports-on-tab)
+export static descriptions, tagged names, file suggestions and case-insensitive
+choice matching without running application code on Tab.
+
+**Installed scripts.** [Synchronous Command](docs/named-commands.md#ship-one-installed-command)
+supports sparse typed overrides, exact names, implicit values, exclusive
+flags and help sections. It shares parameter metadata with the native
+runner. Help panels work across both. Grouped command deprecation labels
+appear in listings and detail help. See the [isort comparison](research/typer/brevity/isort-integration.md)
+for the consumer revisions and distribution boundary.
+
+**Standalone commands.** [Script entry points](docs/first-class.md#write-a-standalone-script)
+and the function-bound runner share command dispatch. Named groups preserve
+their command names. [CLI groups](docs/first-class.md#add-a-second-command)
+support guarded entry calls and bare command decorators with import-free
+inspection. [Command help](docs/named-commands.md#write-help-for-the-command-line)
+can use public descriptions, epilogs and optional Rich or Markdown rendering.
+The [terminal comparison](research/typer/brevity/help-styles.csv) checks
+the selected words and styles in a Linux terminal and the same text in a pipe.
+[Typed command inputs](docs/named-commands.md#arguments-prompts-and-output)
+include counting switches, explicit datetime patterns, durations, path checks and
+selected Pydantic scalars. Explicit boolean values share a CLI parser across
+arguments, environment variables, tuple columns and runner defaults.
+A command can omit the negative switch or give it both long and short names.
+Custom long forms replace the generated negative spelling in parsing as well as help.
+Range help includes endpoint notation and errors identify the failed bound.
+Commands can clamp numeric inputs, match string
+choices without regard to case and customize help without changing direct
+Python calls. Scripts support public completion suggestions,
+synchronous scalar checks, parsers, default factories and an eager version label. Typed input and
+output streams support files and pipes. File outputs support explicit atomic
+replacement after successful command dispatch and exclusive text creation. `hug.config_dir` locates user
+configuration without creating directories. Fixed tuples and repeated rows
+validate each column before setup. Typed literal choices work in repeated
+options and tuple columns. Ambiguous spellings fail during planning. The runner captures exact bytes and
+accepts per-invocation defaults including borrowed streams. Boolean prompts
+accept yes and no answers. Group help includes explicit child summaries. The
+native binder accepts defaulted scalar positionals before Python's slash
+and ordered environment fallbacks in the named command parser. Existing
+defaulted positional-only parameters can use Option to retain a named flag.
+[Implementation evidence](research/typer/brevity/progress.md) covers 175
+families and distinguishes measured size from passing behavior. The full
+succinctness goal remains open.
+
 **CLI integration.** The [function walkthrough](docs/first-class.md#start-with-a-function)
 and [Cruft comparison](research/cli-consumer.md) apply HOPE 306 and the
 Explicit API and Command Groups draft at inventory revision `30f647bc`.

@@ -56,6 +56,97 @@ group to the command, then Hug acquires the command's explicit providers and
 calls the function. Put access checks in those providers or the application.
 A direct Python call skips CLI callbacks, provider injection and projection.
 
+A callable `hug.CLI()` can be the console entry point itself. For example,
+use `inventory = "inventory.main:app"` when your group is named `app` in
+`inventory/main.py`. To provide the same commands through
+`python -m inventory`, put these lines in `inventory/__main__.py`.
+
+```python
+from .main import app
+
+app()
+```
+
+Help shows the invocation used to run the package. Use the installed
+console script name when generating shell completion.
+
+The root group controls command discovery. An empty invocation prints
+help and exits successfully by default. Use `require_command=True` to
+print the same help and exit with status 2 for an incomplete command.
+Explicit `--help` still exits successfully. Use `completion=False` to
+omit and disable `--completion`. Use `suggest_commands=False` to keep
+command names out of unknown-command errors. Suggestions never dispatch
+a command. These settings do not restrict access to a command.
+
+### Run an action when no command is given
+
+Use a zero-argument function as the root default. It can be async.
+For example, this script prints a greeting on its own or runs `create Ada`.
+
+```python
+import hug
+
+
+def welcome():
+    print("Welcome")
+
+
+app = hug.CLI(default=welcome)
+
+
+@app.cli
+def create(name: str):
+    print(f"Created {name}")
+
+
+if __name__ == "__main__":
+    app()
+```
+
+Use `hug.CLI(callback=welcome, default=welcome)` to also greet before
+named commands. The empty invocation calls the function once. A separate
+callback can take root options. The default follows the group's requirements
+and result settings. It applies only at the root, including when the user
+supplies just root options. Help, completion, unknown commands and incomplete
+child groups never select it. Choose either a default or `require_command=True`.
+
+### Read the selected command
+
+A callback can use `hug.console.command_name()` to get the registered path
+such as `"users create"`, even when the caller used an alias. It returns
+`None` outside a named invocation, including in a root default and a
+standalone function. A nested invocation restores its caller's selection.
+Use the name for display. Keep access checks in `requires=`.
+
+### Accept unfamiliar flags as data
+
+A command that reads another tool's arguments can explicitly accept every
+word in one positional list. Ordinary commands still reject unknown flags.
+
+```python
+from typing import Annotated
+
+import hug
+
+
+def show(args: Annotated[list[str], hug.Argument(passthrough=True)]):
+    for word in args:
+        print(word)
+
+
+if __name__ == "__main__":
+    hug.run(show)
+```
+
+For example, `python show.py -vv --name Ada` prints three lines. The first
+`--` is a separator. Use `python show.py -- --help` to pass literal help
+text. Put leading Hug controls such as `--traceback`, `--no-input` and
+`--completion` after that separator to keep them as data. With no input
+the function receives a fresh empty list. The list must be the only public
+command input and takes no defaults or environment fallback. A synchronous
+`check=` can reject the list before setup. Validate any downstream options
+before using them. Hug never runs the supplied words.
+
 ## Use options in a single file
 
 Save this as `team.py`. Either `hug.Option` or `hug.Argument` on a parameter
@@ -136,8 +227,35 @@ Run `files --version`, `files count --help` or `files -v count data.csv`.
 The last command writes progress to stderr and the byte count to stdout.
 A `Path` annotation converts text into a Python path without opening it,
 expanding `~` or resolving symlinks. The application owns file access and
-error handling. Use `hug.Argument` to describe a required positional
-parameter. It preserves the parameter's position and validation rules.
+error handling. Use `hug.Argument` to describe a positional parameter.
+In a group command or a script using `hug.run`, put a scalar before
+`/` to keep it positional when it has a default.
+
+```python
+from typing import Annotated
+
+import hug
+
+
+def greet(
+    name: Annotated[str, hug.Argument(env=("TEAM_NAME", "USER"))] = "World",
+    /,
+    *,
+    loud: bool = False,
+):
+    return name.upper() if loud else name
+
+
+if __name__ == "__main__":
+    hug.run(greet)
+```
+
+Try `python greet.py Ada --loud`. Without a name, the first defined
+environment variable supplies text for validation. If neither exists,
+the Python default applies. Direct calls such as `greet()` always use
+Python defaults. Help lists the variable names and leaves their values
+private. For an existing defaulted positional-only parameter that should
+still take a long flag, declare an explicit `hug.Option()`.
 
 The root group's version also works with `docs=False`. Public annotated
 parameters of its callback function become options before the command.
@@ -160,13 +278,91 @@ Repeat `--tag red --tag blue` for `tag: list[str]`. For an optional list,
 use `tag: list[str] | None = None`. A mutable list default prevents command
 planning and completion generation. Pass `--show` or `--no-show` for
 `show: bool = True`.
+In a script or named command, put a list before `/` for a variable number
+of positional words. Required scalar arguments can follow it. This script
+reads paths as data and leaves file access to the application.
+
+```python
+from pathlib import Path
+import hug
+
+
+def show(files: list[Path], caption: str, /):
+    for path in files:
+        print(caption, path.name)
+
+
+if __name__ == "__main__":
+    hug.run(show)
+```
+
+Try `python show.py a.txt b.txt Report`. Use a homogeneous fixed tuple,
+such as `names: tuple[str, str, str]`, to require an exact count. A list
+of string enum members accepts repeated named options. Invalid choices
+and wrong counts stop dispatch before group setup. Collection defaults
+stay out of help.
+
+A required fixed tuple takes positional words by default. Use a keyword-only
+parameter or `hug.Option` to name the group. For example, this script accepts
+`2 vanilla --topping nuts --topping fudge`.
+
+```python
+from typing import Annotated, Literal
+
+import hug
+
+
+def main(
+    scoops: tuple[int, Literal["vanilla", "chocolate"]],
+    toppings: Annotated[list[Literal["nuts", "fudge"]], hug.Option(names=["--topping"])],
+):
+    count, flavor = scoops
+    print(f"{count} scoops of {flavor} with {' and '.join(toppings)}")
+
+
+if __name__ == "__main__":
+    hug.run(main)
+```
+
+String, integer and boolean literal choices use their exact text. For
+`Literal[1, True]`, `1` gives an integer and `True` gives a boolean.
+Hug rejects ambiguous spellings like `Literal[1, "1"]`. Use
+`case_sensitive=False` on the outer argument or option to match choices
+without regard to case. Each column keeps its declared type.
+
+For a fixed group of values use a tuple. Each occurrence of a repeated
+option supplies one complete row.
+
+```python
+import hug
+
+
+def order(*, user: tuple[str, int, bool], item: list[tuple[str, int]]):
+    print(user, item)
+
+
+if __name__ == "__main__":
+    hug.run(order)
+```
+
+Try `python order.py --user Camila 50 yes --item apple 2 --item pear 3`.
+Hug checks each column before group setup. Use `set[str]` or
+`frozenset[int]` when duplicate values and input order do not matter.
+Collection options read whitespace-separated environment values. Lists
+of paths use the platform path separator instead.
+
 Use `--` before positional text that looks like a flag. Attach such option
 values with `=`. Help takes `-h` or `--help` alone after any command path.
 
 An explicit argument wins over an environment variable, then an interactive
 prompt, then a command's `defaults={...}`, then the Python default.
-An empty environment value counts as supplied. Use `true` or `false` for
-defaulted booleans. The same native validation applies to all supplied values.
+An empty environment value counts as supplied. Boolean values accept
+`true`, `yes`, `on`, `1`, `t`, `y` and their counterparts `false`, `no`, `off`,
+`0`, `f`, `n`, ignoring case and surrounding whitespace. Empty and unknown
+values fail validation. This applies to explicit CLI values, including
+environment variables and runner defaults. A defaulted boolean still takes
+a switch such as `--verbose` or `--no-verbose`. Confirmation prompts use the
+narrower set of answers described below.
 
 ```python
 @account.cli("register")
@@ -180,6 +376,347 @@ def register(
 ```
 
 Here `account` and `create_account` belong to your application.
+Command diagnostics escape control characters. This keeps a rejected
+option name from changing the terminal display. Applications still
+control the text they print on success.
+
+For a verbosity level, count occurrences instead of requesting a number.
+
+```python
+from typing import Annotated
+import hug
+
+
+def report(verbose: Annotated[int, hug.Option("-v", count=True)] = 0):
+    print(verbose)
+
+
+if __name__ == "__main__":
+    hug.run(report)
+```
+
+`python report.py -vv --verbose` prints 3. An explicit count replaces the
+environment or default level. An attached value like `-v=3` is invalid.
+
+For numeric input, choose whether out-of-range values should fail or use
+the nearest limit. Use `hug.Range` to reject them across interfaces.
+For example, `Annotated[int, hug.Range(ge=1, lt=10)]` displays
+`1<=x<10` alongside the plain-language limits in help. An invalid number
+gets a correction for the boundary it crossed.
+For repeated values, put the range on the item type. For example,
+`values: list[Annotated[int, hug.Range(gt=0, le=10)]]` checks every
+occurrence of `--values` before running the callback. In a mixed tuple,
+`tuple[str, Annotated[int, hug.Range(gt=0)]]` constrains the second word.
+A repeated row with a text label can take a flag as data, such as
+`--item --width 2`. Use `--item=--width 2` if the label is also an option
+on this command.
+
+A numeric parser can preserve a custom type, as in
+`Annotated[Port, hug.Option(parser=Port), hug.Range(gt=0, le=65535)]`
+for an integer subclass. An optional parser may return `None`. When a
+parser and clamp are both set, Hug parses first, clamps numeric values
+and checks the range before setup. Direct Python calls keep their inputs.
+
+To limit a value only at the command line, put `clamp` on the CLI parameter.
+
+```python
+from typing import Annotated, Literal
+
+import hug
+
+
+def play(
+    mode: Annotated[Literal["Solo", "Team"], hug.Argument(case_sensitive=False)],
+    volume: Annotated[int, hug.Option("-v", clamp=(0, 100))] = 50,
+):
+    print(mode, volume)
+
+
+if __name__ == "__main__":
+    hug.run(play)
+```
+
+`python play.py team -v120` prints `Team 100`. Calling `play("Team", 120)`
+prints `Team 120`. Use `None` for an unbounded end, as in `clamp=(0, None)`.
+Limits are inclusive. The declared default must already fit. Hug parses
+the number before clamping and passes the limited value to `check`.
+Malformed input still fails. Use `case_sensitive=False` for string enums
+or string literals. Ambiguous spellings after Unicode case folding fail
+before setup.
+
+### Write help for the command line
+
+Hug shows the first line of a command docstring in the command list and
+the full description on `--help`. Put a form feed (`\f`) before Python-only
+notes. Use `help=` to replace the public description entirely without
+changing the Python docstring. An `epilog` follows the options in help.
+
+```python
+import hug
+
+app = hug.CLI(epilog="See the team handbook for examples.")
+
+@app.cli(help="Create a member.", epilog="Example: team create Ada")
+def create(name: str):
+    """Internal notes for Python callers."""
+    print(name)
+```
+
+Help is plain by default. Install `rich` separately and set
+`hug.CLI(markup="rich")` for Rich tags or `markup="markdown"` for Markdown.
+For one script, use `@hug.cli(markup="rich")` on the function passed to
+`hug.run`. Only authored descriptions, parameter help and epilogs use
+markup. Keep markup in trusted source text. Values and parameter labels
+stay literal. Redirected help omits terminal styles. Normal dispatch
+does not need the optional renderer.
+
+Both `hug.Option` and `hug.Argument` support these help settings.
+
+- `panel="Files"` groups related inputs under a heading.
+- `metavar="USER"` labels a value without renaming the Python parameter.
+- `default_label="current folder"` supplies public text in place of the
+  default. Keep sensitive values out of the label.
+- `show_env=False` omits environment names from help while retaining lookup.
+- `hidden=True` omits a parameter from the detail section and completion
+  suggestions. Positional slots stay in the usage line. Hidden inputs
+  still bind and remain inspectable. Use a provider for private authority.
+
+Use `@app.cli(panel="Maintenance", deprecated=True)` to group an older command,
+mark it in help and warn on stderr when invoked. Direct calls stay unchanged.
+
+For several spellings use `hug.Option("-u", aliases=["-x", "--user"])`.
+The flag derived from the parameter name remains available.
+To choose the entire set of positive spellings, use
+`user_name: Annotated[str, hug.Option(names=("--name", "-n"))]`.
+This accepts `--name Ada` and `-nAda` and rejects `--user-name`. A one-item
+tuple such as `names=("-n",)` allows only a short spelling. Use `negative=`
+to add a negative switch to a boolean with explicit names. Runner defaults
+and direct calls still use the Python parameter name.
+
+In the usage line, `{name}` identifies a required argument, `[name]` an
+optional one and `...` a repeated one. A custom metavar replaces the
+generated placeholder. Help marks required inputs with `[required]` and
+lists environment sources in lookup order. It never reads their values.
+
+Generated labels show types, tuple columns, date formats and stream modes.
+Use `hug.Option(show_choices=False)` or `hug.Argument(show_choices=False)`
+to show the type instead of listing accepted choices and to suppress automatic
+choice suggestions. This is a display setting. Validation errors and explicit
+suggestions can still name values.
+
+If an explicitly marked option or positional-only argument has a string
+default incompatible with its type, explicit help can still show the type.
+Hug warns on stderr and omits those defaults from the display plan.
+Fix the declaration before running the command or generating completion.
+
+To calculate a missing value, pass a zero-argument function as
+`default_factory`. A `parser` takes one word and returns the annotated type.
+
+```python
+from datetime import date
+from typing import Annotated
+
+import hug
+
+
+def parse_id(word: str) -> int:
+    return int(word, 0)
+
+
+def lookup(
+    item: Annotated[int, hug.Argument(parser=parse_id)],
+    day: Annotated[date, hug.Option(default_factory=date.today)],
+):
+    print(item, day)
+
+
+if __name__ == "__main__":
+    hug.run(lookup)
+```
+
+`python lookup.py 0x2a --day 2026-03-14` prints `42 2026-03-14`.
+Omit `--day` to use today's date. Explicit arguments, environment values,
+runner defaults and prompts precede the factory. Choose a factory or a
+Python default for each parameter. A text default on a parameter with
+a custom parser is parsed on CLI invocation.
+
+Keep both hooks synchronous and free of effects. Input processing precedes
+authorization and can run even if a later field fails validation. Help,
+completion and source inspection skip both hooks. A plain Python call
+such as `lookup(42, date.today())` uses the original signature and skips CLI
+conversion. Parser exceptions become usage errors without their private text.
+
+For a short description beside each argument or option, end the function
+docstring with an `Args:` section. Keep each description on a single line.
+
+```python
+import hug
+
+
+def hello(name: str, lastname: str = ""):
+    """Greet someone.
+
+    Args:
+        name: First name
+        lastname: Optional family name
+    """
+    print(f"Hello {name} {lastname}".rstrip())
+
+
+if __name__ == "__main__":
+    hug.run(hello)
+```
+
+Run `python hello.py --help` to see the descriptions. An explicit
+`help=` on the option or argument takes priority. Hug keeps the section
+in the main description if a name is unknown, repeated or has a multiline
+description.
+
+Use a synchronous check on a plain scalar to reject input before group
+setup or resource acquisition. A check sees the bound value, including a
+Python default when omitted. It may take the parameter name as a
+keyword-only argument called `name`.
+
+```python
+from typing import Annotated
+
+import hug
+
+
+def check_team(value: str):
+    if not value.isidentifier():
+        raise hug.CommandError("Use a team identifier.")
+
+
+@hug.cli(version="Teams 1.0")
+def teams(team: Annotated[str, hug.Option(check=check_team, suggest=["core", "docs"])]):
+    print(team)
+
+
+if __name__ == "__main__":
+    hug.run(teams)
+```
+
+Run `python teams.py --team core`. A check accepts with `True` or `None`.
+Return `False` to reject or raise `hug.CommandError` with a public message
+for exit 2. Other exceptions lose their details. Keep checks free of
+effects and avoid putting private input in messages. Use `hug.Argument`
+for the positional equivalent. Direct Python calls bypass CLI checks.
+
+In this script `--version` prints the declared label and exits without
+prompting or validating values. Unknown flags and options missing their
+values are syntax errors even with `--version`. To pass literal flag text
+as a value use `--team=--version`. The team check would reject that value.
+
+Use `datetime.timedelta` for durations such as `--duration 25:30:00`.
+The format is hours, minutes and seconds, with an optional sign and up
+to six fractional digits on seconds. It accepts durations over a day.
+Use `--duration=-00:00:00.5` for negative half a second.
+
+A positional datetime can specify an ordered tuple of `strptime` patterns
+with `hug.Argument(formats=("%Y-%m-%d", "%m/%d/%Y"))`. The script rejects
+other formats. The same setting works with `hug.Option`. Commands also accept IPv4 and IPv6 addresses and networks
+from `ipaddress`. A `bytes` parameter receives the UTF-8 encoding of its
+argument.
+
+With Pydantic 2 installed, scripts can use scalar types such as `HttpUrl`,
+`ByteSize`, `SecretStr` and `AwareDatetime` directly. `EmailStr` also needs
+email-validator. For example, `Annotated[str, AfterValidator(str.upper)]`
+normalizes a supplied value before group setup. Keep validators free of
+effects. They run before command authorization. Help skips validation.
+The CLI suppresses exception details to keep supplied values private.
+
+Use `hug.Option(path="file", exists=True, readable=True, resolve=True)`
+to check an existing input file and receive the resolved path. Add
+`writable=True` for a write check. These checks use the process's current
+access to existing paths. The application still controls authorization
+and must handle errors when opening the file. No file is opened for help.
+
+For a script that works with streams, declare the direction in the type.
+This example reads a UTF-8 text file and writes only nonempty lines.
+
+```python
+import hug
+
+
+def clean(source: hug.TextInput, *, dest: hug.TextOutput):
+    for line in source:
+        if line.strip():
+            dest.write(line)
+
+
+if __name__ == "__main__":
+    hug.run(clean)
+```
+
+Run `python clean.py input.txt --dest clean.txt` with separate paths, or
+`python clean.py - --dest -` to use stdin and stdout. A dash borrows the
+current command stream, so use a script with ordinary stdout for pipelines.
+For binary data use `hug.BinaryInput` and `hug.BinaryOutput`.
+Call `clean(source, dest=target)` directly with open Python streams.
+The caller owns those streams.
+
+CLI inputs open after command checks and providers succeed, before the
+handler runs. A text or binary output opens on its first write and truncates
+an existing destination. Use `hug.TextAppend` to append UTF-8 text or
+`hug.TextExclusive` to create a new text file without overwriting one.
+An unused output stays untouched. A failure after a write may leave a partial
+file. Use distinct paths for reading and writing. If access depends on the
+path, accept a `Path` and authorize it before opening it yourself.
+
+For an all-or-nothing replacement of one file, choose `atomic=True` on an
+option or argument with `hug.TextOutput` or `hug.BinaryOutput`.
+
+```python
+from typing import Annotated
+
+import hug
+
+
+def save(config: Annotated[hug.TextOutput, hug.Option(atomic=True)]):
+    config.write("ready\n")
+
+
+if __name__ == "__main__":
+    hug.run(save)
+```
+
+Run `python save.py --config settings.txt`. Hug opens a private temporary
+file in the destination directory after authorization. Closing or flushing
+that stream leaves the old file visible until the command returns normally
+with a successful status. A successful empty write replaces the file with
+an empty file, even when the handler never writes. An explicit `raise hug.Exit(0)`
+from the handler also commits the output. A nonzero exit, interruption or
+failure discards the staged file. Direct Python calls still
+receive the stream supplied by the caller.
+
+Use a trusted directory and distinct destinations. A dash, a borrowed stream,
+a symbolic link, an append or exclusive mode cannot provide this replacement.
+Each rename is independent. Existing permissions and other metadata are not
+copied to the new file. A power loss or forced process termination can leave
+a temporary file behind. This option does not provide crash durability or a
+transaction across several files.
+Help and completion never open command files. For a named group,
+`hug inspect app.py --commands --json` reports the stream type and
+`file_mode` without importing the application.
+
+Use `hug.Option("-f", negative="-F")` on a defaulted boolean to add
+short forms for both `--force` and `--no-force` on a parameter named
+`force`. Either short form can appear in a cluster of switches.
+Set `negative=False` to offer only the positive switch. A custom long name
+replaces the generated negative spelling. For example,
+`in_prod: Annotated[bool, hug.Option(negative=("--demo", "-d"))] = True`
+accepts `--demo` or `-d` for false and rejects `--no-in-prod`. Earlier builds
+also accepted the unlisted generated spelling when a replacement was set.
+
+For a boolean option such as
+`force: Annotated[bool, hug.Option(prompt="Continue?")] = False`,
+the prompt accepts y, yes, true, n, no or false, ignoring case.
+A blank or invalid answer stops before the handler runs. Passing
+`--force` or `--no-force` skips the prompt. When prompting is disabled,
+the ordinary fallback rules apply. Keep the action behind an explicit
+`if force` check.
+
 Confirmation repeats a prompt. It does not confirm values from flags or
 environment variables. Avoid putting secrets on command lines. Masking
 controls terminal echo only. Keep sensitive data out of return values,
@@ -187,8 +724,13 @@ examples, explicit errors and logs. Prompts require interactive stdin and
 stderr and an unset `CI`. Use `inventory --no-input users list` in automation.
 Missing required inputs exit with status 2.
 
-When porting a Typer command, return the result you want to pipe. Use
-`print()` for progress messages, which Hug directs to stderr.
+Return the result you want to pipe. A default `hug.Group` directs
+`print()` to stderr. In standalone functions and text commands on
+`hug.CLI`, use `hug.echo("Working", err=True)` for progress on stderr.
+`hug.echo` flushes output, supports `file=stream` and accepts `nl=False`
+to omit the newline. Bytes go to a binary stream or the binary buffer
+under a text stream. Write text for terminal color, for example
+`hug.echo("Done", fg="green")`.
 
 | Named command result | Standard output |
 | --- | --- |
@@ -222,9 +764,13 @@ with runner.isolated_filesystem() as folder:
     assert result.stdout == '["Ada"]\n'
 ```
 
-Use `input="answer\n"` to simulate a prompt or supply stdin. Pass
+Use `input="answer\n"` to simulate a prompt or supply stdin. Bytes also
+work as input. Check `result.stdout_bytes` and `result.stderr_bytes` for
+exact output. Text results decode UTF-8 with replacement for invalid bytes.
+Pass
 `env={"CI": None}` to remove a variable, `cwd=folder` for an existing
-directory and `prog_name="inventory"` for stable help. Instantiate a
+directory and `prog_name="inventory"` to override the program name in help. A runner
+bound to a function uses its Python name by default. Instantiate a
 runner with `overrides={original_provider: test_provider}` to substitute a
 private dependency. `result.output` aliases stdout. `result.exception` can
 contain private application details. The result repr identifies the exception
@@ -233,6 +779,42 @@ traceback in `result.stderr` for local debugging. The runner restores Python str
 argv, environment and working directory. These changes are process-wide.
 Run such tests serially and use a subprocess for native file descriptor
 writes, concurrent applications or an actual terminal.
+
+Pass `default_map={"team": "ops"}` to `invoke` to supply a missing
+parameter for one call. Use Python parameter names and nest maps under
+command names, as in `{"orders": {"ship": {"level": 2}}}`. Root setup
+parameters go at the top level. Explicit arguments and environment values
+win. Runner defaults precede prompts and Python defaults. They cannot
+replace private providers. Use a sequence for repeated options and a
+sequence of tuples for repeated rows. A selected open file or in-memory
+stream stays open after dispatch. An explicit `-` still selects the
+standard stream.
+
+## Locate user configuration
+
+```python
+from pathlib import Path
+
+import hug
+
+
+def main():
+    config = Path(hug.config_dir("My App")) / "config.json"
+    print(config)
+
+
+if __name__ == "__main__":
+    hug.run(main)
+```
+
+The helper returns a directory name as text. It never creates the directory
+or opens the file. Use a single application name without path separators.
+Linux uses an absolute `XDG_CONFIG_HOME` or `~/.config`, followed by
+`my-app`. On macOS the base is the user's Library/Application Support.
+On Windows it uses APPDATA, or LOCALAPPDATA with `roaming=False`, falling
+back to the home directory. Both preserve the name `My App`. Pass
+`force_posix=True` to select `~/.my-app` instead. Only use environment
+values from a trusted user when deciding where to read configuration.
 
 ## Completion without imports on Tab
 
@@ -248,10 +830,210 @@ executable on PATH. Regenerate the application script after changing commands.
 | PowerShell | `inventory --completion powershell \| Out-String \| Invoke-Expression` |
 
 The application script embeds public command names, flags, aliases and
-simple string Literal or Enum choices. Both `Path` parameters and
+simple string Literal or Enum choices. Standalone scripts using `hug.run`
+also support `--completion SHELL`. For public free text, set
+`suggest=["core", "docs"]` on an option or argument. The list offers hints
+and still allows other input. It is embedded in the script, so keep secrets
+out of it. Use `suggest=[("alpine:latest", "Latest Alpine image")]` for a
+description. Bash offers words only. Zsh, Fish and PowerShell also receive
+short plain descriptions and the first line of public command help when
+it fits the same format. Use up to 240 ASCII letters, digits, spaces or
+`.,!?_:/-` in a description. Words may include colons and slashes between
+segments. Case-insensitive choices retain their declared spelling.
+
+File parameters, `Path` parameters and
 `hug.Option(path=True)` on text suggest relative file names. The completion
 script expects the command path first and omits root callback options.
 Use plain letters, digits, underscores, hyphens and dots for portable
 suggestions. Completion omits unsafe words, hidden files,
 private defaults and arbitrary values. Tokens go to the native executable
 on stdin. Completion never runs application callbacks or handlers.
+
+## Ship one installed command
+
+Use `hug.Command` for a synchronous console script with a flat argument
+list. Keep the function directly callable. Install the bound method as
+the console entry point, for example `report = "reports:main"`.
+
+```python
+from typing import Annotated
+
+import hug
+
+
+def report(
+    sources: Annotated[list[str], hug.Argument(help="Files to inspect")],
+    *,
+    jobs: Annotated[int, hug.Option(names=("-j", "-w", "--jobs"), implicit=-1)] = 1,
+    summary: bool = False,
+    details: bool = False,
+):
+    print(len(sources), jobs, summary, details)
+
+
+command = hug.Command(
+    report,
+    options={
+        "summary": hug.Option(group="Output", exclusive="style"),
+        "details": hug.Option(group="Output", exclusive="style"),
+    },
+    version="1.0",
+)
+main = command.main
+```
+
+Run `report one.py two.py -j --summary` to use the implicit value of
+`-1`. Omit the flag for the Python default of `1`. A following value
+takes precedence, so place a bare optional flag after paths or before
+another switch. Use `--` to include paths beginning with a dash.
+
+- Use required scalar `Argument` parameters and at most one trailing
+  contiguous `list[str]` or `list[Path]`. A default makes that list optional.
+  A named list collects repeated options.
+- Use `str`, `int`, `Path`, homogeneous string or integer `Literal`, and
+  nullable forms. Boolean switches defaulting to true get a negative
+  spelling such as `--no-verify`. Set `negative=` for a custom spelling.
+- `Option("-j", aliases=("--workers",))` keeps the long name derived from
+  the parameter. Use `names=` to replace all spellings for a legacy CLI.
+  Each declaration belongs in either `Annotated` or the `options` mapping.
+- A shared `exclusive=` label forbids combining options. Duplicate scalar
+  flags are errors. Opt into last-value wins with `repeat="last"` or
+  unambiguous long prefixes with `abbreviate=True`.
+- Set `description=`, `version_help=`, `group=` and `positional_group=` to
+  customize help. A string `usage=` supplies the entire synopsis after
+  the usage prefix. A tuple of fragments wraps after the program name.
+  `error_format=` accepts `{prog}` and `{message}`.
+- `command.parse_args(argv)` returns supplied keyword values without
+  calling the function. Help and version exit 0. Invalid arguments exit
+  2. The handler owns its streams and returns None or an integer status
+  from 0 through 255. Python exceptions and SystemExit propagate.
+
+This entry point reflects trusted annotations in the local interpreter.
+It does not register a group, start a worker, or confer access to a
+protected operation. Keep commands that need providers, async execution,
+policy checks, structured results, completions or multiple subcommands
+on `hug.Group`. A standalone command refuses declared CLI policies at
+binding and invocation. During a call, `command.supplied()` returns
+only explicit overrides in signature order, including zero and false.
+Outside the invocation it returns `None`. The application chooses how
+those values interact with project settings.
+
+### Grow a script into a command group
+
+```python
+from pathlib import Path
+from typing import Annotated, Literal
+
+import hug
+
+
+def copy(
+    source: Annotated[Path, hug.Argument()],
+    dest: Annotated[Path, hug.Argument()],
+    *,
+    mode: Annotated[Literal["safe", "fast"], hug.Option("-m")] = "safe",
+):
+    print(source, dest, mode)
+
+
+script = hug.Command(copy)
+tools = hug.Group()
+tools.cli(copy)
+```
+
+Both `script.main(["a", "b", "-m", "fast"])` and
+`tools.main(["copy", "a", "b", "-m", "fast"])` bind the same values.
+The group owns output and status handling. Both forms support `panel=`
+on arguments and options. Keep exact names, exclusive sets, implicit
+values and explicit
+`choices=` in standalone scripts. Use `Literal` for portable choices.
+Use `hug.run` or a group for prompts, environment lookup, path checks,
+JSON and option defaults. Unsupported settings fail before the function runs.
+
+Run `hug inspect tool.py --commands --json` for a direct top-level
+`hug.Command` binding to a local function. Use literal declarations.
+Computed help, choices and implicit values appear as unresolved. For an
+imported handler or a computed options mapping, the command record carries
+an `unresolved` reason and `parameters` is null.
+`hug check tool.py` reports duplicate spellings, unknown parameters and
+unsupported option settings without importing the application.
+
+### Pass explicit overrides to a settings layer
+
+For a command with many optional settings, use a single
+`**overrides: Unpack[Settings]` parameter. The keys of a `TypedDict`
+describe the accepted options. Missing optional keys stay absent.
+An explicit zero or false survives. Project defaults and precedence
+remain with the application.
+
+```python
+from typing import Annotated, Required, TypedDict, Unpack
+
+import hug
+
+
+class Settings(TypedDict, total=False):
+    files: Required[Annotated[list[str], hug.Argument()]]
+    jobs: Annotated[int, hug.Option("-j", implicit=-1)]
+    verify: Annotated[bool, hug.Option(negative="--skip-verify")]
+
+
+def process(**overrides: Unpack[Settings]):
+    print(overrides)
+
+
+command = hug.Command(
+    process,
+    help={
+        "Input": {"files": "Files to process"},
+        "Options": {"jobs": "Worker count", "verify": "Check each file"},
+    },
+)
+main = command.main
+```
+
+`main(["example.py", "--skip-verify"])` passes `files` and `verify=False`.
+It leaves `jobs` to the settings layer. Keys arrive in declaration order.
+Use either grouped help or inline option help for each field. Unknown
+keys and repeated descriptions are errors.
+
+This form is specific to standalone commands. Keep the schema local
+for source inspection, with direct imports from `typing`, literal
+section names and annotated fields. Use `total=False` for optional keys,
+or mark individual keys with `Required` and `NotRequired`. The reader
+does not resolve inherited dictionaries or run computed help expressions.
+
+### Keep help next to the option
+
+A standalone command accepts a final help string in `Annotated`. Put
+an optional `Option` or `Argument` before it. A section starts at the
+named field and runs until the next start. Moving a field across a start
+changes its section. An explicit `Option(group=...)` overrides that field
+only. Use either inline descriptions with `section_starts` or the grouped
+`help` mapping above.
+
+```python
+from typing import Annotated, TypedDict, Unpack
+
+from hug import Command, Option
+
+
+class Settings(TypedDict, total=False):
+    quiet: Annotated[bool, "Suppress progress."]
+    jobs: Annotated[int, Option("-j", implicit=-1), "Worker count."]
+
+
+def run(**settings: Unpack[Settings]) -> None:
+    if not settings.get("quiet"):
+        print(settings.get("jobs", 1))
+
+
+command = Command(run, section_starts={"jobs": "Execution"})
+settings = command.parse_as(Settings, ["-j"])
+assert settings == {"jobs": -1}
+```
+
+`parse_as` returns the handler's declared dictionary type without invoking
+the handler. It rejects a different schema even if its keys match.
+For a small command, use ordinary named function parameters and
+`parse_args` instead.

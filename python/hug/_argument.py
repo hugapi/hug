@@ -1,0 +1,268 @@
+"""Shared declarations for installed and grouped commands."""
+
+import inspect
+import math
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Literal
+from weakref import WeakValueDictionary
+
+from ._unset import UNSET
+
+# Detect declarations made outside the defining module without retaining
+# applications or adding attributes to ordinary library functions. Only
+# the declaring module owns the registration and its authority.
+_declared_cli = WeakValueDictionary()
+# Group settings belong to their registration. Keep these separate from
+# module declarations so ordinary group inclusions can still resolve them.
+_grouped_cli = WeakValueDictionary()
+
+
+_Limits = tuple[int | float | None, int | float | None]
+
+
+def _input_metadata(marker):
+    if type(marker.atomic) is not bool:
+        raise TypeError("Use a boolean atomic setting.")
+    for hook in (marker.default_factory, marker.parser):
+        if hook is not None and (
+            not callable(hook)
+            or inspect.iscoroutinefunction(hook)
+            or inspect.isasyncgenfunction(hook)
+            or inspect.isgeneratorfunction(hook)
+        ):
+            raise TypeError("Use synchronous factories and parsers.")
+    if marker.parser is not None and (marker.formats or not marker.case_sensitive):
+        raise ValueError("Use one CLI converter per parameter.")
+    if marker.clamp is not None:
+        limits = marker.clamp
+        if type(limits) is not tuple or len(limits) != 2:
+            raise TypeError("Use clamp=(lower, upper).")
+        for bound in limits:
+            if bound is None:
+                continue
+            if type(bound) is int and -(1 << 63) <= bound < 1 << 63:
+                continue
+            if type(bound) is not float or not math.isfinite(bound):
+                raise ValueError("Use finite numeric limits or None for clamp.")
+        low, high = limits
+        if low is high is None or low is not None and high is not None and low > high:
+            raise ValueError("Specify at least one clamp limit in increasing order.")
+    if any(
+        type(value) is not bool
+        for value in (
+            marker.hidden,
+            marker.show_env,
+            marker.case_sensitive,
+            marker.show_choices,
+        )
+    ):
+        raise TypeError(
+            "Use boolean hidden, show_env, show_choices and case_sensitive settings."
+        )
+    for label in (marker.metavar, marker.default_label, marker.panel):
+        if label is not None and (
+            type(label) is not str or not label.strip() or not label.isprintable()
+        ):
+            raise ValueError("Use printable, single-line labels for help.")
+    if any(
+        type(x) is not bool for x in (marker.readable, marker.writable, marker.resolve)
+    ):
+        raise TypeError("Use boolean path settings.")
+    if (marker.readable or marker.writable or marker.resolve) and not marker.path:
+        object.__setattr__(marker, "path", True)
+    if marker.check is not None and (
+        not callable(marker.check) or inspect.iscoroutinefunction(marker.check)
+    ):
+        raise TypeError("Use a synchronous option check.")
+    if not isinstance(marker.suggest, (tuple, list)):
+        raise TypeError("Supply a list or tuple of public suggestions.")
+    for item in marker.suggest:
+        word = item
+        if isinstance(item, tuple) and len(item) == 2:
+            word, label = item
+            if not isinstance(label, str) or not re.fullmatch(
+                r"[A-Za-z0-9 .,!?_:/-]{0,240}", label
+            ):
+                raise ValueError("Supply a short plain public suggestion description.")
+        if not isinstance(word, str) or not re.fullmatch(
+            r"[A-Za-z0-9_.-]+(?:[/:][A-Za-z0-9_.-]+)*", word
+        ):
+            raise ValueError("Supply simple public suggestion words.")
+    object.__setattr__(marker, "suggest", tuple(marker.suggest))
+    if type(marker.formats) is not tuple or any(
+        type(fmt) is not str or not fmt for fmt in marker.formats
+    ):
+        raise ValueError("Use a tuple of nonempty date formats.")
+
+
+@dataclass(frozen=True, slots=True)
+class Option:
+    """Make a parameter a named option. Set names to replace the generated spelling."""
+
+    short: str | None = None
+    help: str = ""
+    env: str | None = None
+    prompt: str | None = None
+    hide_input: bool = False
+    confirmation: bool = False
+    path: bool | Literal["file", "directory"] = False
+    exists: bool = False
+    aliases: Sequence[str] = ()
+    negative: str | tuple[str, str] | Literal[False] | None = None
+    format: Literal["json"] | None = None
+    default: str | int | float | bool | None = UNSET
+    count: bool = False
+    readable: bool = False
+    writable: bool = False
+    resolve: bool = False
+    check: Callable[..., bool | None] | None = None
+    suggest: Sequence[str | tuple[str, str]] = ()
+    formats: tuple[str, ...] = ()
+    hidden: bool = False
+    show_env: bool = True
+    metavar: str | None = None
+    default_label: str | None = None
+    case_sensitive: bool = True
+    clamp: _Limits | None = None
+    default_factory: Callable[[], object] | None = None
+    parser: Callable[[str], object] | None = None
+    panel: str | None = None
+
+    names: Sequence[str] = ()
+    group: str = ""
+    exclusive: str = ""
+    implicit: str | int | None = None
+    choices: Sequence[str | int] = ()
+    atomic: bool = False
+    show_choices: bool = True
+
+    @property
+    def negative_names(self):
+        if isinstance(self.negative, tuple):
+            return self.negative
+        if self.negative is None or self.negative is False:
+            return ()
+        return (self.negative,)
+
+    def check_group(self, key):
+        if self.group or self.exclusive or self.implicit is not None or self.choices:
+            raise ValueError(
+                f"{key}: standalone option settings cannot be used in a group. Use short, aliases or Literal."
+            )
+
+    def __post_init__(self):
+        if isinstance(self.names, str) or isinstance(self.choices, str):
+            raise TypeError("Supply sequences for names and choices.")
+        object.__setattr__(self, "names", tuple(self.names))
+        object.__setattr__(self, "choices", tuple(self.choices))
+        if self.names and (self.short or self.aliases):
+            raise ValueError("Use exact names or short and aliases.")
+        if any(
+            not re.fullmatch(r"-[A-Za-z]|--[A-Za-z][A-Za-z0-9-]*", name)
+            for name in self.names
+        ):
+            raise ValueError("Use short or long flags such as -n or --number.")
+        if (
+            self.default is not UNSET
+            and self.default is not None
+            and type(self.default) not in (str, int, float, bool)
+        ):
+            raise TypeError("Use a scalar or None for an option default.")
+        if len(set(self.names)) != len(self.names):
+            raise ValueError("Use distinct option names.")
+        _input_metadata(self)
+        if type(self.count) is not bool:
+            raise TypeError("Use count=True for a repeatable switch.")
+        if self.count and (
+            self.prompt
+            or self.negative is not None
+            or self.format
+            or self.path
+            or self.exists
+        ):
+            raise ValueError("A counting switch takes no value.")
+        if isinstance(self.aliases, str):
+            raise TypeError("Supply a sequence of option aliases.")
+        object.__setattr__(self, "aliases", tuple(self.aliases))
+        names = self.aliases + self.negative_names
+        if isinstance(self.negative, tuple) and (
+            len(self.negative) != 2
+            or sum(
+                isinstance(name, str) and name.startswith("--")
+                for name in self.negative
+            )
+            != 1
+        ):
+            raise ValueError("Supply one long and one short negative spelling.")
+        if any(
+            not isinstance(name, str)
+            or name == "-h"
+            or not re.fullmatch("-[a-zA-Z]|--[a-zA-Z][a-zA-Z0-9-]*", name)
+            for name in names
+        ):
+            raise ValueError("Use option names such as --output-dir or -o.")
+        if self.path not in (True, False, "file", "directory") or self.format not in (
+            None,
+            "json",
+        ):
+            raise ValueError("Use path='file', path='directory' or format='json'.")
+        if self.short is not None and (
+            not re.fullmatch("-[a-zA-Z]", self.short) or self.short == "-h"
+        ):
+            raise ValueError("Use a short option such as -s. Help reserves -h.")
+        if self.env is not None and not re.fullmatch(
+            "[a-zA-Z_][a-zA-Z_0-9]*", self.env
+        ):
+            raise ValueError("Use an environment variable name such as APP_REGION.")
+        if (self.hide_input or self.confirmation) and not self.prompt:
+            raise ValueError("Set prompt to enable masking or confirmation.")
+
+
+@dataclass(frozen=True, slots=True)
+class Argument:
+    """Describe a positional parameter and optional environment fallbacks."""
+
+    help: str = ""
+    env: str | tuple[str, ...] | None = None
+    check: Callable[..., bool | None] | None = None
+    suggest: Sequence[str | tuple[str, str]] = ()
+    path: bool | Literal["file", "directory"] = False
+    exists: bool = False
+    readable: bool = False
+    writable: bool = False
+    resolve: bool = False
+    formats: tuple[str, ...] = ()
+    hidden: bool = False
+    show_env: bool = True
+    metavar: str | None = None
+    default_label: str | None = None
+    case_sensitive: bool = True
+    clamp: _Limits | None = None
+    default_factory: Callable[[], object] | None = None
+    parser: Callable[[str], object] | None = None
+    panel: str | None = None
+    atomic: bool = False
+    passthrough: bool = False
+    show_choices: bool = True
+
+    def __post_init__(self):
+        _input_metadata(self)
+        if type(self.passthrough) is not bool:
+            raise TypeError("Use a boolean passthrough setting.")
+        if self.passthrough and self.env is not None:
+            raise ValueError("Passthrough arguments come only from the command line.")
+        if self.env is None:
+            return
+        names = (self.env,) if isinstance(self.env, str) else self.env
+        if (
+            not isinstance(names, tuple)
+            or not names
+            or any(
+                not isinstance(name, str)
+                or not re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", name)
+                for name in names
+            )
+        ):
+            raise ValueError("Use an environment variable name or tuple of names.")

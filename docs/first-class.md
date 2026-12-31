@@ -36,6 +36,83 @@ file that imports Hug and the function, then run it with `hug run`.
 Explicitly selecting an imported command grants no HTTP or UI exposure.
 The inventory project below adds independent groups and an HTTP contract.
 
+## Write a standalone script
+
+Save this as `hello.py`. Run `python hello.py Ada` or
+`python hello.py --help`. No subcommand is needed.
+
+```python
+import hug
+
+
+def greet(name: str, loud: bool = False):
+    message = f"Hello {name}"
+    print(message.upper() if loud else message)
+
+
+if __name__ == "__main__":
+    hug.run(greet)
+```
+
+The guard keeps imports quiet. Calling `greet("Ada")` in Python still
+prints once and returns `None`. The script keeps ordinary prints on
+stdout and renders a non-None return value too. Choose one for your
+answer. A declared JSON command keeps progress on stderr. Help and
+invalid input skip the handler. `hug.run` raises `SystemExit` with
+the command status, including on success.
+
+Test the same function without starting a subprocess.
+
+```python
+from hello import greet
+from hug import CliRunner
+
+
+def test_greet():
+    result = CliRunner(greet).invoke(["Ada", "--loud"])
+    assert result.exit_code == 0
+    assert result.stdout == "HELLO ADA\n"
+```
+
+For [named commands](named-commands.md), pass the whole group to
+`hug.run(app)` or `CliRunner(app)`. The group retains its command
+names, setup and stdout policy even with only one command. Keep
+`app.main` for an installed console entry point or when you want an
+integer status instead of exiting.
+
+## Add a second command
+
+Use `hug.CLI()` when a script has named commands. Save this as
+`users.py` and try `python users.py create Ada` or
+`python users.py remove --help`.
+
+```python
+import hug
+
+app = hug.CLI()
+
+
+@app.cli
+def create(name: str):
+    print(f"Creating {name}")
+
+
+@app.cli("remove")
+def delete(name: str):
+    print(f"Removing {name}")
+
+
+if __name__ == "__main__":
+    app()
+```
+
+A bare `@app.cli` uses the function's name. You can also register several
+plain functions together with `app.cli(create, delete)` if both Python
+names fit. Calling the app exits with the command status. Use
+`app.main(argv)` to get the status as an integer. A CLI keeps ordinary
+prints on stdout and redirects prints to stderr for JSON commands.
+The existing `hug.Group()` sends prints to stderr by default.
+
 ## Five minutes with inventory
 
 Use a fresh environment with the matching Hug 3 wheel installed. From the

@@ -841,6 +841,19 @@ fn check_plan(py: Python<'_>, handler: Handler, cli: bool) -> PyResult<Option<St
 }
 
 #[pyfunction]
+fn check_version_args(
+    py: Python<'_>,
+    handler: Handler,
+    args: Vec<String>,
+    positionals: Vec<(String, Option<String>)>,
+) -> PyResult<Option<String>> {
+    Ok(compile(py, handler)?
+        .plan
+        .check_version_args(&args, &positionals)
+        .err())
+}
+
+#[pyfunction]
 fn surface_document(facts: &str) -> PyResult<String> {
     let facts = serde_json::from_str(facts)
         .map_err(|_| PyValueError::new_err("Expected JSON inspection evidence."))?;
@@ -880,18 +893,49 @@ fn completion_script(
     }
 }
 
+#[pyfunction]
+fn command_boolean(word: &str) -> PyResult<bool> {
+    hug_core::command_boolean(word).map_err(PyValueError::new_err)
+}
+
 /// Return the same transcript for Python entry points and the native launcher.
 /// The caller owns the streams, including redirection during in-process tests.
-#[pyfunction]
+#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None))]
 fn run_command(
     py: Python<'_>,
     handler: Handler,
     args: Vec<String>,
     json: bool,
+    positionals: Option<Vec<(String, Option<String>)>>,
+    defaults: Option<&Bound<'_, PyAny>>,
+    spellings: Option<std::collections::BTreeMap<String, String>>,
 ) -> PyResult<(u8, String)> {
     let app = compile(py, handler)?;
     app.plan.check_flags().map_err(PlanError::new_err)?;
-    command_result(py, &app, &args, json)
+    command_result(
+        py,
+        &app,
+        &args,
+        json,
+        positionals.as_deref().unwrap_or_default(),
+        defaults,
+        spellings,
+    )
+}
+
+// Quote untrusted text before joining diagnostic lines. Fixture replay
+// uses one line per field and must never mistake input for another error.
+fn diagnostic(text: &str) -> String {
+    use std::fmt::Write;
+    let mut result = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch.is_control() {
+            write!(result, "\\x{:02x}", ch as u32).unwrap();
+        } else {
+            result.push(ch);
+        }
+    }
+    result
 }
 
 fn command_result(
@@ -899,10 +943,79 @@ fn command_result(
     app: &App,
     args: &[String],
     json: bool,
+    positionals: &[(String, Option<String>)],
+    defaults: Option<&Bound<'_, PyAny>>,
+    spellings: Option<std::collections::BTreeMap<String, String>>,
 ) -> PyResult<(u8, String)> {
-    let inputs = match app.plan.command(args) {
+    let name = diagnostic(&app.plan.name);
+    let mut raw = match app.plan.command_inputs(args, positionals) {
+        Ok(raw) => raw,
+        Err(error) => return Ok((2, format!("{name}: {}", diagnostic(&error)))),
+    };
+    if let Some(defaults) = defaults {
+        // Resolve only absent fields. Never parse fallback data as more argv.
+        let missing = app
+            .plan
+            .fields
+            .iter()
+            .filter(|f| !raw.contains_key(&f.name))
+            .map(|f| f.name.as_str())
+            .collect::<Vec<_>>();
+        let extra = defaults.call1((missing,))?;
+        for (key, value) in extra.cast::<PyDict>()?.iter() {
+            let key = key.extract::<String>()?;
+            if let std::collections::btree_map::Entry::Vacant(slot) = raw.entry(key) {
+                let data = if let Ok(items) = value.cast::<PyList>() {
+                    items
+                        .iter()
+                        .map(|v| scalar(&v))
+                        .collect::<PyResult<Vec<_>>>()
+                        .map(Value::Array)
+                } else {
+                    scalar(&value)
+                };
+                let Ok(data) = data else {
+                    return Ok((
+                        2,
+                        format!("Invalid default for {}.", diagnostic(slot.key())),
+                    ));
+                };
+                slot.insert(data);
+            }
+        }
+    }
+    let inputs = match app.plan.bind(&raw, hug_core::Source::Command) {
         Ok(inputs) => inputs,
-        Err(error) => return Ok((2, format!("{}: {error}", app.plan.name))),
+        Err(errors) => {
+            let details = errors
+                .into_iter()
+                .map(|e| {
+                    let mut message = e.message;
+                    if let Some(field) = app.plan.fields.iter().find(|f| f.name == e.field) {
+                        let named =
+                            field.named() && !positionals.iter().any(|(key, _)| *key == e.field);
+                        let label = if named {
+                            spellings
+                                .as_ref()
+                                .and_then(|flags| flags.get(&e.field))
+                                .cloned()
+                                .unwrap_or_else(|| format!("--{}", e.field.replace('_', "-")))
+                        } else {
+                            e.field.clone()
+                        };
+                        if e.code == "required" && spellings.is_some() {
+                            let kind = if named { "option" } else { "argument" };
+                            message = format!("Error: Missing {kind} '{label}'.");
+                        } else if e.code == "outside_bounds" || e.code.starts_with("invalid_") {
+                            message = format!("Invalid value for '{label}': {message}");
+                        }
+                    }
+                    diagnostic(&format!("{} / {} · {message}", e.field, e.code))
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            return Ok((2, format!("{name}: {details}")));
+        }
     };
     match app.call(py, inputs, None)? {
         Outcome::IncompleteLibraryResult => Err(_IncompleteLibraryResult::new_err(())),
@@ -920,10 +1033,10 @@ fn command_result(
             errors
                 .into_iter()
                 .map(|error| {
-                    format!(
-                        "{}: {} ({}): {}",
-                        app.plan.name, error.field, error.code, error.message
-                    )
+                    diagnostic(&format!(
+                        "{name}: {} ({}): {}",
+                        error.field, error.code, error.message
+                    ))
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
@@ -1030,7 +1143,7 @@ fn execute(
                 }
                 return print_command(py, 0, help);
             }
-            let (code, text) = command_result(py, &app, &args, json)?;
+            let (code, text) = command_result(py, &app, &args, json, &[], None, None)?;
             return print_command(py, code, text);
         }
         "ui" => {
@@ -1204,6 +1317,8 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(presentation_source, module)?)?;
     module.add_function(wrap_pyfunction!(presentation, module)?)?;
     module.add_function(wrap_pyfunction!(completion_script, module)?)?;
+    module.add_function(wrap_pyfunction!(check_version_args, module)?)?;
+    module.add_function(wrap_pyfunction!(command_boolean, module)?)?;
     module.add_function(wrap_pyfunction!(run_command, module)?)?;
     module.add_function(wrap_pyfunction!(execute, module)?)
 }

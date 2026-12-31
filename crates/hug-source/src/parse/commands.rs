@@ -1,5 +1,6 @@
 //! Read a literal console composition without loading the Python application.
 //! Only follow explicit local imports. Never guess a dynamic binding.
+mod standalone;
 use super::{bindings::Names, surfaces};
 use crate::{
     examples::{literal, ExampleValue},
@@ -177,6 +178,9 @@ impl Reader<'_> {
     }
 
     fn field(&mut self, path: &Path, annotation: &Expr) -> Result<Value> {
+        if let Some(field) = stream_field(annotation, &self.files[path]) {
+            return Ok(field);
+        }
         if let Some(key) = name(annotation) {
             if matches!(key, "str" | "bool" | "float" | "int" | "Path") {
                 return Ok(json!({"type":key,"nullable":false}));
@@ -312,6 +316,46 @@ impl Reader<'_> {
                 field["default"] = default_value(expr);
                 field["default_source"] = json!("python");
             }
+            if field["default_factory"] == true && field.get("default").is_some() {
+                return Err(format!("{key}: choose a factory or a default."));
+            }
+            if field.get("file_mode").is_some() && field.get("default").is_some() {
+                return Err(format!("{key}: file streams require explicit input."));
+            }
+            if let Some(pair) = field.get("clamp") {
+                let int = field["type"] == "int";
+                if (!int && field["type"] != "float") || field["count"] == true {
+                    return Err("Use clamp on a plain numeric parameter.".into());
+                }
+                if int && (0..2usize).any(|i| !pair[i].is_null() && !pair[i].is_i64()) {
+                    return Err("Use integer clamp limits for an integer.".into());
+                }
+                let reversed = if int {
+                    pair[0]
+                        .as_i64()
+                        .zip(pair[1].as_i64())
+                        .is_some_and(|(a, b)| a > b)
+                } else {
+                    pair[0]
+                        .as_f64()
+                        .zip(pair[1].as_f64())
+                        .is_some_and(|(a, b)| a > b)
+                };
+                if reversed {
+                    return Err("Put clamp limits in increasing order.".into());
+                }
+            }
+            if let Some(count) = field.get("count") {
+                if !count.is_boolean()
+                    || (count == true
+                        && (field["type"] != "int"
+                            || field["nullable"] == true
+                            || field.get("default").is_none()
+                            || field["positional"] == true))
+                {
+                    return Err("Use count=True on a defaulted integer option.".into());
+                }
+            }
             if field.get("default").is_some()
                 && (super::hide_default(key) || field["hide_input"] == true)
             {
@@ -329,18 +373,63 @@ impl Reader<'_> {
             }
             if field["positional"] != true {
                 let flag = key.replace('_', "-");
-                field["flag"] = json!(format!("--{flag}"));
+                if let Some(names) = field
+                    .get("names")
+                    .and_then(Value::as_array)
+                    .filter(|names| !names.is_empty())
+                {
+                    if field.get("short").is_some() || field.get("aliases").is_some() {
+                        return Err(format!("{key}: use names or short and aliases."));
+                    }
+                    let primary = names
+                        .iter()
+                        .find(|n| n.as_str().is_some_and(|s| s.starts_with("--")))
+                        .unwrap_or(&names[0])
+                        .clone();
+                    field["aliases"] = json!(names
+                        .iter()
+                        .filter(|name| **name != primary)
+                        .collect::<Vec<_>>());
+                    field["flag"] = primary;
+                } else {
+                    field["flag"] = json!(format!("--{flag}"));
+                }
                 if field["nullable"] == true {
                     field["null"] = json!(format!("--null-{flag}"));
                 }
-                if field["type"] == "bool"
-                    && field.get("default").is_some()
-                    && field.get("negative").is_none()
-                {
-                    field["negative"] = json!(format!("--no-{flag}"));
+                if field["type"] == "bool" && field.get("default").is_some() {
+                    split_negative(&mut field)?;
+                    if field["negative"].is_null()
+                        && (field["names"].as_array().is_none_or(Vec::is_empty)
+                            || field["negative_short"].is_string())
+                    {
+                        field["negative"] = json!(format!("--no-{flag}"));
+                    } else if field["negative"] == false {
+                        field.as_object_mut().unwrap().remove("negative");
+                    }
                 }
             }
+            if field["passthrough"] == true
+                && (["default", "env", "parser", "default_factory", "formats"]
+                    .iter()
+                    .any(|key| field.get(*key).is_some())
+                    || ["path", "exists", "resolve", "readable", "writable"]
+                        .iter()
+                        .any(|key| field[*key] == true || field[*key].is_string())
+                    || function
+                        .parameters
+                        .kwonlyargs
+                        .iter()
+                        .any(|p| p.name().as_str() == key))
+            {
+                return Err(format!(
+                    "{key}: use a plain positional list[str] without defaults for passthrough."
+                ));
+            }
             fields.push(field);
+        }
+        if fields.len() > 1 && fields.iter().any(|field| field["passthrough"] == true) {
+            return Err("Passthrough must be the only public command input.".into());
         }
         if !defaults.is_empty() {
             return Err("Unknown CLI default.".into());
@@ -351,12 +440,71 @@ impl Reader<'_> {
     }
 }
 
+/// Expose the two spellings separately so conflict checks see both.
+fn split_negative(field: &mut Value) -> Result<()> {
+    if field["negative"].is_array() {
+        let pair = field["negative"].take();
+        let names = pair.as_array().unwrap();
+        if names.len() != 2 {
+            return Err("Use one long and one short negative flag.".into());
+        }
+        for name in names {
+            let key = if name.as_str().is_some_and(|s| s.starts_with("--")) {
+                "negative"
+            } else {
+                "negative_short"
+            };
+            if !field[key].is_null() {
+                return Err("Use one long and one short negative flag.".into());
+            }
+            field[key] = name.clone();
+        }
+    } else if field["negative"]
+        .as_str()
+        .is_some_and(|s| s.starts_with('-') && !s.starts_with("--"))
+    {
+        field["negative_short"] = field["negative"].take();
+    }
+    Ok(())
+}
+
 // Keep path and text defaults private, just like live command help.
 fn default_value(expr: &Expr) -> Value {
     match literal(expr) {
         Ok(ExampleValue::Text(_)) | Err(_) => json!({"hidden":true}),
         Ok(value) => json!(value),
     }
+}
+
+// Only describe an unambiguous Hug stream declaration. Never follow a
+// command's path or attempt to open a file to determine its type.
+fn stream_field(annotation: &Expr, body: &[Stmt]) -> Option<Value> {
+    let (key, qualified) = match annotation {
+        Expr::Attribute(attr) if name(&attr.value) == Some("hug") => (attr.attr.as_str(), true),
+        Expr::Name(n) => (n.id.as_str(), false),
+        _ => return None,
+    };
+    let mode = match key {
+        "TextInput" => "r",
+        "BinaryInput" => "rb",
+        "TextOutput" => "w",
+        "BinaryOutput" => "wb",
+        "TextAppend" => "a",
+        "TextExclusive" => "x",
+        _ => return None,
+    };
+    if qualified {
+        surfaces::hug_import(body, &mut None, false)?;
+    } else if !Names::collect(body).unique(key)
+        || !body.iter().any(|stmt| {
+            matches!(stmt, Stmt::ImportFrom(import) if import.level == 0
+            && import.module.as_deref() == Some("hug")
+            && import.names.iter().any(|n| n.name.as_str() == key && n.asname.is_none()))
+        })
+    {
+        return None;
+    }
+    Some(json!({"type":key,"nullable":false,"path":true,"file_mode":mode}))
 }
 
 fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
@@ -405,12 +553,20 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
         }
         _ => (base, false),
     };
-    let kind = match base {
-        Expr::Subscript(s) => name(&s.value),
-        _ => name(base),
-    }
-    .ok_or("Unknown CLI annotation.")?;
-    let mut field = json!({"type":kind,"nullable":nullable,"positional":positional});
+    let mut field = if let Some(stream) = stream_field(base, body) {
+        if nullable {
+            return Err("File streams require explicit input.".into());
+        }
+        stream
+    } else {
+        let kind = match base {
+            Expr::Subscript(s) => name(&s.value),
+            _ => name(base),
+        }
+        .ok_or("Unknown CLI annotation.")?;
+        json!({"type":kind,"nullable":nullable})
+    };
+    field["positional"] = json!(positional);
     if call.arguments.args.len() > 1 {
         return Err("Use keyword arguments for additional command metadata.".into());
     }
@@ -423,6 +579,107 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
             .as_ref()
             .ok_or("Use explicit option metadata.")?
             .as_str();
+        if field.get("file_mode").is_some()
+            && !matches!(
+                key,
+                "short"
+                    | "atomic"
+                    | "names"
+                    | "aliases"
+                    | "help"
+                    | "env"
+                    | "prompt"
+                    | "hide_input"
+                    | "confirmation"
+                    | "hidden"
+                    | "metavar"
+                    | "panel"
+                    | "show_env"
+            )
+        {
+            return Err("Use file streams without extra conversions.".into());
+        }
+        if key == "clamp" {
+            let Expr::Tuple(bounds) = &keyword.value else {
+                return Err("Use clamp=(lower, upper).".into());
+            };
+            let [low, high] = bounds.elts.as_slice() else {
+                return Err("Use two limits for clamp.".into());
+            };
+            let number = |expr: &Expr| match literal(expr) {
+                Ok(v @ (ExampleValue::Int(_) | ExampleValue::Float(_) | ExampleValue::Null)) => {
+                    Ok(v)
+                }
+                _ => Err("Use numeric limits or None for clamp."),
+            };
+            let pair = (number(low)?, number(high)?);
+            if matches!(pair, (ExampleValue::Null, ExampleValue::Null)) {
+                return Err("Specify at least one clamp limit.".into());
+            }
+            field[key] = json!(pair);
+            continue;
+        }
+        if matches!(key, "check" | "parser" | "default_factory") {
+            // Report validation metadata without resolving or invoking user code.
+            field[key] = json!(true);
+            continue;
+        }
+        if key == "show_choices" {
+            let Expr::BooleanLiteral(setting) = &keyword.value else {
+                return Err("Use a literal boolean for show_choices.".into());
+            };
+            field[key] = json!(setting.value);
+            continue;
+        }
+        if key == "passthrough" && positional {
+            let Expr::BooleanLiteral(setting) = &keyword.value else {
+                return Err("Use a literal boolean for passthrough.".into());
+            };
+            if setting.value
+                && (nullable
+                    || !matches!(base, Expr::Subscript(s)
+                if name(&s.value) == Some("list") && name(&s.slice) == Some("str")))
+            {
+                return Err("Passthrough needs a list[str] argument.".into());
+            }
+            field[key] = json!(setting.value);
+            continue;
+        }
+        if key == "atomic" {
+            let Expr::BooleanLiteral(setting) = &keyword.value else {
+                return Err("Use a literal boolean for atomic.".into());
+            };
+            if setting.value && !matches!(field["file_mode"].as_str(), Some("w" | "wb")) {
+                return Err("Use atomic replacement with TextOutput or BinaryOutput.".into());
+            }
+            field["atomic"] = json!(setting.value);
+            continue;
+        }
+        if key == "names" && !positional {
+            let words = value(&keyword.value)?;
+            let names = words.as_array().ok_or("Supply a sequence of flag names.")?;
+            let mut seen = BTreeSet::new();
+            for word in names {
+                let flag = word.as_str().ok_or("Use literal flag names.")?;
+                let valid = if let Some(long) = flag.strip_prefix("--") {
+                    long.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                        && long.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                } else {
+                    flag.starts_with('-')
+                        && flag.len() == 2
+                        && flag.as_bytes()[1].is_ascii_alphabetic()
+                };
+                if !valid || !seen.insert(flag) || flag == "--no-input" {
+                    return Err(format!("Invalid or duplicate option {flag}."));
+                }
+            }
+            field["names"] = words;
+            continue;
+        }
+        if matches!(key, "implicit" | "group" | "exclusive" | "choices") {
+            field["standalone_only"] = json!(key);
+            continue;
+        }
         if key == "default" && !positional {
             if literal(&keyword.value).is_err() {
                 return Err("Use a scalar literal for an option default.".into());
@@ -434,8 +691,20 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
             key,
             "short"
                 | "negative"
+                | "count"
+                | "suggest"
                 | "aliases"
                 | "exists"
+                | "readable"
+                | "writable"
+                | "resolve"
+                | "formats"
+                | "hidden"
+                | "metavar"
+                | "panel"
+                | "show_env"
+                | "default_label"
+                | "case_sensitive"
                 | "format"
                 | "path"
                 | "help"
@@ -446,7 +715,19 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
         ) {
             return Err(format!("Unsupported CLI metadata {key}."));
         }
-        field[key] = value(&keyword.value)?;
+        field[key] = if key == "suggest" {
+            match &keyword.value {
+                Expr::List(items) => {
+                    json!(items.elts.iter().map(value).collect::<Result<Vec<_>>>()?)
+                }
+                Expr::Tuple(items) => {
+                    json!(items.elts.iter().map(value).collect::<Result<Vec<_>>>()?)
+                }
+                _ => return Err("Use literal suggestions.".into()),
+            }
+        } else {
+            value(&keyword.value)?
+        };
     }
     Ok(field)
 }
@@ -454,8 +735,8 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
 /// Inspect the direct function inclusions of a console entry file.
 pub fn commands(root: &Path, file: &Path) -> Result<Value> {
     let contract = read_commands(root, file)?;
-    if let Some((_, message)) = contract.errors.first() {
-        return Err(format!("{message} Use result='data' to print the value."));
+    if let Some((_, message, hint)) = contract.errors.first() {
+        return Err(format!("{message} {hint}"));
     }
     Ok(json!({"commands":contract.commands}))
 }
@@ -464,7 +745,7 @@ pub fn commands(root: &Path, file: &Path) -> Result<Value> {
 pub(super) struct Contract {
     commands: Vec<Value>,
     pub labels: BTreeMap<TextSize, Vec<String>>,
-    pub errors: Vec<(TextRange, String)>,
+    pub errors: Vec<(TextRange, String, &'static str)>,
 }
 
 pub(super) fn contract(file: &Path) -> Option<Contract> {
@@ -526,7 +807,7 @@ fn selections(body: &[Stmt]) -> Result<Vec<Selection>> {
     for stmt in body {
         if let Some(owner) = surfaces::group_name(stmt, &bindings) {
             let call = surfaces::outer(stmt).unwrap();
-            if member(call, "Group") != Some("hug") {
+            if member(call, "Group").or_else(|| member(call, "CLI")) != Some("hug") {
                 continue;
             }
             if call.arguments.keywords.iter().any(|k| k.arg.is_none()) {
@@ -567,6 +848,17 @@ fn selections(body: &[Stmt]) -> Result<Vec<Selection>> {
         if let Stmt::FunctionDef(f) = stmt {
             for d in &f.decorator_list {
                 let Some(call) = d.expression.as_call_expr() else {
+                    if let Some(group) =
+                        surfaces::bare_cli(&d.expression).and_then(|o| groups.get_mut(o))
+                    {
+                        add(
+                            group,
+                            d.expression.start(),
+                            f.name.as_str(),
+                            Registration::Plain,
+                        );
+                        count += 1;
+                    }
                     continue;
                 };
                 if let Some(group) = member(call, "cli").and_then(|o| groups.get_mut(o)) {
@@ -644,8 +936,17 @@ fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
         files: BTreeMap::new(),
     };
     reader.load(&path)?;
-    let selected = selections(&reader.files[&path])?;
-    let mut contract = Contract::default();
+    let body = &reader.files[&path];
+    let mut contract = standalone::read(body);
+    if (!contract.commands.is_empty() || !contract.errors.is_empty())
+        && !body
+            .iter()
+            .filter_map(surfaces::outer)
+            .any(|c| member(c, "Group") == Some("hug") || member(c, "CLI") == Some("hug"))
+    {
+        return Ok(contract);
+    }
+    let selected = selections(body)?;
     let mut seen = BTreeSet::new();
     for selection in selected {
         let start = selection.start;
@@ -666,7 +967,17 @@ fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
         let mut flags =
             BTreeSet::from(["--help", "-h", "--version", "--completion", "--traceback"]);
         for field in command["parameters"].as_array().unwrap() {
-            for flag in ["flag", "short", "null", "negative"]
+            if let Some(setting) = field["standalone_only"].as_str() {
+                contract.errors.push((
+                    TextRange::at(start, TextSize::from(1)),
+                    format!(
+                        "{}: {setting} requires a standalone command.",
+                        field["name"].as_str().unwrap()
+                    ),
+                    "Use short, aliases or Literal for portable declarations.",
+                ));
+            }
+            for flag in ["flag", "short", "null", "negative", "negative_short"]
                 .iter()
                 .filter_map(|key| field[key].as_str())
                 .chain(
@@ -711,6 +1022,7 @@ fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
                     format!(
                         "Command {label} returns {kind}, but status from {owner} requires bool."
                     ),
+                    "Use result='data' to print the value.",
                 ));
             }
         }

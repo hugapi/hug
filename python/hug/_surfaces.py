@@ -199,7 +199,7 @@ def scan(path, *, tree=None, imported=None):
                         exports = list(value)
                 if isinstance(node.value, ast.Call):
                     call = node.value
-                    if ast.unparse(call.func).split(".")[-1] == "Group":
+                    if ast.unparse(call.func).split(".")[-1] in ("Group", "CLI"):
                         opts = {k.arg: literal(k.value) for k in call.keywords}
                         groups[target.id] = (
                             literal(call.args[0])
@@ -336,11 +336,11 @@ def scan(path, *, tree=None, imported=None):
                 incomplete = True
             continue
         blocked[name] = "Hug declaration"
-        if not call:
+        if not call and not (owner in groups and kind == "cli"):
             incomplete = True
             continue
-        opts = {k.arg: literal(k.value) for k in call.keywords}
-        args = list(call.args)
+        opts = {k.arg: literal(k.value) for k in call.keywords} if call else {}
+        args = list(call.args) if call else []
         if kind == "stream":
             method = opts.get("method", "GET")
             if not isinstance(method, str) or method.upper() not in ("GET", "POST"):

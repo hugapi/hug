@@ -150,3 +150,58 @@ check inventory users list --source data
 check inventory users list data
 """,
         )
+
+    def test_public_descriptions_are_inert(self):
+        for invalid in (
+            "/",
+            "a//b",
+            ("tag", "private\ntext"),
+            ("ok", "$(echo bad)"),
+            ("tag", "x" * 241),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                hug.Option(suggest=[invalid])
+
+        @self.group.cli
+        def fetch(
+            image: Annotated[
+                str,
+                hug.Option(
+                    suggest=[("alpine:latest", "Latest: stable"), ("org/app:dev", "")]
+                ),
+            ],
+        ):
+            """Fetch an image.\fPrivate notes."""
+            self.fail("Completion invoked application code")
+
+        app = hug.CliRunner(self.group).invoke(
+            ["--completion", "bash"], prog_name="inventory"
+        )
+        self.assertEqual(app.exit_code, 0, app)
+        self.assertIn("Fetch an image.", app.stdout)
+        self.assertNotIn("Private", app.stdout)
+        self.assertIn("Latest: stable", app.stdout)
+        if not shutil.which("bash"):
+            self.skipTest("bash unavailable")
+        proc = subprocess.run(
+            ["bash", "--noprofile", "--norc"],
+            check=False,
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            input=app.stdout
+            + r"""
+COMP_WORDBREAKS=:
+for suffix in '' la; do
+    COMP_WORDS=(inventory users fetch --image alpine :)
+    if [[ $suffix ]]; then COMP_WORDS+=("$suffix"); fi
+    COMP_CWORD=$((${#COMP_WORDS[@]}-1))
+    _hug_inventory
+    printf '%s\n' "${COMPREPLY[@]}"
+done
+""",
+        )
+        self.assertEqual(proc.returncode, 0, proc)
+        self.assertEqual(proc.stdout.splitlines(), ["latest", "latest"], proc)

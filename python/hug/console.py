@@ -3,7 +3,9 @@
 import os
 import sys
 from contextvars import ContextVar
+from pathlib import Path
 
+_command_name: ContextVar[str | None] = ContextVar("hug_command_name", default=None)
 _input_enabled = ContextVar("hug_console_input", default=True)
 _COLORS = {
     "black": 30,
@@ -15,6 +17,19 @@ _COLORS = {
     "cyan": 36,
     "white": 37,
 }
+
+
+def command_name() -> str | None:
+    """Return the selected command's canonical path, or None outside named dispatch."""
+    return _command_name.get()
+
+
+def _diagnostic(message):
+    """Quote terminal control characters in errors without altering user data."""
+    return "".join(
+        f"\\x{ord(char):02x}" if ord(char) < 32 or 127 <= ord(char) <= 159 else char
+        for char in str(message)
+    )
 
 
 class Exit(SystemExit):
@@ -30,10 +45,22 @@ class CommandError(Exception):
     """An intentional, public diagnostic for a failed command."""
 
 
-def echo(message="", *, err=False, fg=None, nl=True):
-    """Write to the current output or error stream, coloring terminals only."""
-    stream = sys.stderr if err else sys.stdout
+def echo(message="", *, file=None, err=False, fg=None, nl=True):
+    """Write and flush one message. Bytes use the stream's binary buffer."""
+    stream = file if file is not None else sys.stderr if err else sys.stdout
     if stream is None:
+        return
+    if isinstance(message, bytes):
+        if fg is not None:
+            raise ValueError("Use text for colored output.")
+        stream.flush()
+        binary = getattr(stream, "buffer", stream)
+        if message or nl:
+            binary.write(message + (b"\n" if nl else b""))
+            binary.flush()
+        return
+    if not nl and isinstance(message, str) and not message:
+        stream.flush()
         return
     if fg is not None:
         if fg not in _COLORS:
@@ -82,3 +109,38 @@ def confirm(label: str, *, default: bool = False) -> bool:
         if answer in ("no", "n"):
             return False
         echo("Enter yes or no.", err=True)
+
+
+def config_dir(name: str, *, roaming: bool = True, force_posix: bool = False) -> str:
+    """Return the user's configuration directory name for an application without creating it."""
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or name != name.strip()
+        or name.endswith(".")
+        or any(c in name for c in "/\\:\0")
+        or any(ord(c) < 32 for c in name)
+        or (
+            sys.platform == "win32"
+            and (
+                os.path.isreserved(name)
+                if hasattr(os.path, "isreserved")
+                else Path(name).is_reserved()
+            )
+        )
+    ):
+        raise ValueError("Use a single application name without path components.")
+    slug = name.lower().replace(" ", "-")
+    if force_posix:
+        return os.path.expanduser("~/." + slug)
+    if sys.platform == "win32":
+        root = os.getenv("APPDATA" if roaming else "LOCALAPPDATA")
+        if root and Path(root).is_absolute():
+            return os.path.join(root, name)
+        return os.path.join(os.path.expanduser("~"), name)
+    if sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~/Library/Application Support"), name)
+    root = os.getenv("XDG_CONFIG_HOME")
+    if root and Path(root).is_absolute():
+        return os.path.join(root, slug)
+    return os.path.join(os.path.expanduser("~/.config"), slug)

@@ -204,3 +204,51 @@ class ConsoleTests(unittest.TestCase):
             self.assertEqual(runner.invoke(["run", *args]).exit_code, 2)
         self.assertEqual(len(seen), 3)
         self.assertEqual(runner.invoke([]).exit_code, 0)
+
+
+class ConfigDirectoryTests(unittest.TestCase):
+    def test_one_component(self):
+        for name in ("", " ", ".", "..", "/usr", "dir/name", "C:app", "a\\b", "bad\0"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                hug.config_dir(name)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "XDG defaults")
+    def test_location_without_creation(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        with TemporaryDirectory() as folder, patch.dict(os.environ, {"HOME": folder}):
+            home = Path(folder)
+            os.environ["XDG_CONFIG_HOME"] = "relative"
+            self.assertEqual(hug.config_dir("My App"), str(home / ".config/my-app"))
+            os.environ["XDG_CONFIG_HOME"] = str(home / "xdg")
+            self.assertEqual(hug.config_dir("My App"), str(home / "xdg/my-app"))
+            self.assertEqual(
+                hug.config_dir("My App", force_posix=True), str(home / ".my-app")
+            )
+            self.assertFalse(list(home.iterdir()))
+
+
+class OutputTests(unittest.TestCase):
+    def test_flush_in_order(self):
+        import io
+
+        buffer = io.BytesIO()
+        with io.TextIOWrapper(buffer, encoding="utf-8") as stream:
+            stream.write("before")
+            hug.echo(b"\x00\xff", file=stream)
+            hug.echo(42, nl=False, file=stream)
+            self.assertEqual(buffer.getvalue(), b"before\x00\xff\n42")
+            with self.assertRaises(ValueError):
+                hug.echo(b"raw", fg="green", file=stream)
+
+    def test_successful_exit_and_private_failure(self):
+        def leave(code: int = 0):
+            raise SystemExit("private" if code else None)
+
+        runner = hug.CliRunner(leave)
+        result = runner.invoke([])
+        self.assertEqual((result.exit_code, result.exception), (0, None))
+        result = runner.invoke(["--code=1"])
+        self.assertEqual((result.exit_code, result.stdout, result.stderr), (1, "", ""))
+        self.assertIsInstance(result.exception, SystemExit)
