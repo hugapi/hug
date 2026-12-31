@@ -2476,6 +2476,7 @@ def _tuple_options(tokens, conversions, options, fields, switches):
             if flag in seen:
                 repeated.add(flag)
             seen.add(flag)
+    complete = set()
     result = []
     i = 0
     while i < len(tokens):
@@ -2514,6 +2515,12 @@ def _tuple_options(tokens, conversions, options, fields, switches):
                 )
             words.append(tokens[i])
             i += 1
+        if group.count and flag in repeated:
+            if flag in complete:
+                raise _Usage(
+                    f"Option '{_public_flag(flag, options)}' was supplied twice."
+                )
+            complete.add(flag)
         result.extend(f"{flag}={word}" for word in words)
     return result
 

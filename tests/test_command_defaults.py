@@ -610,6 +610,33 @@ class CommandCollections(unittest.TestCase):
             self.assertEqual(result.exit_code, 2, result)
         self.assertEqual(len(users), 3)
 
+    def test_fixed_mixed_option_reports_duplicate_before_setup(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def ship(item: Annotated[tuple[int, str], hug.Option("-i")]):
+            events.append(item)
+
+        runner = hug.CliRunner(app)
+        for args in (
+            ["--item", "2", "private-first", "--item", "3", "private-last"],
+            ["-i2", "private-first", "--item=3", "private-last"],
+        ):
+            result = runner.invoke(["ship", *args])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("--item", result.stderr)
+            self.assertIn("supplied twice", result.stderr)
+            self.assertNotIn("private", result.stderr)
+        short = runner.invoke(["ship", "--item", "2"])
+        self.assertEqual(short.exit_code, 2, short)
+        self.assertIn("requires 2 arguments", short.stderr)
+        self.assertEqual(events, [])
+        valid = runner.invoke(["ship", "-i2", "pear"])
+        self.assertEqual(valid.exit_code, 0, valid)
+        self.assertEqual(events, ["setup", (2, "pear")])
+
     def test_repeated_rows_before_setup(self):
         events = []
         app = hug.CLI(callback=lambda: events.append("setup"))
