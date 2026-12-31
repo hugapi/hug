@@ -36,6 +36,9 @@ class _HugViewState extends State<HugView> {
 
   bool supported(Projection view) =>
       view['version'] == 1 || view['version'] == 2;
+  // Forms can move between different parents when a grid reflows.
+  final formKeys = <(String, int), GlobalKey>{};
+  static const denied = 'Change rejected. Copy your draft and reopen the app.';
   final shortcuts = <String, String>{};
   final buttons = <String, (Projection, Widget)>{};
   final enabled = <String, int>{};
@@ -67,6 +70,10 @@ class _HugViewState extends State<HugView> {
           'payload': payload,
         });
         if (!mounted || current != epoch) return stale;
+        if (result['denied'] == true) {
+          setState(() => correction = denied);
+          return {'error': denied};
+        }
         if (result['completed'] == true) {
           setState(
             () => failure = 'Action completed, but the view could not refresh. Reopen to check.',
@@ -114,6 +121,9 @@ class _HugViewState extends State<HugView> {
     for (final child in node['children']) {
       index(child);
     }
+    if (identical(node, root['tree'])) {
+      formKeys.removeWhere((key, _) => enabled[key.$1] != key.$2);
+    }
   }
 
   @override
@@ -133,6 +143,7 @@ class _HugViewState extends State<HugView> {
         return;
       }
     } else {
+      formKeys.clear();
       retire(oldWidget);
     }
     epoch++;
@@ -278,9 +289,12 @@ class _HugViewState extends State<HugView> {
         );
       case 'form':
         child = HugForm(
-          key: ValueKey(node['binding']),
+          key: formKeys.putIfAbsent((
+            id!,
+            node['binding'] as int,
+          ), () => GlobalKey()),
           form: p,
-          submit: (values) => change(id!, node['binding'], values),
+          submit: (values) => change(id, node['binding'], values),
         );
       case 'button':
         final old = buttons[id];

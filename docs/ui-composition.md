@@ -66,7 +66,9 @@ Exceptions do not roll back side effects. Check the saved state after an
 uncertain outcome. The client never automatically resubmits.
 
 Trees containing a form or checkbox use version 2 of the same contract.
-Other trees stay at version 1. Install a fresh pair of wheels or regenerate
+Other trees stay at version 1. The runtime requires a client supporting
+version 2 at launch because a later action can add a form to a version 1
+tree. Install a fresh pair of wheels or regenerate
 the exported client for version 2. The form node carries the page field
 descriptions. Its change payload contains only public draft fields, using
 the page editor's text, boolean and nullable representations. The ordinary
@@ -132,6 +134,8 @@ Dispose with `{"action":"dispose","session":...}`. Supply a synchronous
 `dispose()` on the model for cleanup. At most 64 windows per pool are
 open at once. A browser leaving the document attempts retirement. Idle
 sessions expire after an hour on server sweeps or subsequent requests.
+Typing is local. A definite denial leaves drafts visible so you can copy
+them before reopening. An interrupted request can have an unknown outcome.
 The local backend must remain running. A process crash cannot guarantee
 cleanup. Do not depend on disposal to commit work.
 

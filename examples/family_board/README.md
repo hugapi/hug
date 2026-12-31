@@ -19,7 +19,10 @@ hug ui app.py --page /
 Add **Feed cat**. Check it off. Uncheck it to correct a mistake. Enter
 only spaces and check that the field stays editable. Close and reopen.
 The list lives in chores.sqlite3 beside the script. A draft stays in the
-window only. Copying the script alone gives another household a blank
+window only. Sessions expire after an hour without a request. Typing
+does not extend that time. If a submission is rejected after expiry,
+copy the draft before reopening. No chore was added by the rejected
+request. Copying the script alone gives another household a blank
 board. The board shows the 50 newest tasks, including completed ones.
 Older records stay in the database.
 
