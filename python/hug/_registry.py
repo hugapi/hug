@@ -116,6 +116,7 @@ def _validate_presentation(hidden, deprecated, panel, short_help):
 @dataclass(frozen=True, slots=True)
 class _CommandSection:
     help: str = ""
+    reflow: bool = False
     summary: str | None = None
     hidden: bool = False
     options_metavar: str = "[OPTIONS]"
@@ -189,6 +190,7 @@ class Registration:
     command_short_help: str | None = None
     command_epilog: str | None = None
     command_markup: _Markup | None = None
+    command_reflow: bool = False
     command_env_prefix: str | None = None
     command_hidden: bool = False
     command_show_extra: bool = False
@@ -1413,6 +1415,7 @@ class Group:
         require_command: bool = False,
         suggest_commands: bool = True,
         completion: bool = True,
+        reflow: bool = False,
         epilog: str | None = None,
         markup: _Markup | None = None,
         cli_stdout="stderr",
@@ -1438,6 +1441,9 @@ class Group:
         _validate_help(cli_help, epilog, markup)
         self.epilog = epilog
         self.markup = markup
+        if type(reflow) is not bool:
+            raise TypeError("Use a boolean for reflow.")
+        self.reflow = reflow
         if any(
             type(v) is not bool for v in (require_command, suggest_commands, completion)
         ):
@@ -1521,7 +1527,7 @@ class Group:
         return register(function, vars(self))
 
     def _section(self):
-        return _CommandSection(self.cli_help)
+        return _CommandSection(self.cli_help, reflow=self.reflow)
 
     def _add(self, entries, prefix="", name="", section=None):
         if self._sealed:
@@ -1599,6 +1605,7 @@ class Group:
                     command_hidden=entry.command_hidden
                     or bool(section and not name and section.hidden),
                     command_markup=entry.command_markup or self.markup,
+                    command_reflow=entry.command_reflow or self.reflow,
                     aliases=tuple(map(nested, entry.aliases)),
                     callbacks=self.callbacks + entry.callbacks,
                 )
@@ -1648,6 +1655,7 @@ class Group:
                     or registered.command_short_help is not None
                     or registered.command_epilog
                     or registered.command_markup
+                    or registered.command_reflow
                     or registered.deprecated
                     or registered.aliases
                     or registered.provide
@@ -1895,6 +1903,7 @@ class CLI(Group):
         require_command: bool = False,
         suggest_commands: bool = True,
         completion: bool = True,
+        reflow: bool = False,
         epilog: str | None = None,
         markup: _Markup | None = None,
         version="1.0",
@@ -1928,6 +1937,7 @@ class CLI(Group):
             require_command=require_command,
             suggest_commands=suggest_commands,
             completion=completion,
+            reflow=reflow,
             epilog=epilog,
             markup=markup,
             version=version,
@@ -1939,6 +1949,7 @@ class CLI(Group):
     def _section(self):
         return _CommandSection(
             help=self.cli_help,
+            reflow=self.reflow,
             summary=self.short_help,
             hidden=self.hidden,
             options_metavar=self.options_metavar,

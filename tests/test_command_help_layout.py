@@ -8,6 +8,69 @@ import hug
 
 
 class PlainHelp(unittest.TestCase):
+    def test_reflow_is_opt_in_and_wraps_after_joining_plain_prose(self):
+        for group in (hug.CLI, hug.Group):
+            with self.assertRaisesRegex(TypeError, "reflow"):
+                group(reflow="yes")
+            for settings, separator in (({}, "\n"), ({"reflow": True}, " ")):
+                app = group(cli_help="Start\nhere", epilog="See\nalso", **settings)
+
+                @app.cli()
+                def show():
+                    """Show the
+                    current inventory.
+
+                    In a second
+                    paragraph.
+
+                        command a
+                        command b
+
+                    \b
+                    first   example
+                    second  example
+                    \fPrivate notes.
+                    """
+                    self.fail("help invoked the command")
+
+                runner = hug.CliRunner(app)
+                root = runner.invoke("--help", env={"COLUMNS": None})
+                self.assertEqual((root.exit_code, root.stderr), (0, ""), root)
+                self.assertIn(f"Start{separator}here", root.stdout)
+                self.assertIn(f"See{separator}also", root.stdout)
+                self.assertNotIn("current inventory", root.stdout)
+                detail = runner.invoke("show --help", env={"COLUMNS": None})
+                self.assertEqual((detail.exit_code, detail.stderr), (0, ""), detail)
+                self.assertIn(f"Show the{separator}current inventory.", detail.stdout)
+                self.assertIn(f"In a second{separator}paragraph.", detail.stdout)
+                self.assertIn("    command a\n    command b", detail.stdout)
+                self.assertIn("first   example\nsecond  example", detail.stdout)
+                self.assertNotIn("\b", detail.stdout)
+                self.assertNotIn("Private", detail.stdout)
+                if settings:
+                    narrow = runner.invoke("show --help", env={"COLUMNS": "20"})
+                    self.assertIn("  Show the current\n  inventory.", narrow.stdout)
+
+    def test_nested_reflow_keeps_unrelated_commands_unchanged(self):
+        app = hug.CLI(callback=lambda: self.fail("help ran setup"))
+        team = hug.CLI("team", cli_help="Team\ntools", reflow=True)
+
+        @team.cli(help="Add a\nmember", epilog="One\nexample")
+        def add():
+            self.fail("help ran command")
+
+        @app.cli(help="Top\nlevel")
+        def top():
+            self.fail("help ran command")
+
+        app.include(team)
+        runner = hug.CliRunner(app)
+        self.assertIn("Team tools", runner.invoke("team --help").stdout)
+        detail = runner.invoke("team add --help")
+        self.assertIn("Add a member", detail.stdout)
+        self.assertIn("One example", detail.stdout)
+        self.assertIn("Top\nlevel", runner.invoke("top --help").stdout)
+
     def test_description_wraps_but_examples_and_private_notes_do_not_leak(self):
         def show():
             """Display the index of books available in this collection.
@@ -114,6 +177,27 @@ class FormattedHelp(unittest.TestCase):
             import rich.console  # noqa: F401
         except ImportError:
             self.skipTest("Install rich to test formatted sections")
+
+    def test_rich_reflows_opening_only_and_markdown_keeps_its_structure(self):
+        for mode in ("rich", "markdown"):
+            app = hug.CLI(markup=mode, reflow=True)
+
+            @app.cli(epilog="First line\nNext line")
+            def show():
+                """An opening
+                sentence.
+
+                Another
+                paragraph.
+                """
+                self.fail("help ran command")
+
+            result = hug.test.invoke(app, "show", "--help", env={"COLUMNS": "80"})
+            self.assertEqual((result.exit_code, result.stderr), (0, ""), result)
+            self.assertIn("An opening sentence.", result.stdout)
+            join = "\n" if mode == "rich" else " "
+            self.assertIn(f"Another{join}paragraph.", result.stdout)
+            self.assertIn(f"First line{join}Next line", result.stdout)
 
     def test_only_frame_sections_that_fit(self):
         for mode in ("rich", "markdown"):

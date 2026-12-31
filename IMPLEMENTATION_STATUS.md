@@ -1,5 +1,10 @@
 # Implementation status
 
+**CLI help paragraphs.** Groups can opt into `reflow=True` for wrapped
+source paragraphs. Plain descriptions and epilogs reflow before terminal
+wrapping. Rich joins the opening paragraph. Existing line breaks remain
+the default and Markdown markup keeps its own layout.
+
 **CLI declaration conflicts.** The runner reports conflicting input
 markers and factories through `ParameterConflict`. Tests can inspect
 the parameter, code and marker classes without parsing stderr or retaining

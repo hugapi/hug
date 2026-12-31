@@ -694,6 +694,14 @@ at least 20 columns. Redirected help keeps the original lines when no
 width is set. Long command summaries end at a word boundary with `...`.
 Open a command’s own help to read the full description.
 
+Use `app = hug.CLI(reflow=True)` when source lines wrap in the middle of
+a sentence. Plain help joins lines within each paragraph of a description
+or epilog before wrapping to fit the terminal. Leave a blank line between
+paragraphs. Rich joins just the opening paragraph of a description and
+keeps later lines and the epilog as written. Markdown uses its own rules.
+This setting also works on `hug.Group` and applies to included commands.
+Short command listings still use the first line.
+
 Keep example lines indented to preserve their spacing. A line containing
 just `\b` (a backspace in a Python string) also preserves the following
 paragraph through the next blank line. Program names, option labels and

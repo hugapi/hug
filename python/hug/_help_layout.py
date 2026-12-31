@@ -28,6 +28,27 @@ def usage(width, program, *words):
     return "\n".join(lines)
 
 
+def reflow(text, *, first_only=False):
+    """Join soft line breaks, leaving blank lines and examples in place."""
+    if not text or "\n" not in text:
+        return text
+    from itertools import groupby
+
+    lines = []
+    keep_layout = False
+    for blank, group in groupby(text.split("\n"), key=lambda line: not line.strip()):
+        if blank or keep_layout:
+            lines.extend(group)
+            continue
+        paragraph = list(group)
+        if any(line.startswith((" ", "\t")) or "\b" in line for line in paragraph):
+            lines.extend(paragraph)
+        else:
+            lines.append(" ".join(line.rstrip() for line in paragraph))
+        keep_layout = first_only
+    return "\n".join(lines)
+
+
 def prose(width, text, indent="  "):
     """Keep explicit line breaks and leave preformatted paragraphs alone."""
     if not text or (not width and "\b" not in text):

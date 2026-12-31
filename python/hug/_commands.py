@@ -1476,6 +1476,16 @@ def _render_help(text, markup, *, plain=False):
         raise _Usage("Check the markup in the command help text.") from None
 
 
+def _help_prose(description, epilog, markup, width, reflow):
+    if reflow and markup != "markdown":
+        description = _help_layout.reflow(description, first_only=markup == "rich")
+        if not markup:
+            epilog = _help_layout.reflow(epilog)
+    if markup:
+        return _render_help(description, markup), _render_help(epilog, markup)
+    return _help_layout.prose(width, description), _help_layout.prose(width, epilog)
+
+
 def _range_help(kind, choices):
     encoded, guidance = choices
     limits = json.loads(encoded)
@@ -1819,11 +1829,9 @@ def _help(
     if entry.command_help is not None:
         doc = entry.command_help
     doc, descriptions = _argument_help(doc.partition("\f")[0].rstrip(), fields)
-    doc = _render_help(doc, markup)
-    epilog = _render_help(entry.command_epilog, markup)
-    if not markup:
-        doc = _help_layout.prose(width, doc)
-        epilog = _help_layout.prose(width, epilog)
+    doc, epilog = _help_prose(
+        doc, entry.command_epilog, markup, width, entry.command_reflow
+    )
     panels = {}
     positionals, flags = _labels(
         fields,
@@ -2431,12 +2439,14 @@ def _select(paths, args, prog, flags, group, root_panels):
                     visible[key] = entry
         if len(args) == depth or args[depth] in ("--help", "-h"):
             section = sections.get(prefix, empty)
-            description = _render_help(section.help, markup)
-            epilog = _render_help(group.epilog, markup) if group and not depth else None
             width = _help_layout.columns(markup)
-            if not markup:
-                description = _help_layout.prose(width, description)
-                epilog = _help_layout.prose(width, epilog)
+            description, epilog = _help_prose(
+                section.help,
+                group.epilog if group and not depth else None,
+                markup,
+                width,
+                section.reflow or (group and group.reflow),
+            )
             longest = max(map(len, visible), default=0)
             panels = {"Commands": []}
             for key, entry in visible.items():
