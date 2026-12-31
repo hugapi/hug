@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib.util
+import json
 import os
 import signal
 import subprocess
@@ -134,7 +135,10 @@ class Scripts(unittest.TestCase):
         for action in ("run", "serve", "web", "ui", "tui", "mcp"):
             self.assertIn(b"script", self.cli(action, "hello.py", "--preview").stdout)
         self.assertIn(b"script", self.cli("inspect", "hello.py").stdout)
-        self.assertIn(b"Report the time", self.cli("docs", "hello.py").stdout)
+        self.assertIn(b"post /hello", self.cli("serve", "hello.py", "--preview").stdout)
+        docs = self.cli("docs", "hello.py").stdout
+        self.assertIn(b"Report the time", docs)
+        self.assertIn(b"POST /hello", docs)
         self.assertIn(b"stdout", self.cli("run", "hello.py", "--help").stdout)
         self.cli("inspect", ".", "--discovery")
         self.cli("docs", ".", "--build", "site")
@@ -309,7 +313,9 @@ class Scripts(unittest.TestCase):
         with server(self.root, "hello.py", api=True) as host:
             conn = HTTPConnection(host, timeout=5)
             try:
-                conn.request("POST", "/", b"{}", {"Content-Type": "application/json"})
+                conn.request(
+                    "POST", "/hello", b"{}", {"Content-Type": "application/json"}
+                )
                 pid = self.root / "pid"
                 for _ in range(150):
                     if pid.exists() and pid.read_text():
@@ -352,30 +358,59 @@ class Scripts(unittest.TestCase):
         time.sleep(1)
         self.assertFalse((self.root / "orphan").exists())
 
+    def test_script_route_names(self):
+        for filename, path in (
+            ("23 bad-☃.py", "/script_23_bad"),
+            ("docs.py", "/docs"),
+            ("redoc.py", "/redoc"),
+        ):
+            (self.root / filename).write_text(HELLO)
+            with server(self.root, filename, api=True) as host:
+                self.assertIn(
+                    b"SwaggerUIBundle", api_request(host, "/", Accept="text/html")[1]
+                )
+                self.assertEqual(
+                    api_request(host, path, b"{}"), (200, b"Hello, world!\n")
+                )
+
     def test_http(self):
         with server(self.root, "hello.py", api=True) as host:
-            self.assertEqual(api_request(host, "/", b"{}"), (200, b"Hello, world!\n"))
-        self.script.write_text(COUNT + HELLO)
+            self.assertEqual(
+                api_request(host, "/hello", b"{}"), (200, b"Hello, world!\n")
+            )
+        self.script.write_text('"""Just says hello"""\n' + COUNT + HELLO)
         with server(self.root, "hello.py", api=True) as host:
-            self.assertEqual(api_request(host, "/")[0], 405)
+            status, page = api_request(host, "/", Accept="text/html")
+            self.assertEqual(status, 200)
+            self.assertIn(b"SwaggerUIBundle", page)
+            self.assertIn(b"Just says hello", page)
+            for path in ("/docs", "/redoc"):
+                self.assertEqual(api_request(host, path)[0], 200)
+            schema = json.loads(api_request(host, "/openapi.json")[1])
+            self.assertEqual(schema["info"]["description"], "Just says hello")
+            self.assertEqual(list(schema["paths"]), ["/hello"])
+            self.assertEqual(
+                schema["paths"]["/hello"]["post"]["description"], "Just says hello"
+            )
+            self.assertGreaterEqual(api_request(host, "/", b"{}")[0], 400)
+            self.assertEqual(api_request(host, "/hello")[0], 405)
             conn = HTTPConnection(host, timeout=5)
-            conn.request("HEAD", "/")
+            conn.request("HEAD", "/hello")
             self.assertEqual(conn.getresponse().status, 405)
             conn.close()
-            api_request(host, "/openapi.json")
             self.assertFalse(self.calls.exists())
             for _ in range(2):
                 self.assertEqual(
-                    api_request(host, "/", b"{}"), (200, b"Hello, world!\n")
+                    api_request(host, "/hello", b"{}"), (200, b"Hello, world!\n")
                 )
             self.assertEqual(self.calls.read_text(), "called\n" * 2)
             self.script.write_text(COUNT + 'raise RuntimeError("private")')
-            self.assertGreaterEqual(api_request(host, "/", b"{}")[0], 400)
+            self.assertGreaterEqual(api_request(host, "/hello", b"{}")[0], 400)
             self.assertEqual(self.calls.read_text(), "called\n" * 2)
         with server(
             self.root, "hello.py", api=True, api_options=["--read-only"]
         ) as host:
-            status, body = api_request(host, "/")
+            status, body = api_request(host, "/hello")
             self.assertGreaterEqual(status, 400)
             self.assertNotIn(b"private", body)
             self.assertEqual(self.calls.read_text(), "called\n" * 3)

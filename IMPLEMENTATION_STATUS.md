@@ -397,11 +397,14 @@ They are not an acceptance test for the current HTTP API.
 **Project discovery · local rehearsal.** [Selection and migration](docs/project-discovery.md) extend the proposed file rules per module. Installed checks in `tests/test_project_discovery.py` cover static boundaries, collisions, CLI, HTTP, reload and optional MCP. The shop returned 50.0 on an isolated native display, headless Chromium and a terminal PTY during development. Integration and beta activation remain separate.
 
 **30 December 2026 · [Level Zero](docs/level-zero.md), local draft.**
-The proposal at HOPE `0bc19f4` remains separate from the accepted inventory. The
+The proposal at HOPE `ad6c18d` remains separate from the accepted inventory. The
 [installed checks](tests/test_level_zero.py) exercise direct-file selection,
 CLI isolation, HTTP and MCP stdio. Chromium, a private Linux Wayland display
 and a terminal PTY returned the one-line greeting. The browser also disabled
 Run while busy, withheld an exception and accepted another submission.
+
+Script HTTP routes now use the normalized file stem. Swagger UI at the
+root shows the module docstring without executing the operation.
 
 The local Linux CPython 3.12 build at `5439fd0a1` passed 772 Rust tests,
 formatting, Clippy, Ruff and extension boundaries. Building the wheel

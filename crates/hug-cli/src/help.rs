@@ -215,7 +215,8 @@ Exit 0 on success, 1 on failure and 2 for missing examples or usage errors."
        hug serve DIRECTORY [--watch] [--exclude GLOB] [--depth N | --no-recursive] [--explicit] [--preview]
        hug serve FILE.py [--preview] [--explicit] [--port PORT]
        hug serve MODULE.FUNCTION [--overload N] [--preview | --expose-library [--trust-library]]
-Scripts use POST / with {}. Use --read-only for GET / only when safe. Use --script FILE.py for helpers.
+For scripts, open / for Swagger UI. hello.py uses POST /hello with {}.
+Use --read-only for GET /hello only when safe. Use --script FILE.py for helpers.
 FILE.py serves registered HTTP routes or infers POST /NAME for public functions.
 Review with --preview. Pin registrations with --explicit to avoid exposing new helpers.
 Review a single library function with --preview before allowing repeated local requests.

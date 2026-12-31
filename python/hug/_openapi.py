@@ -414,6 +414,9 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         "paths": paths,
     }
 
+    if settings.get("description"):
+        document["info"]["description"] = settings["description"]
+
     def definitions(schema, refs=None):
         if not isinstance(schema, dict):
             return
