@@ -290,6 +290,8 @@ def scan(path, *, tree=None, imported=None):
         expr = ast.unparse(call.func if call else decorator)
         root, _, tail = expr.partition(".")
         qualified = aliases.get(root, root) + ("." + tail if tail else "")
+        if qualified == "hug.ui.page":
+            qualified = "hug.page"
         owner, _, kind = qualified.rpartition(".")
         if qualified.startswith("hug.example("):
             continue

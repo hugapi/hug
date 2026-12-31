@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'controls.dart';
+import 'components.dart';
 import 'example_author.dart';
 import 'explorer.dart';
 import 'file_native.dart' if (dart.library.js_interop) 'file_web.dart';
@@ -99,7 +100,8 @@ class _PageState extends State<ApplicationPage> {
     try {
       response = await widget.request({...message, 'access': ?_access});
     } catch (_) {
-      if (mounted && (message['action'] == 'navigate' || message['action'] == 'back')) {
+      if (mounted &&
+          (message['action'] == 'navigate' || message['action'] == 'back')) {
         // A session check cannot recover which page the worker selected.
         setState(() => _lostPage = true);
       } else if (message['action'] != 'wait_changes' &&
@@ -142,7 +144,9 @@ class _PageState extends State<ApplicationPage> {
   }
 
   Widget _connectionNotice() {
-    if (_lostPage || _connection == _Connection.ready) return const SizedBox.shrink();
+    if (_lostPage || _connection == _Connection.ready) {
+      return const SizedBox.shrink();
+    }
     final connected = _connection == _Connection.restored;
     final checking = _connection == _Connection.checking;
     return Material(
@@ -558,6 +562,9 @@ class _PageState extends State<ApplicationPage> {
         return const Center(child: CircularProgressIndicator());
       }
       final root = snapshot.data!['root'] as Data;
+      if (root['kind'] == 'components') {
+        return HugView(root: root, request: widget.request);
+      }
       if (snapshot.data?['navigation'] case final Data navigation) {
         final guarded = _access != null;
         if (guarded != (navigation['protected'] == true)) {

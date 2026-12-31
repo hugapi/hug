@@ -69,10 +69,10 @@ from ._registry import (
     route,
     site,
     stream,
-    ui,
     web,
 )
 from ._response import BackgroundTasks, FileResponse, Response, redirect
+from ._ui import ui
 from ._unique import Unique
 
 __all__ = [

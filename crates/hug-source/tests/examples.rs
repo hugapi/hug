@@ -331,3 +331,49 @@ def quote(weight:int):
     assert!(result.warnings.iter().any(|s| s.contains("line 5")));
     assert!(!result.warnings.join("").contains("never-print"));
 }
+
+#[test]
+fn public_division_and_input_error_keep_the_file_guard() {
+    let symbol = inspect(
+        r#"import hug
+@hug.example(expression="(12 + 8) * 3 / 4").returns(15)
+@hug.example(expression="10 / 0").raises(hug.InputError)
+@hug.example(expression="10 /etc/private").returns(0)
+@hug.example(expression="/123").returns(0)
+@hug.example(expression="3 / 2").named("3 / 2").returns(1)
+def quote(expression:str): pass
+"#,
+    );
+    assert_eq!(symbol.examples.len(), 2, "{:?}", symbol.warnings);
+    assert_eq!(
+        symbol.examples[1].expectation,
+        ExampleExpectation::Raises("InputError".into())
+    );
+}
+
+#[test]
+fn only_an_unshadowed_ui_import_registers_a_component_page() {
+    for (import, expected) in [
+        ("from hug import ui", true),
+        ("import ui", false),
+        ("from hug import ui\nui = other", false),
+    ] {
+        let symbol = inspect(&format!(
+            "{import}\n@ui.page('/', state=dict)\ndef quote(model): pass"
+        ));
+        assert_eq!(symbol.authored_surfaces.contains(&"page"), expected);
+    }
+}
+
+#[test]
+fn component_pages_are_inert_in_studio() {
+    for (import, owner) in [("import hug", "hug.ui"), ("from hug import ui", "ui")] {
+        let source = format!("{import}\n@{owner}.page('/', state=dict)\ndef quote(model):\n    raise RuntimeError('no discovery calls')\n");
+        let symbol = inspect(&source);
+        assert!(symbol.authored_surfaces.contains(&"page"));
+        let pages = hug_source::pages_from_text(std::path::Path::new("app.py"), &source).unwrap();
+        assert_eq!(pages[0].route.as_deref(), Some("/"));
+        assert!(pages[0].route_span.is_none());
+        assert_eq!(pages[0].root.kind, "opaque");
+    }
+}

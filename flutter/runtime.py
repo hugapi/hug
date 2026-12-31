@@ -24,11 +24,13 @@ import hug
 from hug import rendering
 from hug.rendering import ProjectionError, bindings
 
+COMPONENT_VERSION = 1
 ROOT = Path(__file__).resolve().parent
 if __name__ == "__main__" and __package__ == "hug":
     import hug_flutter
 
     ROOT = Path(hug_flutter.__file__).resolve().parent
+    COMPONENT_VERSION = getattr(hug_flutter, "COMPONENT_VERSION", None)
 LIMIT = 65536
 EXAMPLE_AUTHOR_VERSION = 1
 _json_fields = ContextVar("json_fields", default=None)
@@ -128,6 +130,7 @@ class Session:
         preview_tables=False,
         widget_host=None,
     ):
+        self.windows = None
         self.widget_host = widget_host
         self.preview_tables = preview_tables
         self.preview_images = preview_images
@@ -583,6 +586,11 @@ class Session:
         return self._dispatch(message)
 
     def respond(self, message):
+        if self.windows is not None:
+            try:
+                return self.windows.respond(message)
+            except Exception:  # noqa: BLE001 - application errors stay private
+                return {"error": UNKNOWN}
         with self.lock:
             try:
                 if self.navigation is not None:
@@ -2291,6 +2299,14 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             session.protected = (route, binding, aw)
             session.destinations = entries
             return
+        view = getattr(binding.function, "__hug_view__", None)
+        if view is not None and session.widget_host == "flutter":
+            if COMPONENT_VERSION != 1 or not hasattr(hug.ui, "windows"):
+                raise Unsupported(
+                    "Install matching hug[ui] wheels with component version 1."
+                )
+            session.windows = hug.ui.windows(view, state=binding.function.__hug_state__)
+            return
         if params:
             raise Unsupported(
                 "Use a parameterless page or a protected page with --sign-in."
@@ -2872,6 +2888,8 @@ def web(session, no_open):
                     open_warning()
             if accounts is not None:
                 accounts.expire()
+            if isinstance(session, Session) and session.windows is not None:
+                session.windows.expire()
 
     with ExitStack() as cleanup:
         try:
@@ -3247,6 +3265,10 @@ def main(*, terminal=None, project=None):
                         and presentation["surface_plan"].script
                     )
                     prepare(session, module, path, names, aw, text_review, presentation)
+                    if session.windows is not None:
+                        stack.callback(session.windows.close)
+                        if focus:
+                            raise Unsupported("Component pages manage their own focus.")
                 except (NameError, TypeError, ValueError) as exc:
                     if advice := _startup_hint(exc):
                         raise Unsupported(

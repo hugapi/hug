@@ -101,6 +101,24 @@ pub(super) fn registration(path: &Path, body: &[Stmt], inputs: Inputs<'_>) -> su
     }
 }
 
+pub(super) fn ui_import(body: &[Stmt]) -> Option<usize> {
+    body.iter().position(|stmt| {
+        matches!(stmt,
+            Stmt::ImportFrom(i) if i.level == 0 && i.module.as_deref() == Some("hug")
+                && i.names.iter().any(|a| a.name.as_str() == "ui" && a.asname.is_none())
+        )
+    })
+}
+
+pub(super) fn component_page(call: &ExprCall, ui: bool, hug: bool) -> bool {
+    if ui && receiver(call) == Some(("ui", "page")) {
+        return true;
+    }
+    hug && matches!(call.func.as_ref(), Expr::Attribute(page) if page.attr.as_str() == "page"
+        && matches!(page.value.as_ref(), Expr::Attribute(ns) if ns.attr.as_str() == "ui"
+            && matches!(ns.value.as_ref(), Expr::Name(n) if n.id == "hug")))
+}
+
 pub(super) fn registrations<'a>(
     body: &'a [Stmt],
     bindings: &mut Option<Names<'a>>,
@@ -109,7 +127,8 @@ pub(super) fn registrations<'a>(
 ) -> Surfaces<'a> {
     let mut result = Surfaces::new();
     let import = hug_import(body, bindings, launch_only).unwrap_or(usize::MAX);
-    if import == usize::MAX && groups.is_empty() {
+    let ui = ui_import(body);
+    if import == usize::MAX && groups.is_empty() && ui.is_none() {
         return result;
     };
     let names = bindings.get_or_insert_with(|| Names::collect(body));
@@ -125,6 +144,12 @@ pub(super) fn registrations<'a>(
         match stmt {
             Stmt::FunctionDef(f) => {
                 let entry = result.entry(f.name.as_str()).or_default();
+                let imported_ui = ui.is_some_and(|i| i < index) && names.unique("ui");
+                if (launch_only || !names.dynamic) && f.decorator_list.iter().any(|d| {
+                    matches!(&d.expression, Expr::Call(c) if component_page(c, imported_ui, index > import))
+                }) {
+                    entry.push("page");
+                }
                 if !groups.is_empty() {
                     for decorator in &f.decorator_list {
                         if let Some(surface) = kind(&decorator.expression, &groups) {
