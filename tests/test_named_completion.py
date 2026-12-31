@@ -152,6 +152,53 @@ check inventory users list data
 """,
         )
 
+    def test_bare_export_uses_only_the_login_shell_name(self):
+        def greet(name: str):
+            self.fail("Completion invoked application code")
+
+        def export(app, hint, *args):
+            return hug.CliRunner(app).invoke(
+                ["--completion", *args],
+                prog_name="inventory",
+                env={"SHELL": hint, "HOME": str(self.root)},
+            )
+
+        marker = self.root / "ran"
+        fake = self.root / "bash"
+        fake.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        fake.chmod(0o700)
+        before = set(self.root.iterdir())
+        for app in (self.group, greet):
+            for shell in (
+                "bash",
+                "zsh",
+                "fish",
+                "powershell",
+                "pwsh",
+                "pwsh.exe",
+                "powershell.exe",
+            ):
+                name = "powershell" if shell.startswith("p") else shell
+                explicit = export(app, "private", name)
+                inferred = export(app, str(self.root / shell))
+                self.assertEqual(explicit.exit_code, 0, explicit)
+                self.assertTrue(explicit.stdout)
+                self.assertEqual(export(app, "private", shell).stdout, explicit.stdout)
+                self.assertEqual(
+                    (inferred.exit_code, inferred.stdout, inferred.stderr),
+                    (0, explicit.stdout, ""),
+                )
+            for hint in ("", "private", "private/bash -x", "bash\n"):
+                failed = export(app, hint)
+                self.assertEqual((failed.exit_code, failed.stdout), (2, ""))
+                self.assertIn("SHELL", failed.stderr)
+                self.assertNotIn("private", failed.stderr)
+            self.assertEqual(export(app, "bash", "--stdin").exit_code, 2)
+        disabled = hug.CLI(completion=False)
+        disabled.cli(greet)
+        self.assertEqual(export(disabled, "bash").exit_code, 2)
+        self.assertEqual(set(self.root.iterdir()), before)
+
     def test_public_descriptions_are_inert(self):
         for invalid in (
             "/",
@@ -251,7 +298,7 @@ class CompletionQueryTests(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 self.assertEqual(query(*prefix, "-n", "A"), "Amy\n")
                 self.assertEqual(query(*prefix, "--name="), "--name=Amy\n")
-        for shell in ("zsh", "fish", "powershell"):
+        for shell in ("zsh", "fish", "powershell", "pwsh"):
             self.assertEqual(
                 query("-n", "Ada", "--name", "", shell=shell), "Amy\tFirst\n"
             )

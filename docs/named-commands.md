@@ -1327,6 +1327,13 @@ executable on PATH. Regenerate the application script after changing commands.
 | Fish | `inventory --completion fish \| source` |
 | PowerShell | `inventory --completion powershell \| Out-String \| Invoke-Expression` |
 
+With a named application or a standalone script, bare `--completion` uses
+the last component of `SHELL` as a hint. It accepts bash, zsh, fish,
+powershell and pwsh (including pwsh.exe and powershell.exe). These names also work
+as explicit arguments. Hug never runs that path or edits your profile. Your login shell may differ from
+the current shell. Pass the name explicitly to override it, to query
+with `--stdin`, or when using `hug completion` itself.
+
 The application script embeds public command names, flags, aliases and
 simple string Literal or Enum choices. Standalone scripts using `hug.run`
 also support `--completion SHELL`. For public free text, set

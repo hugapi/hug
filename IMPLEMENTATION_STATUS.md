@@ -128,7 +128,10 @@ public option spelling. Direct Python calls keep their parameter names.
 
 **Completion.** [Shell scripts](docs/named-commands.md#completion-without-imports-on-tab)
 export static descriptions, tagged names, file suggestions and case-insensitive
-choice matching without running application code on Tab.
+choice matching without running application code on Tab. Bare
+`--completion` on an application selects a script from the basename of
+`SHELL`. Explicit names override this hint. Queries require the shell name
+and export never edits a profile.
 
 **Installed scripts.** [Synchronous Command](docs/named-commands.md#ship-one-installed-command)
 supports sparse typed overrides, exact names, implicit values, exclusive

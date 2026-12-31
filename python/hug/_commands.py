@@ -1682,8 +1682,8 @@ def _print_options(width, flags, markup, *, completion=False, root=False):
         flags.append(
             _help_layout.option(
                 width,
-                "--completion SHELL [--stdin]",
-                "Print a completion script or query suggestions.",
+                "--completion [SHELL [--stdin]]",
+                "Print a script (defaults to $SHELL) or query suggestions.",
             )
         )
     if root:
@@ -2843,12 +2843,22 @@ def _dispatch(
         if root and not group.completion:
             raise _Usage("Completion is disabled for this application.")
         query = args[2:] == ["--stdin"]
-        if len(args) != 2 and not query:
+        if len(args) > 2 and not query:
             raise _Usage(
                 "Choose bash, zsh, fish or powershell, optionally followed by --stdin."
             )
+        # SHELL is a hint for export only. Never run it or inspect the path.
+        shell = (
+            args[1] if len(args) > 1 else os.path.basename(os.environ.get("SHELL", ""))
+        )
+        if shell in ("pwsh", "pwsh.exe", "powershell.exe"):
+            shell = "powershell"
+        if len(args) == 1 and shell not in ("bash", "zsh", "fish", "powershell"):
+            raise _Usage(
+                "Unsupported or missing SHELL. Use --completion bash, zsh, fish or powershell."
+            )
         return _completion(
-            {(): inferred} if standalone else paths, prog, args[1], query=query
+            {(): inferred} if standalone else paths, prog, shell, query=query
         )
     if root and args == ["--version"]:
         return _output(prog, group.version)
