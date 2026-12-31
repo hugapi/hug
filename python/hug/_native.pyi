@@ -108,10 +108,11 @@ def completion_script(
     extensions: bool = False,
     trace: bool = False,
 ) -> str | None: ...
-def check_version_args(
+def check_display_args(
     handler: _Handler,
     args: list[str],
     positionals: list[tuple[str, str | None]],
+    help: bool,
 ) -> str | None: ...
 def command_boolean(word: str) -> bool: ...
 def run_command(

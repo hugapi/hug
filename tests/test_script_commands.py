@@ -105,6 +105,44 @@ class ScriptCommands(unittest.TestCase):
         self.assertEqual(runner.invoke(["users", "create"]).exit_code, 0)
         self.assertEqual(calls, ["setup", "create"])
 
+    def test_required_command_can_send_missing_help_to_stderr(self):
+        calls = []
+
+        def main() -> None:
+            calls.append("setup")
+
+        app = hug.CLI(callback=main, require_command="stderr")
+        result = hug.test.invoke(app)
+        self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+        self.assertIn("Usage:", result.stderr)
+        self.assertIn("Show this help.", result.stderr)
+
+        child = hug.CLI("users")
+
+        @child.cli
+        def create():
+            calls.append("create")
+
+        app.include(child)
+        runner = hug.CliRunner(app)
+        for args in ([], ["users"]):
+            missing = runner.invoke(args)
+            self.assertEqual((missing.exit_code, missing.stdout), (2, ""), missing)
+            self.assertIn("Usage:", missing.stderr)
+            for flag in ("--help", "-h"):
+                explicit = runner.invoke([*args, flag])
+                self.assertEqual(
+                    (explicit.exit_code, explicit.stderr), (0, ""), explicit
+                )
+                self.assertEqual(explicit.stdout, missing.stderr)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["users", "create"]).exit_code, 0)
+        self.assertEqual(calls, ["setup", "create"])
+        with self.assertRaises(TypeError):
+            hug.CLI(require_command="maybe")
+        with self.assertRaises(ValueError):
+            hug.CLI(require_command="stderr", default=main)
+
     def test_command_name_is_scoped_to_dispatch(self):
         seen = []
 

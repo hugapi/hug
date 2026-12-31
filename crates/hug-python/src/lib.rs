@@ -841,16 +841,20 @@ fn check_plan(py: Python<'_>, handler: Handler, cli: bool) -> PyResult<Option<St
 }
 
 #[pyfunction]
-fn check_version_args(
+fn check_display_args(
     py: Python<'_>,
     handler: Handler,
     args: Vec<String>,
     positionals: Vec<(String, Option<String>)>,
+    help: bool,
 ) -> PyResult<Option<String>> {
-    Ok(compile(py, handler)?
-        .plan
-        .check_version_args(&args, &positionals)
-        .err())
+    let plan = compile(py, handler)?.plan;
+    let result = if help {
+        plan.check_help_args(&args, &positionals)
+    } else {
+        plan.check_version_args(&args, &positionals)
+    };
+    Ok(result.err())
 }
 
 #[pyfunction]
@@ -1385,7 +1389,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(presentation_source, module)?)?;
     module.add_function(wrap_pyfunction!(presentation, module)?)?;
     module.add_function(wrap_pyfunction!(completion_script, module)?)?;
-    module.add_function(wrap_pyfunction!(check_version_args, module)?)?;
+    module.add_function(wrap_pyfunction!(check_display_args, module)?)?;
     module.add_function(wrap_pyfunction!(command_boolean, module)?)?;
     module.add_function(wrap_pyfunction!(run_command, module)?)?;
     module.add_function(wrap_pyfunction!(execute, module)?)

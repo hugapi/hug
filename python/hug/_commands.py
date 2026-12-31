@@ -17,6 +17,7 @@ from contextlib import (
 )
 from dataclasses import dataclass, field, replace
 from enum import EnumType
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 from types import UnionType
@@ -1873,13 +1874,15 @@ def _output(*parts, sep=" "):
     return _print_command(None, 0, sep.join(map(str, parts)))
 
 
-def _print_panels(panels, markup):
+def _print_panels(panels, markup, *, write=_output):
     for title, rows in panels.items():
         if rows:
-            _output(_help_layout.section(title, rows, markup))
+            write(_help_layout.section(title, rows, markup))
 
 
-def _print_options(width, flags, markup, *, completion=False, root=False):
+def _print_options(
+    width, flags, markup, *, completion=False, root=False, write=_output
+):
     if completion:
         flags.append(
             _help_layout.option(
@@ -1906,7 +1909,7 @@ def _print_options(width, flags, markup, *, completion=False, root=False):
             )
         )
     flags.append(_help_layout.option(width, "-h, --help", "Show this help."))
-    _output(_help_layout.section("Options", flags, markup))
+    write(_help_layout.section("Options", flags, markup))
 
 
 def _help(
@@ -2095,8 +2098,6 @@ def _passthrough_args(args, fields, options, aliases):
     flags = []
     words = []
     for arg in args[:stop]:
-        if arg in ("--help", "-h"):
-            return ["--help"]
         name, equals, value = arg.partition("=")
         if name.startswith("--"):
             if aliases.get(name, name) in switches:
@@ -2639,7 +2640,9 @@ def _select(paths, args, prog, flags, group, root_panels):
                 panels.setdefault(panel or "Commands", []).append(
                     f"  {key}  {summary}".rstrip()
                 )
-            _output(
+            missing = len(args) == depth and group is not None and group.require_command
+            write = partial(print, file=sys.stderr) if missing == "stderr" else _output
+            write(
                 _help_layout.usage(
                     width,
                     " ".join((prog, *prefix)),
@@ -2650,10 +2653,10 @@ def _select(paths, args, prog, flags, group, root_panels):
                 )
             )
             if description:
-                _output("\n" + description)
-            _print_panels(panels, markup)
+                write("\n" + description)
+            _print_panels(panels, markup, write=write)
             if depth:
-                _print_options(width, [], markup)
+                _print_options(width, [], markup, write=write)
             else:
                 if group:
                     flags.insert(
@@ -2668,11 +2671,12 @@ def _select(paths, args, prog, flags, group, root_panels):
                     markup,
                     completion=not group or group.completion,
                     root=True,
+                    write=write,
                 )
-                _print_panels(root_panels, markup)
+                _print_panels(root_panels, markup, write=write)
                 if epilog:
-                    _output("\n" + epilog)
-            return None
+                    write("\n" + epilog)
+            return 2 if missing else 0
         if args[depth] not in children:
             message = "No such command."
             if (not group or group.suggest_commands) and 2 <= len(args[depth]) <= 64:
@@ -3284,14 +3288,8 @@ def _dispatch(
                     group if root else None,
                     root_panels,
                 )
-            if selected is None:
-                if (
-                    root
-                    and group.require_command
-                    and not any(a in ("--help", "-h") for a in args)
-                ):
-                    return 2
-                return 0
+            if isinstance(selected, int):
+                return selected
             entry, args = selected
             if root_plan and (
                 not entry.callbacks or entry.callbacks[0] is not callback
@@ -3316,26 +3314,6 @@ def _dispatch(
             for key, option in options.items()
             if isinstance(option, _Positional)
         ]
-        if entry.command_version is not None:
-            if (
-                standalone
-                and "--version" in args[: args.index("--") if "--" in args else None]
-            ):
-                tokens = _arguments(
-                    args,
-                    plan[3],
-                    options,
-                    command_aliases,
-                    simulated,
-                    syntax_only=True,
-                    conversions=conversions,
-                )
-                if error := _native.check_version_args(plan, tokens, positionals):
-                    raise _Usage(error)
-                _check_before_version(tokens, options)
-                return _output(entry.command_version)
-            if args == ["--version"]:
-                return _output(entry.name, entry.command_version)
         passthrough = next(
             (
                 key
@@ -3344,9 +3322,31 @@ def _dispatch(
             ),
             None,
         )
-        if passthrough:
-            args = _passthrough_args(args, plan[3], options, command_aliases)
-        if args in (["--help"], ["-h"]):
+        before_separator = args[: args.index("--") if "--" in args else None]
+        show_help = any(word in ("--help", "-h") for word in before_separator)
+        show_version = (
+            entry.command_version is not None and "--version" in before_separator
+        )
+        if (show_help and not passthrough) or (standalone and show_version):
+            tokens = _arguments(
+                args,
+                plan[3],
+                options,
+                command_aliases,
+                simulated,
+                syntax_only=True,
+                conversions=conversions,
+            )
+            if error := _native.check_display_args(
+                plan, tokens, positionals, show_help
+            ):
+                raise _Usage(error)
+            if show_version:
+                _check_before_version(tokens, options)
+                return _output(entry.command_version)
+        if show_version and args == ["--version"]:
+            return _output(entry.name, entry.command_version)
+        if show_help:
             _help(
                 plan,
                 options,
@@ -3356,6 +3356,8 @@ def _dispatch(
                 standalone=standalone,
             )
             return 0
+        if passthrough:
+            args = _passthrough_args(args, plan[3], options, command_aliases)
         if entry.deprecated:
             print(f"Warning: command {entry.name!r} is deprecated.", file=sys.stderr)
         if root_plan:

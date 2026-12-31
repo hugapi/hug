@@ -81,7 +81,10 @@ validation. To run an action on empty input, supply `default=` instead.
 
 `hug.CLI()` prints help and exits successfully on empty input. Its
 `require_command=True` setting gives the same behavior as `hug.commands()`.
-Explicit `--help` still exits successfully. Use `completion=False` to
+Both write help to stdout. To keep stdout empty when a command is missing,
+use `hug.CLI(require_command="stderr")`. This writes help to stderr and
+exits with status 2 at the root and in subgroups. Explicit `--help` still
+writes to stdout and exits successfully. Use `completion=False` to
 omit and disable `--completion`. Use `suggest_commands=False` to keep
 command names out of unknown-command errors. Suggestions never dispatch
 a command. These settings do not restrict access to a command.
@@ -583,7 +586,10 @@ Collection options read whitespace-separated environment values. Lists
 of paths use the platform path separator instead.
 
 Use `--` before positional text that looks like a flag. Attach such option
-values with `=`. Help takes `-h` or `--help` alone after any command path.
+values with `=`. Use `-h` or `--help` after any command path, even after entering
+some arguments. Hug checks option syntax but skips value conversion,
+prompts, setup and the handler. For example, `python order.py --user Camila 50 yes --help`
+shows help. After `--`, both help spellings are literal text.
 
 For several related options, `@hug.cli(env_prefix="APP")` reads
 `APP_RETRY_COUNT` for `retry_count`. On a group, `hug.CLI(env_prefix="APP")`

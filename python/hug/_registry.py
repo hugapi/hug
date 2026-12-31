@@ -1433,7 +1433,7 @@ class Group:
         title="Hug",
         version="1.0",
         cli_help="",
-        require_command: bool = False,
+        require_command: bool | Literal["stderr"] = False,
         suggest_commands: bool = True,
         completion: bool = True,
         reflow: bool = False,
@@ -1466,12 +1466,10 @@ class Group:
         if type(reflow) is not bool:
             raise TypeError("Use a boolean for reflow.")
         self.reflow = reflow
-        if any(
-            type(v) is not bool for v in (require_command, suggest_commands, completion)
-        ):
-            raise TypeError(
-                "Use booleans for require_command, suggest_commands and completion."
-            )
+        if type(require_command) is not bool and require_command != "stderr":
+            raise TypeError("Use True, False or 'stderr' for require_command.")
+        if type(suggest_commands) is not bool or type(completion) is not bool:
+            raise TypeError("Use booleans for suggest_commands and completion.")
         self.require_command = require_command
         self.suggest_commands = suggest_commands
         self.completion = completion
@@ -1941,7 +1939,7 @@ class CLI(Group):
         panel: str | None = None,
         deprecated: bool = False,
         options_metavar: str = "[OPTIONS]",
-        require_command: bool = False,
+        require_command: bool | Literal["stderr"] = False,
         case_sensitive: bool = True,
         suggest_commands: bool = True,
         completion: bool = True,
@@ -1958,7 +1956,7 @@ class CLI(Group):
         self.case_sensitive = case_sensitive
         if default is not None:
             if require_command:
-                raise ValueError("Choose default= or require_command=True.")
+                raise ValueError("Choose default= or require_command.")
             if not inspect.isfunction(default) or inspect.signature(default).parameters:
                 raise TypeError("Use a function without parameters for default=.")
         _validate_presentation(hidden, deprecated, panel, short_help)

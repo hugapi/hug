@@ -8,6 +8,55 @@ import hug
 
 
 class CommandMetadata(unittest.TestCase):
+    def test_help_after_input_checks_syntax_without_running_user_code(self):
+        calls = []
+
+        def main(name: str, team: str = "staff"):
+            calls.append((name, team))
+
+        runner = hug.CliRunner(main)
+        help_text = runner.invoke(["--help"]).stdout
+        self.assertIn("Show this help.", help_text)
+        for words in (["main", "-h"], ["--team", "private", "--help"], ["-h", "main"]):
+            result = runner.invoke(words)
+            self.assertEqual(
+                (result.exit_code, result.stdout, result.stderr),
+                (0, help_text, ""),
+                result,
+            )
+        for words in (
+            ["--unknown=private", "-h"],
+            ["--team", "--help"],
+            ["-h", "--team"],
+        ):
+            result = runner.invoke(words)
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+            self.assertNotIn("private", result.stderr)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["--", "--help"]).exit_code, 0)
+        self.assertEqual(runner.invoke(["main", "--team=-h"]).exit_code, 0)
+        self.assertEqual(calls, [("--help", "staff"), ("main", "-h")])
+
+    def test_named_help_after_input_skips_setup_checks_and_prompts(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def show(
+            amount: int,
+            label: Annotated[
+                str,
+                hug.Option(prompt="Label", check=lambda value: events.append(value)),
+            ],
+        ):
+            events.append("handler")
+
+        runner = hug.CliRunner(app)
+        result = runner.invoke(["show", "invalid", "--help"])
+        self.assertEqual((result.exit_code, result.stderr), (0, ""), result)
+        self.assertEqual(result.stdout, runner.invoke(["show", "-h"]).stdout)
+        self.assertEqual(events, [])
+
     def test_missing_choices_use_public_declared_spellings_before_setup(self):
         calls = []
 

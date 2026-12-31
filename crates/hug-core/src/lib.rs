@@ -487,7 +487,7 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
     ) -> Result<Inputs, String> {
-        self.parse_command(tokens, positionals, false, false, &BTreeMap::new())
+        self.parse_command(tokens, positionals, &[], false, &BTreeMap::new())
     }
 
     /// As command_inputs, but the caller has explicitly designated surplus
@@ -497,7 +497,7 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
     ) -> Result<Inputs, String> {
-        self.parse_command(tokens, positionals, false, true, &BTreeMap::new())
+        self.parse_command(tokens, positionals, &[], true, &BTreeMap::new())
     }
 
     /// Reserve fixed-size positional groups following a collection. Widths
@@ -509,7 +509,7 @@ impl Plan {
         widths: &BTreeMap<String, usize>,
         show_extra: bool,
     ) -> Result<Inputs, String> {
-        self.parse_command(tokens, positionals, false, show_extra, widths)
+        self.parse_command(tokens, positionals, &[], show_extra, widths)
     }
 
     /// Validate all command inputs together, including any programmatic defaults.
@@ -530,15 +530,31 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
     ) -> Result<(), String> {
-        self.parse_command(tokens, positionals, true, false, &BTreeMap::new())
+        self.parse_command(tokens, positionals, &["--version"], false, &BTreeMap::new())
             .map(|_| ())
+    }
+
+    /// Validate surrounding options without resolving inputs or executing user code.
+    pub fn check_help_args(
+        &self,
+        tokens: &[String],
+        positionals: &[(String, Option<String>)],
+    ) -> Result<(), String> {
+        self.parse_command(
+            tokens,
+            positionals,
+            &["-h", "--help"],
+            false,
+            &BTreeMap::new(),
+        )
+        .map(|_| ())
     }
 
     fn parse_command(
         &self,
         tokens: &[String],
         positionals: &[(String, Option<String>)],
-        version: bool,
+        eager: &[&str],
         show_extra: bool,
         widths: &BTreeMap<String, usize>,
     ) -> Result<Inputs, String> {
@@ -563,7 +579,7 @@ impl Plan {
             let (field, value) = if options && arg == "--" {
                 options = false;
                 continue;
-            } else if options && version && arg == "--version" {
+            } else if options && eager.contains(&arg.as_str()) {
                 continue;
             } else if options && matches!(arg.as_str(), "-h" | "--help") {
                 return Err(format!(
@@ -668,8 +684,8 @@ impl Plan {
                 return Err(format!("{} was supplied twice", field.name));
             }
         }
-        // Eager version checks validate syntax only, never positional arity.
-        if version {
+        // Eager display checks skip binding and trailing positional requirements.
+        if !eager.is_empty() {
             return Ok(input);
         }
         if let Some(many) = positional.find(|f| f.kind.repeated()) {
