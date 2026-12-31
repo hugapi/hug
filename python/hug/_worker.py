@@ -984,7 +984,7 @@ def _application(
                         f"No matching registration for {name}. List commands with {command}.{hint}"
                     )
             if action == "command":
-                from ._commands import _run, has_command_metadata
+                from ._commands import _prints_only, _run, has_command_metadata
                 from ._surfaces import check_policy
 
                 check_policy(target, *selected[0])
@@ -999,6 +999,8 @@ def _application(
                     registration
                     and (
                         registration.command_result
+                        or registration.command_show_extra
+                        or _prints_only(sig, registration)
                         or not registration.command_help_option
                     )
                 ):

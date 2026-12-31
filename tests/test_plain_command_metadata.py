@@ -48,6 +48,22 @@ def greet(name="World", formal=False):
     return "not printed"
 
 @hug.cli()
+def announce() -> None:
+    print("ready")
+
+@hug.cli(output="json")
+def record() -> None:
+    pass
+
+@hug.cli(result="data")
+def data() -> None:
+    pass
+
+@hug.cli(show_extra="--name")
+def welcome(name: str = "World") -> None:
+    print("Hello", name)
+
+@hug.cli()
 def legacy():
     print("progress")
 """,
@@ -116,6 +132,17 @@ def legacy():
         )
         self.assertIn("--name", self.cli(*args, "--help"))
         self.assertIn("--name", self.cli(*args, "--name", status=2))
+
+    def test_explicit_none_output_and_public_option_error(self):
+        run = ("run", "team.py")
+        self.assertEqual(self.cli(*run, "announce"), "ready\n")
+        for command in ("record", "data"):
+            self.assertEqual(self.cli(*run, command), "null\n")
+        self.assertEqual(self.cli(*run, "welcome", "--name", "Ada"), "Hello Ada\n")
+        error = self.cli(*run, "welcome", "--", "--name", "Ada", status=2)
+        self.assertIn("--name Ada", error)
+        error = self.cli(*run, "welcome", "--", "--other", "private", status=2)
+        self.assertNotIn("private", error)
 
     def test_legacy_stdout_is_unchanged(self):
         self.assertEqual(self.cli("run", "team.py", "legacy"), "progress\nnull\n")

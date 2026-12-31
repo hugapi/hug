@@ -7,6 +7,10 @@ and `--help` give guidance without importing it. The installed launcher
 tests also check that trying to execute the empty file still fails.
 `hug run FILE.py --group NAME` restricts selection to a public mounted
 group and preserves the parent command's validation and setup.
+A module command annotated `-> None` can print without a trailing `null`.
+A command with only named options can use `show_extra="--name"` to identify
+one misplaced public option and value after `--`. The default keeps
+surplus words private.
 For commands that print their own output, `result="stdout"` suppresses
 the returned value and keeps the command’s writes on stdout.
 

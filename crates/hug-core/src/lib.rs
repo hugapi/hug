@@ -539,7 +539,19 @@ impl Plan {
         widths: &BTreeMap<String, usize>,
         show_extra: bool,
     ) -> Result<Inputs, CommandParseError<'a>> {
-        self.parse_command(tokens, positionals, &[], show_extra, widths)
+        self.parse_command(tokens, positionals, &[], show_extra, None, widths)
+    }
+
+    /// Only the caller can authorize a public text option. Even then, expose
+    /// its value only for a misplaced pair immediately after the terminator.
+    pub fn command_inputs_showing_option<'a>(
+        &self,
+        tokens: &'a [String],
+        positionals: &[(String, Option<String>)],
+        widths: &BTreeMap<String, usize>,
+        flag: &str,
+    ) -> Result<Inputs, CommandParseError<'a>> {
+        self.parse_command(tokens, positionals, &[], false, Some(flag), widths)
     }
 
     /// Validate all command inputs together, including any programmatic defaults.
@@ -560,9 +572,16 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
     ) -> Result<(), String> {
-        self.parse_command(tokens, positionals, &["--version"], false, &BTreeMap::new())
-            .map(|_| ())
-            .map_err(|error| error.message)
+        self.parse_command(
+            tokens,
+            positionals,
+            &["--version"],
+            false,
+            None,
+            &BTreeMap::new(),
+        )
+        .map(|_| ())
+        .map_err(|error| error.message)
     }
 
     /// Validate surrounding options without resolving inputs or executing user code.
@@ -576,6 +595,7 @@ impl Plan {
             positionals,
             &["-h", "--help"],
             false,
+            None,
             &BTreeMap::new(),
         )
         .map(|_| ())
@@ -588,6 +608,7 @@ impl Plan {
         positionals: &[(String, Option<String>)],
         eager: &[&str],
         show_extra: bool,
+        show_extra_option: Option<&str>,
         widths: &BTreeMap<String, usize>,
     ) -> Result<Inputs, CommandParseError<'a>> {
         let named = |field: &Field| {
@@ -607,9 +628,15 @@ impl Plan {
         };
         let mut input = Inputs::new();
         let mut options = true;
+        let mut public_pair = None;
         while let Some(arg) = iter.next() {
             let (field, value) = if options && arg == "--" {
                 options = false;
+                if let (Some(flag), [key, value]) = (show_extra_option, iter.as_slice()) {
+                    if key == flag && public_option_pair(flag, value, &self.fields, named) {
+                        public_pair = Some(value);
+                    }
+                }
                 continue;
             } else if options && eager.contains(&arg.as_str()) {
                 continue;
@@ -696,8 +723,11 @@ impl Plan {
             } else {
                 (
                     positional.next().or(rest).ok_or_else(|| {
-                        // Only the first unmatched word, never the rest of argv,
-                        // an assignment or option-like text after the terminator.
+                        // If the flag filled a positional slot, the remaining
+                        // unmatched value is private even for an authorized pair.
+                        if let Some(value) = public_pair.filter(|_| iter.len() == 1) {
+                            return format!("Unexpected extra arguments after --: {arg} {value}");
+                        }
                         if show_extra
                             && !arg.starts_with('-')
                             && !arg.contains('=')
@@ -766,6 +796,35 @@ impl Plan {
         }
         Ok(input)
     }
+}
+
+fn public_option_pair(
+    flag: &str,
+    value: &str,
+    fields: &[Field],
+    named: impl Fn(&Field) -> bool,
+) -> bool {
+    let Some(label) = flag.strip_prefix("--") else {
+        return false;
+    };
+    if flag.len() > 256
+        || !label.starts_with(|c: char| c.is_ascii_alphabetic())
+        || !label
+            .split('-')
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
+        || value.is_empty()
+        || value.len() > 256
+        || value.starts_with('-')
+        || !value
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+    {
+        return false;
+    }
+    let key = label.replace('-', "_");
+    fields
+        .iter()
+        .any(|f| f.name == key && f.kind == Kind::Text && named(f))
 }
 
 #[cfg(test)]
@@ -1096,6 +1155,93 @@ mod tests {
             assert_eq!(
                 p.command_inputs_showing_extra(&args, &[]).unwrap_err(),
                 "Too many positional arguments"
+            );
+        }
+    }
+
+    #[test]
+    fn public_option_pair_requires_exact_unmatched_terminator_tail() {
+        let mut p = plan();
+        p.fields[0].name = "name".into();
+        p.fields[0].kind = Kind::Text;
+        p.fields[0].keyword_only = true;
+        let error = |words: &[&str], flag: &str| {
+            let args = words.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            p.command_inputs_showing_option(&args, &[], &BTreeMap::new(), flag)
+                .unwrap_err()
+                .message
+        };
+        for value in ["Camila", "Éva-2_李", &"é".repeat(128)] {
+            assert_eq!(
+                error(&["--name", "private", "--", "--name", value], "--name"),
+                format!("Unexpected extra arguments after --: --name {value}")
+            );
+        }
+        let private = "Too many positional arguments";
+        for value in [
+            "",
+            "-abc",
+            "--",
+            "a=b",
+            "a b",
+            "a\nb",
+            "a\x1bb",
+            "a\u{2028}b",
+            "one/two",
+            "a@b",
+            &"é".repeat(129),
+        ] {
+            assert_eq!(error(&["--", "--name", value], "--name"), private);
+        }
+        for words in [
+            &["--", "--name"][..],
+            &["--", "--name=private", "private"],
+            &["--", "--name", "private", "more"],
+            &["private", "--", "--name", "Camila"],
+            &["--", "private", "--name", "Camila"],
+            &["--", "--", "--name", "Camila"],
+            &["--", "--other", "private"],
+            &["private", "more"],
+        ] {
+            assert_eq!(error(words, "--name"), private);
+        }
+        for flag in [
+            "--large",
+            "--unknown",
+            "--name=",
+            "--na_me",
+            "--bad pair",
+            "---name",
+            "-n",
+        ] {
+            assert_eq!(error(&["--", flag, "private"], flag), private);
+        }
+        let args = ["--", "--name", "Camila"].map(String::from);
+        assert_eq!(p.command_inputs(&args, &[]).unwrap_err(), private);
+        assert_eq!(
+            p.command_inputs_showing_extra(&args, &[]).unwrap_err(),
+            private
+        );
+        assert_eq!(
+            p.command_inputs_showing_option(&args[1..], &[], &BTreeMap::new(), "--name")
+                .unwrap()["name"],
+            "Camila"
+        );
+        p.fields.push(Field {
+            name: "first".into(),
+            keyword_only: false,
+            ..p.fields[0].clone()
+        });
+        for words in [
+            vec!["--", "--name", "private"],
+            vec!["--", "first", "--name", "private"],
+        ] {
+            let args = words.into_iter().map(String::from).collect::<Vec<_>>();
+            assert_eq!(
+                p.command_inputs_showing_option(&args, &[], &BTreeMap::new(), "--name")
+                    .unwrap_err()
+                    .message,
+                private
             );
         }
     }

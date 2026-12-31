@@ -909,7 +909,7 @@ fn command_boolean(word: &str) -> PyResult<bool> {
 /// Return the same transcript for Python entry points and the native launcher.
 /// The caller owns the streams, including redirection during in-process tests.
 #[allow(clippy::too_many_arguments)]
-#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None, *, show_extra=false, env_hints=None, choice_hints=None, widths=None, return_unknown=false))]
+#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None, *, show_extra=false, env_hints=None, choice_hints=None, widths=None, return_unknown=false, show_extra_option=None))]
 fn run_command(
     py: Python<'_>,
     handler: Handler,
@@ -923,16 +923,32 @@ fn run_command(
     choice_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
     widths: Option<std::collections::BTreeMap<String, usize>>,
     return_unknown: bool,
+    show_extra_option: Option<String>,
 ) -> PyResult<(u8, String)> {
     let app = compile(py, handler)?;
     app.plan.check_flags().map_err(PlanError::new_err)?;
     let positionals = positionals.as_deref().unwrap_or_default();
-    let inputs = match app.plan.command_inputs_detailed(
-        &args,
-        positionals,
-        &widths.unwrap_or_default(),
-        show_extra,
-    ) {
+    let widths = widths.unwrap_or_default();
+    let parsed = match show_extra_option {
+        Some(flag)
+            if !app
+                .plan
+                .fields
+                .iter()
+                .any(|f| hug_source::hide_default(&f.name)) =>
+        {
+            app.plan
+                .command_inputs_showing_option(&args, positionals, &widths, &flag)
+        }
+        // A denied request must not fall back to broader word disclosure.
+        mode => app.plan.command_inputs_detailed(
+            &args,
+            positionals,
+            &widths,
+            mode.is_none() && show_extra,
+        ),
+    };
+    let inputs = match parsed {
         Ok(inputs) => Ok(inputs),
         Err(error) => {
             if let Some(flag) = error.unknown_option.filter(|_| return_unknown) {

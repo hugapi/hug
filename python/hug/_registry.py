@@ -204,7 +204,7 @@ class Registration:
     command_reflow: bool = False
     command_env_prefix: str | None = None
     command_hidden: bool = False
-    command_show_extra: bool = False
+    command_show_extra: bool | str = False
     command_sections: tuple[_CommandSection, ...] = ()
     # Negative indexes count from the selected command. Prefixing a path
     # therefore keeps each included group's hooks on the same context.
@@ -590,7 +590,14 @@ def _register(
         if type(command_help_option) is not bool:
             raise TypeError("Use a boolean help_option setting.")
         if type(command_show_extra) is not bool:
-            raise TypeError("Use a boolean show_extra setting.")
+            import re
+
+            if type(command_show_extra) is not str or not re.fullmatch(
+                r"--[a-zA-Z][a-zA-Z0-9]*(?:-[a-zA-Z0-9]+)*", command_show_extra
+            ):
+                raise TypeError(
+                    "Use a boolean or one public long option for show_extra."
+                )
         if command_options_metavar is not None:
             _validate_options_metavar(command_options_metavar)
         _validate_help(command_help, command_epilog, command_markup)
@@ -997,7 +1004,7 @@ def cli(
     deprecated: bool = False,
     env_prefix: str | None = None,
     hidden: bool = False,
-    show_extra: bool = False,
+    show_extra: bool | str = False,
     version: str | None = None,
     result: Literal["status", "silent", "stdout", "data"] | None = None,
 ) -> Callable[[_F], _F]:
@@ -1811,7 +1818,7 @@ class Group:
         deprecated: bool = False,
         env_prefix: str | None = None,
         hidden: bool = False,
-        show_extra: bool = False,
+        show_extra: bool | str = False,
         result=None,
         output=None,
         aliases=(),

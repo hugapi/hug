@@ -1217,6 +1217,28 @@ in full. Leave this disabled if a caller might paste a secret. Hidden or
 sensitive parameters preclude this option. Registering the function as a
 new command requires a fresh opt-in.
 
+On a command that takes only named options, you can instead name one
+public text option whose value is safe to repeat in an error.
+
+```python
+import hug
+
+
+@hug.cli(show_extra="--name")
+def hello(name: str = "World") -> None:
+    print(f"Hello {name}!")
+```
+
+With this saved as `greet.py`, run `hug run greet.py hello --name Ada`.
+If you enter `hello -- --name Ada`, the separator makes both words
+positional. The error identifies `--name Ada` and the function stays idle.
+Hug shows this pair only when those are the only two words after `--`.
+The value can contain letters, numbers, underscores and hyphens, cannot
+start with a dash and must fit in 256 UTF-8 bytes. Other surplus words stay
+private. Use the generated long name of a plain text option without a
+prompt, environment fallback, custom parser or factory. A simple word can
+still be a secret. Leave this off whenever values might be private.
+
 For a short description beside each argument or option, end the function
 docstring with an `Args:` section. Keep each description on a single line.
 
@@ -1574,8 +1596,11 @@ options for automatic terminal detection.
 | Set `output="json"` | JSON including quoted strings and `null` for `None` |
 | Set a custom formatter | The text it returns for the projected value |
 
-This applies to named group commands, including mounted ones. Plain
-`@hug.cli` commands under `hug run` still print `null` for `None`.
+This applies to named group commands, including mounted ones. For module
+commands under `hug run`, annotate a printing function with `-> None` to
+keep its printed lines without a trailing `null`. An unannotated
+`@hug.cli()` command still prints `null` for `None`. Explicit output and
+result settings take precedence.
 
 If the function prints its own output, use `result="stdout"`. For example,
 save this as `team.py` and run `hug run team.py greet --name Ada`.

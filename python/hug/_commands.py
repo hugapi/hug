@@ -234,6 +234,17 @@ def _input_markers(function):
         function = getattr(function, "__wrapped__", None)
 
 
+def _prints_only(sig, entry):
+    """An explicit -> None on a module command leaves stdout to the function."""
+    return (
+        sig is not None
+        and not entry.grouped
+        and entry.command_result is None
+        and entry.output is None
+        and (sig.return_annotation is None or sig.return_annotation is type(None))
+    )
+
+
 def has_command_metadata(sig, function):
     """Explicit CLI parameters opt a module command into named dispatch."""
     validate_metadata(sig)
@@ -922,6 +933,49 @@ def _with_bounds(param, rule):
     if type(param.default) is int and not -(2**63) <= param.default < 2**63:
         raise _Usage(f"{param.name}: choose a signed 64-bit default.")
     return param.replace(annotation=Annotated[param.annotation, rule])
+
+
+def _check_extra_option(entry, fields, options, conversions, files):
+    """Only a literal, public text option can authorize a misplaced pair."""
+    if entry.command_hidden or any(
+        section.hidden for section in entry.command_sections
+    ):
+        raise _Usage("show_extra needs a public command.")
+    flag = entry.command_show_extra
+    found = False
+    for key, kind, choices, _, keyword, nullable, required in fields:
+        option = options.get(key)
+        if not _named(kind, keyword, nullable, required, option):
+            raise _Usage(
+                "Use a named show_extra flag only on commands without positional inputs."
+            )
+        if flag != "--" + key.replace("_", "-"):
+            continue
+        if (
+            kind != "str"
+            or choices
+            or nullable
+            or key in conversions
+            or key in files
+            or (
+                option
+                and (
+                    option.names
+                    or option.env
+                    or option.prompt
+                    or option.path
+                    or option.parser is not None
+                    or option.default_factory is not None
+                    or option.format
+                )
+            )
+        ):
+            raise _Usage(
+                "show_extra needs a public text option without custom names, conversions or fallbacks."
+            )
+        found = True
+    if not found:
+        raise _Usage("Name an existing public long option for show_extra.")
 
 
 def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
@@ -1672,6 +1726,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             _check_stem_source(
                 key, option.suggest_stem, fields, options, conversions, files
             )
+    if entry and type(entry.command_show_extra) is str:
+        _check_extra_option(entry, fields, options, conversions, files)
     plan = (handler, name, doc, fields)
     if error := _native.check_plan(plan, True):
         raise _Usage(error)
@@ -3876,6 +3932,8 @@ def _dispatch(
         failed = False
         returned = None
 
+        prints_only = _prints_only(sig, entry)
+
         def call(authorization, /, **kwargs):
             nonlocal silent, failed, returned
             for key, conversion in conversions.items():
@@ -3928,13 +3986,14 @@ def _dispatch(
                 # Native text rendering cannot distinguish None from the string "null".
                 silent = (
                     value is None
-                    and (standalone or entry.grouped)
+                    and (standalone or entry.grouped or prints_only)
                     and entry.output is None
                 )
                 return value
 
         inherit = (
             entry.command_result == "stdout"
+            or prints_only
             or (standalone and entry.output is None)
             or (
                 root
@@ -3962,7 +4021,10 @@ def _dispatch(
                     and isinstance(options.get(key), _Positional)
                 },
                 **_binding_hints(plan[3], options, entry, conversions),
-                show_extra=entry.command_show_extra,
+                show_extra=entry.command_show_extra is True,
+                show_extra_option=entry.command_show_extra
+                if type(entry.command_show_extra) is str
+                else None,
             )
             if not code and not failed:
                 files.publish()
