@@ -20,7 +20,7 @@ if __package__:
         receiver_result,
         validate_inputs,
     )
-    from ._signatures import _sensitive
+    from ._sensitive import _sensitive
     from ._stdlib_inputs import convert_input
 else:
     # -I -S omits the worker directory. Load the sibling policy and sensitive-name check.
@@ -34,7 +34,7 @@ else:
             receiver_result,
             validate_inputs,
         )
-        from _signatures import _sensitive
+        from _sensitive import _sensitive
         from _stdlib_inputs import convert_input
     finally:
         sys.path.pop(0)
