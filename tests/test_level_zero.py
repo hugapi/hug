@@ -206,6 +206,24 @@ class Scripts(unittest.TestCase):
             )
             self.assertEqual(queue.control.call_count, 2)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX supervision")
+    def test_darwin_zombie_group_preserves_status(self):
+        from hug import _script_host
+
+        with (
+            patch.object(sys, "platform", "darwin"),
+            patch.object(_script_host.select, "select", return_value=([], [], [])),
+            patch.object(os, "killpg", side_effect=PermissionError),
+            patch.object(_script_host, "_watch"),
+            patch.object(subprocess, "Popen") as launch,
+        ):
+            child = launch.return_value
+            child.poll.return_value = child.wait.return_value = 7
+            self.assertEqual(_script_host.main("hello.py"), 7)
+            child.poll.return_value = None
+            with self.assertRaises(PermissionError):
+                _script_host.main("hello.py")
+
     @unittest.skipUnless(os.name == "posix", "controlling terminal")
     def test_getpass_cannot_read_the_controlling_terminal(self):
         self.script.write_text(

@@ -51,6 +51,11 @@ def main(argument):
             os.killpg(child.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        except PermissionError:
+            # Darwin reports EPERM for a group containing only zombies.
+            # Reap only after killpg and reject a failure on a live leader.
+            if sys.platform != "darwin" or child.poll() is None:
+                raise
         status = child.wait()
     return status if status >= 0 else 128 - status
 
