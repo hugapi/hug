@@ -116,6 +116,8 @@ def run_command(
     positionals: list[tuple[str, str | None]] | None = None,
     defaults: Callable[[list[str]], dict[str, Any]] | None = None,
     spellings: dict[str, str] | None = None,
+    *,
+    show_extra: bool = False,
 ) -> tuple[int, str]: ...
 def execute(
     action: str,

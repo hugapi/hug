@@ -64,6 +64,8 @@ def _validate_hook(hook):
 
 
 def _input_metadata(marker):
+    if type(marker.show_in_errors) is not bool:
+        raise TypeError("Use a boolean show_in_errors setting.")
     if type(marker.atomic) is not bool:
         raise TypeError("Use a boolean atomic setting.")
     for hook in (marker.default_factory, marker.parser):
@@ -164,6 +166,7 @@ class Option:
     positive: bool = True
     suggest_once: bool = False
     ignore_empty_env: bool = False
+    show_in_errors: bool = False
 
     @property
     def negative_names(self):
@@ -284,6 +287,7 @@ class Argument:
     passthrough: bool = False
     show_choices: bool = True
     empty_is_false: bool = False
+    show_in_errors: bool = False
 
     def __post_init__(self):
         _input_metadata(self)

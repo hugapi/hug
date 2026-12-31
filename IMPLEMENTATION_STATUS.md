@@ -157,7 +157,9 @@ Commands can clamp numeric inputs, match string
 choices without regard to case and customize help without changing direct
 Python calls. Scripts support public completion suggestions,
 synchronous scalar checks, parsers, default factories and an eager version label. Typed input and
-output streams support files and pipes. File outputs support explicit atomic
+output streams support files and pipes. Commands can opt in to displaying
+public parser inputs, file paths or the first surplus positional word in
+escaped diagnostics. File outputs support explicit atomic
 replacement after successful command dispatch and exclusive text creation. `hug.config_dir` locates user
 configuration without creating directories. Fixed tuples and repeated rows
 validate each column before setup. Typed literal choices work in repeated

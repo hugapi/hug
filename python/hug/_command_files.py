@@ -69,10 +69,30 @@ def _standard(stream, mode):
     return stream
 
 
+def _open_error(key, path, error, *, public, reading=False):
+    message = f"Could not open file for {key}."
+    if public:
+        # Never expose exception text, a resolved path or an OS-supplied filename.
+        cause = "unknown error"
+        if (
+            isinstance(error, OSError)
+            and type(error.errno) is int
+            and 0 < error.errno < 4096
+        ):
+            cause = os.strerror(error.errno)
+        message += f" {path} ({cause})."
+        if reading:
+            message = f"Invalid value for '{key}': {message}"
+    if reading:
+        return message + " Supply a readable file or -."
+    return message + " Check the destination."
+
+
 class _Output:
     """Open on first write. Neither observation nor cleanup creates a file."""
 
-    def __init__(self, path, mode, key):
+    def __init__(self, path, mode, key, public):
+        self._public = public
         self._path = path
         self._mode = mode
         self._key = key
@@ -99,9 +119,9 @@ class _Output:
                         self._mode,
                         encoding=None if "b" in self._mode else "utf-8",
                     )
-                except (OSError, ValueError):
+                except (OSError, ValueError) as error:
                     raise CommandError(
-                        f"Could not open file for {self._key}. Check the destination."
+                        _open_error(self._key, self._path, error, public=self._public)
                     ) from None
         return self._stream.write(data)
 
@@ -128,6 +148,7 @@ class _Files(dict):
     def __init__(self):
         super().__init__()
         self.atomic = set()
+        self.public_paths = set()
         self.pending = []
         self.cleanup = ExitStack()
         self.success_exit = None
@@ -204,7 +225,7 @@ def _streams(files, values):
                 elif not path.writable():
                     raise _Usage(f"{key}: supply a writable stream.")
             elif not mode.startswith("r"):
-                output = _Output(path, mode, key)
+                output = _Output(path, mode, key, key in files.public_paths)
                 stack.callback(output.close)
                 values[key] = output
             elif path == "-":
@@ -214,9 +235,15 @@ def _streams(files, values):
                     values[key] = stack.enter_context(
                         open(path, mode, encoding=None if "b" in mode else "utf-8")
                     )
-                except (OSError, ValueError):
+                except (OSError, ValueError) as error:
                     raise _Usage(
-                        f"Could not open file for {key}. Supply a readable file or -."
+                        _open_error(
+                            key,
+                            path,
+                            error,
+                            public=key in files.public_paths,
+                            reading=True,
+                        )
                     ) from None
         yield
 

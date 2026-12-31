@@ -487,7 +487,17 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
     ) -> Result<Inputs, String> {
-        self.parse_command(tokens, positionals, false)
+        self.parse_command(tokens, positionals, false, false)
+    }
+
+    /// As command_inputs, but the caller has explicitly designated surplus
+    /// positional words as public. The caller must still escape diagnostics.
+    pub fn command_inputs_showing_extra(
+        &self,
+        tokens: &[String],
+        positionals: &[(String, Option<String>)],
+    ) -> Result<Inputs, String> {
+        self.parse_command(tokens, positionals, false, true)
     }
 
     /// Validate all command inputs together, including any programmatic defaults.
@@ -508,7 +518,8 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
     ) -> Result<(), String> {
-        self.parse_command(tokens, positionals, true).map(|_| ())
+        self.parse_command(tokens, positionals, true, false)
+            .map(|_| ())
     }
 
     fn parse_command(
@@ -516,6 +527,7 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
         version: bool,
+        show_extra: bool,
     ) -> Result<Inputs, String> {
         let named = |field: &Field| {
             field.named() && !positionals.iter().any(|(name, _)| *name == field.name)
@@ -614,10 +626,19 @@ impl Plan {
                 continue;
             } else {
                 (
-                    positional
-                        .next()
-                        .or(rest)
-                        .ok_or("Too many positional arguments")?,
+                    positional.next().or(rest).ok_or_else(|| {
+                        // Only the first unmatched word, never the rest of argv,
+                        // an assignment or option-like text after the terminator.
+                        if show_extra
+                            && !arg.starts_with('-')
+                            && !arg.contains('=')
+                            && arg.len() <= 256
+                        {
+                            format!("Unexpected extra argument: {arg}")
+                        } else {
+                            "Too many positional arguments".to_owned()
+                        }
+                    })?,
                     Value::String(arg.clone()),
                 )
             };
@@ -910,6 +931,27 @@ mod tests {
         assert!(p
             .command(&["2".into(), "--large=".into(), "--large".into(), "x".into()])
             .is_err());
+    }
+
+    #[test]
+    fn only_explicitly_public_surplus_words_appear_in_errors() {
+        let p = plan();
+        let words = ["1".into(), "second".into(), "third".into()];
+        assert_eq!(
+            p.command_inputs(&words, &[]).unwrap_err(),
+            "Too many positional arguments"
+        );
+        assert_eq!(
+            p.command_inputs_showing_extra(&words, &[]).unwrap_err(),
+            "Unexpected extra argument: second"
+        );
+        for word in ["--password", "token=private", &"x".repeat(257)] {
+            let args = ["1".into(), "--".into(), word.into()];
+            assert_eq!(
+                p.command_inputs_showing_extra(&args, &[]).unwrap_err(),
+                "Too many positional arguments"
+            );
+        }
     }
 
     #[test]

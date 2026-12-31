@@ -141,9 +141,11 @@ class _Scalar:
     parse_default: bool = False
     limit: "_Bounded | None" = None
     path: bool = False
+    show_in_errors: bool = False
 
     def restore(self, values, key):
-        if key not in values:
+        supplied = key in values
+        if not supplied:
             if self.default is inspect.Parameter.empty:
                 return
             values[key] = self.default
@@ -163,7 +165,7 @@ class _Scalar:
                 values[key] = TypeAdapter(self.annotation).validate_python(values[key])
         except _Usage:
             raise
-        except Exception:  # noqa: BLE001 - converter errors can reveal private values
+        except Exception as error:  # noqa: BLE001 - converter errors can reveal private values
             from datetime import datetime
 
             label = self.flag or key
@@ -171,8 +173,13 @@ class _Scalar:
                 raise _Usage(
                     f"Invalid value for '{label}': input should be a valid datetime or date."
                 ) from None
+            detail = ""
+            if supplied and self.show_in_errors:
+                if isinstance(error, console.CommandError):
+                    raise _Usage(f"Invalid value for '{label}': {error}") from None
+                detail = f" Got {values[key]!r}."
             raise _Usage(
-                f"Invalid value for '{label}': expected {self.label}."
+                f"Invalid value for '{label}': expected {self.label}.{detail}"
             ) from None
 
 
@@ -1021,6 +1028,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 passthrough=marker.passthrough,
                 help=marker.help,
                 atomic=marker.atomic,
+                show_in_errors=marker.show_in_errors,
                 metavar=marker.metavar,
                 panel=marker.panel,
                 default_label=marker.default_label,
@@ -1048,6 +1056,44 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             and (hint is None or (hint.env is None and not hint.prompt))
         ):
             hint = replace(hint or Option(), env=f"{env_prefix}_{key.upper()}")
+        show_extra = entry and entry.command_show_extra
+        show_value = hint and hint.show_in_errors
+        if (show_extra or show_value) and (
+            _hide_default(key)
+            or (
+                hint
+                and (
+                    hint.hidden
+                    or hint.hide_input
+                    or not hint.show_choices
+                    or any(
+                        _hide_default(flag.replace("-", "_"))
+                        for flag in (*hint.names, *hint.aliases, *hint.negative_names)
+                    )
+                )
+            )
+        ):
+            setting = "show_extra" if show_extra else "show_in_errors"
+            raise _Usage(f"{key}: {setting} needs a public command-line input.")
+        if show_value:
+            if (
+                hint.atomic
+                or hint.prompt
+                or hint.env
+                or getattr(hint, "sources", ())
+                or hint.default_factory is not None
+            ):
+                raise _Usage(
+                    f"{key}: show_in_errors needs a public command-line input without fallbacks."
+                )
+            if key in files:
+                files.public_paths.add(key)
+            elif hint.parser is not None:
+                conversions[key] = replace(conversions[key], show_in_errors=True)
+            else:
+                raise _Usage(
+                    f"{key}: use show_in_errors on a parser or non-atomic file stream."
+                )
         if named and key in conversions:
             conversions[key] = replace(conversions[key], flag=_flag(key, hint))
         if not named:
@@ -2549,7 +2595,12 @@ def _runner_defaults(
             named = _named(kind, keyword, nullable, required, options.get(key))
             label = _flag(key, options.get(key)) if named else key
             value = defaults[key] if key in defaults else factories[key]()
+            if key in files:
+                # Only an explicit command-line path can be included in an error.
+                files.public_paths.discard(key)
             conversion = conversions.get(key)
+            if isinstance(conversion, _Scalar) and conversion.show_in_errors:
+                conversions[key] = replace(conversion, show_in_errors=False)
             text_input = UNSET
             if (
                 key in defaults
@@ -2972,6 +3023,7 @@ def _dispatch(
                 positionals,
                 resolve,
                 spellings=_exact_flags(options),
+                show_extra=entry.command_show_extra,
             )
             if not code and not failed:
                 files.publish()

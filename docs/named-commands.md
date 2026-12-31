@@ -846,6 +846,23 @@ completion and source inspection skip both hooks. A plain Python call
 such as `lookup(42, date.today())` uses the original signature and skips CLI
 conversion. Parser exceptions become usage errors without their private text.
 
+For public inputs only, `@hug.argument(parser=parse_id, show_in_errors=True)`
+includes the rejected command-line word in a conversion error. With this
+setting, raise `hug.CommandError("Choose a supported format.")` in the parser
+to provide a public explanation instead. Keep secrets out of that message.
+On a non-atomic file stream, `show_in_errors=True` includes the supplied path
+and a system error description when opening fails. Runner and Python
+defaults stay private. Hidden, sensitive, prompted, environment-backed
+and factory inputs cannot opt in. Control characters are escaped.
+
+For commands where even surplus positional words are public, use
+`@hug.cli(show_extra=True)` to identify the first unexpected word.
+Words starting with a dash, containing `=` or longer than 256 UTF-8 bytes
+stay private. Other words, including URLs and words after `--`, can appear
+in full. Leave this disabled if a caller might paste a secret. Hidden or
+sensitive parameters preclude this option. Registering the function as a
+new command requires a fresh opt-in.
+
 For a short description beside each argument or option, end the function
 docstring with an `Args:` section. Keep each description on a single line.
 

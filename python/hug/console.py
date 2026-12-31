@@ -35,7 +35,11 @@ def env_prefix() -> str | None:
 def _diagnostic(message):
     """Quote terminal control characters in errors without altering user data."""
     return "".join(
-        f"\\x{ord(char):02x}" if ord(char) < 32 or 127 <= ord(char) <= 159 else char
+        f"\\x{ord(char):02x}"
+        if ord(char) < 32 or 127 <= ord(char) <= 159
+        else f"\\u{ord(char):04x}"
+        if char in ("\u2028", "\u2029")
+        else char
         for char in str(message)
     )
 

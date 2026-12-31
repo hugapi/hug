@@ -900,7 +900,8 @@ fn command_boolean(word: &str) -> PyResult<bool> {
 
 /// Return the same transcript for Python entry points and the native launcher.
 /// The caller owns the streams, including redirection during in-process tests.
-#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None))]
+#[allow(clippy::too_many_arguments)]
+#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None, *, show_extra=false))]
 fn run_command(
     py: Python<'_>,
     handler: Handler,
@@ -909,18 +910,17 @@ fn run_command(
     positionals: Option<Vec<(String, Option<String>)>>,
     defaults: Option<&Bound<'_, PyAny>>,
     spellings: Option<std::collections::BTreeMap<String, String>>,
+    show_extra: bool,
 ) -> PyResult<(u8, String)> {
     let app = compile(py, handler)?;
     app.plan.check_flags().map_err(PlanError::new_err)?;
-    command_result(
-        py,
-        &app,
-        &args,
-        json,
-        positionals.as_deref().unwrap_or_default(),
-        defaults,
-        spellings,
-    )
+    let positionals = positionals.as_deref().unwrap_or_default();
+    let inputs = if show_extra {
+        app.plan.command_inputs_showing_extra(&args, positionals)
+    } else {
+        app.plan.command_inputs(&args, positionals)
+    };
+    command_result(py, &app, inputs, json, positionals, defaults, spellings)
 }
 
 // Quote untrusted text before joining diagnostic lines. Fixture replay
@@ -931,6 +931,8 @@ fn diagnostic(text: &str) -> String {
     for ch in text.chars() {
         if ch.is_control() {
             write!(result, "\\x{:02x}", ch as u32).unwrap();
+        } else if matches!(ch, '\u{2028}' | '\u{2029}') {
+            write!(result, "\\u{:04x}", ch as u32).unwrap();
         } else {
             result.push(ch);
         }
@@ -941,14 +943,14 @@ fn diagnostic(text: &str) -> String {
 fn command_result(
     py: Python<'_>,
     app: &App,
-    args: &[String],
+    inputs: Result<Inputs, String>,
     json: bool,
     positionals: &[(String, Option<String>)],
     defaults: Option<&Bound<'_, PyAny>>,
     spellings: Option<std::collections::BTreeMap<String, String>>,
 ) -> PyResult<(u8, String)> {
     let name = diagnostic(&app.plan.name);
-    let mut raw = match app.plan.command_inputs(args, positionals) {
+    let mut raw = match inputs {
         Ok(raw) => raw,
         Err(error) => return Ok((2, format!("{name}: {}", diagnostic(&error)))),
     };
@@ -1143,7 +1145,15 @@ fn execute(
                 }
                 return print_command(py, 0, help);
             }
-            let (code, text) = command_result(py, &app, &args, json, &[], None, None)?;
+            let (code, text) = command_result(
+                py,
+                &app,
+                app.plan.command_inputs(&args, &[]),
+                json,
+                &[],
+                None,
+                None,
+            )?;
             return print_command(py, code, text);
         }
         "ui" => {

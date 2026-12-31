@@ -191,6 +191,7 @@ class Registration:
     command_markup: _Markup | None = None
     command_env_prefix: str | None = None
     command_hidden: bool = False
+    command_show_extra: bool = False
     command_sections: tuple[_CommandSection, ...] = ()
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
@@ -466,6 +467,8 @@ def _declared_command(function, registration=None, *, rename=False):
         command_env_prefix=registration.command_env_prefix
         or original.command_env_prefix,
         command_hidden=registration.command_hidden or original.command_hidden,
+        # Re-registering a function requires a fresh disclosure opt-in.
+        command_show_extra=registration.command_show_extra,
         callbacks=registration.callbacks + original.callbacks,
     )
 
@@ -552,6 +555,7 @@ def _register(
     command_panel=None,
     command_env_prefix=None,
     command_hidden=False,
+    command_show_extra=False,
     command_help=None,
     command_short_help=None,
     command_epilog=None,
@@ -561,6 +565,8 @@ def _register(
     deprecated=False,
 ):
     if kind == "cli":
+        if type(command_show_extra) is not bool:
+            raise TypeError("Use a boolean show_extra setting.")
         _validate_help(command_help, command_epilog, command_markup)
         _validate_env_prefix(command_env_prefix)
         _validate_presentation(
@@ -851,6 +857,7 @@ def _register(
             command_short_help=command_short_help,
             command_env_prefix=command_env_prefix,
             command_hidden=command_hidden,
+            command_show_extra=command_show_extra,
             command_epilog=command_epilog,
             command_markup=command_markup,
             examples=examples,
@@ -895,6 +902,7 @@ def _register(
                 or command_panel
                 or command_env_prefix
                 or command_hidden
+                or command_show_extra
                 or command_help is not None
                 or command_short_help is not None
                 or command_epilog
@@ -955,6 +963,7 @@ def cli(
     deprecated: bool = False,
     env_prefix: str | None = None,
     hidden: bool = False,
+    show_extra: bool = False,
     version: str | None = None,
     result: Literal["status", "silent", "data"] | None = None,
 ) -> Callable[[_F], _F]:
@@ -973,6 +982,7 @@ def cli(
         command_short_help=short_help,
         command_env_prefix=env_prefix,
         command_hidden=hidden,
+        command_show_extra=show_extra,
         command_epilog=epilog,
         command_markup=markup,
         deprecated=deprecated,
@@ -1633,6 +1643,7 @@ class Group:
                     or registered.command_panel
                     or registered.command_env_prefix
                     or registered.command_hidden
+                    or registered.command_show_extra
                     or registered.command_help is not None
                     or registered.command_short_help is not None
                     or registered.command_epilog
@@ -1705,6 +1716,7 @@ class Group:
         deprecated: bool = False,
         env_prefix: str | None = None,
         hidden: bool = False,
+        show_extra: bool = False,
         result=None,
         output=None,
         aliases=(),
@@ -1733,6 +1745,7 @@ class Group:
                     )
                 )
                 or env_prefix is not None
+                or show_extra is not False
                 or hidden is not False
                 or deprecated is not False
                 or aliases
@@ -1769,6 +1782,7 @@ class Group:
             command_short_help=short_help,
             command_env_prefix=env_prefix,
             command_hidden=hidden,
+            command_show_extra=show_extra,
             command_epilog=epilog,
             command_markup=markup,
             deprecated=deprecated,
