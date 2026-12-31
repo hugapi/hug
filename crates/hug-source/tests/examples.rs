@@ -364,3 +364,16 @@ fn only_an_unshadowed_ui_import_registers_a_component_page() {
         assert_eq!(symbol.authored_surfaces.contains(&"page"), expected);
     }
 }
+
+#[test]
+fn component_pages_are_inert_in_studio() {
+    for (import, owner) in [("import hug", "hug.ui"), ("from hug import ui", "ui")] {
+        let source = format!("{import}\n@{owner}.page('/', state=dict)\ndef quote(model):\n    raise RuntimeError('no discovery calls')\n");
+        let symbol = inspect(&source);
+        assert!(symbol.authored_surfaces.contains(&"page"));
+        let pages = hug_source::pages_from_text(std::path::Path::new("app.py"), &source).unwrap();
+        assert_eq!(pages[0].route.as_deref(), Some("/"));
+        assert!(pages[0].route_span.is_none());
+        assert_eq!(pages[0].root.kind, "opaque");
+    }
+}

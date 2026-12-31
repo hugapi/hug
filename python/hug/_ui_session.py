@@ -3,14 +3,44 @@
 import inspect
 import secrets
 import threading
+import time
+from contextlib import suppress
 
 from ._ui import Node, Style, _check
 
 
+def _unchanged(old, node):
+    """Never call application equality or disclose bound arguments."""
+    if (
+        old is None
+        or old.label != node.label
+        or old.kind != node.kind
+        or old.event != node.event
+    ):
+        return False
+    before, after = old.callback, node.callback
+    if before is not after and not (
+        inspect.ismethod(before)
+        and inspect.ismethod(after)
+        and before.__self__ is after.__self__
+        and before.__func__ is after.__func__
+    ):
+        return False
+    return len(old.args) == len(node.args) and all(
+        type(a) is type(b) and type(a) in (str, int, float, bool, type(None)) and a == b
+        for a, b in zip(old.args, node.args, strict=True)
+    )
+
+
 class Session:
-    def __init__(self, view):
+    def __init__(self, view, *, state=None):
         self.view = view
-        self.state = view.__hug_state__()
+        factory = view.__hug_state__ if state is None else state
+        if factory is None:
+            raise ValueError("Specify state= for a view with multiple factories")
+        self.state = factory()
+        self.last_used = time.monotonic()
+        self.generations = {}
         self.lock = threading.RLock()
         self.closed = False
         self.actions = {}
@@ -26,6 +56,7 @@ class Session:
         keys = set()
         shortcuts = set()
         actions = {}
+        generations = {}
 
         def project(node):
             if (
@@ -47,6 +78,11 @@ class Session:
                 if key is None or inspect.iscoroutinefunction(node.callback):
                     raise ValueError("Use a keyed synchronous action")
                 actions[key] = node
+                generations[key] = (
+                    self.generations[key]
+                    if _unchanged(self.actions.get(key), node)
+                    else self.revision
+                )
             return {
                 "kind": node.kind,
                 "key": key,
@@ -54,6 +90,8 @@ class Session:
                 "props": node.props,
                 "style": {k: v for k, v in vars(node.style).items() if v is not None},
                 "enabled": node.callback is not None,
+                "binding": generations.get(key),
+                "change": dict(node.event) if node.callback is not None else None,
                 "shortcuts": list(node.shortcuts),
                 "children": [project(child) for child in node.children],
             }
@@ -67,6 +105,7 @@ class Session:
             "tree": tree,
         }
         self.actions = actions
+        self.generations = generations
 
     def respond(self, message):
         with self.lock:
@@ -93,12 +132,16 @@ class Session:
                 return {"denied": True}
             node = self.actions[message["id"]]
             try:
-                _check(node.event, message["payload"])
+                payload = _check(node.event, message["payload"])
             except ValueError:
                 return {"denied": True}
             self.revision += 1
             try:
-                node.callback(*node.args, **message["payload"])
+                result = node.callback(*node.args, **payload)
+                if inspect.isawaitable(result):
+                    if inspect.iscoroutine(result):
+                        result.close()
+                    raise TypeError("Use synchronous component actions")
                 self._render()
             except Exception:  # noqa: BLE001 - suppress private application failures
                 self.close()
@@ -111,27 +154,43 @@ class Session:
                 return
             self.closed = True
             self.actions.clear()
-            dispose = getattr(self.state, "dispose", None)
-            if dispose:
-                dispose()
+            with suppress(
+                Exception
+            ):  # Cleanup failures must not retain other sessions.
+                dispose = getattr(self.state, "dispose", None)
+                if dispose:
+                    dispose()
 
 
 class Windows:
     """One state per open, even when several tabs use the same launch URL."""
 
-    def __init__(self, view):
+    def __init__(self, view, *, state=None):
         self.view = view
+        self.factory = state
         self.clients = {}
         self.lock = threading.Lock()
+
+    def expire(self):
+        cutoff = time.monotonic() - 3600
+        with self.lock:
+            expired = [
+                self.clients.pop(k)
+                for k, c in list(self.clients.items())
+                if c.last_used < cutoff
+            ]
+        for client in expired:
+            client.close()
 
     def respond(self, message):
         if type(message) is not dict:
             return {"denied": True}
+        self.expire()
         if message == {"action": "open"}:
             with self.lock:
                 if len(self.clients) >= 64:
                     return {"denied": True}
-                client = Session(self.view)
+                client = Session(self.view, state=self.factory)
                 self.clients[client.token] = client
                 return client.respond(message)
         token = message.get("session")
@@ -139,8 +198,9 @@ class Windows:
             return {"denied": True}
         with self.lock:
             client = self.clients.get(token)
-        if not client:
-            return {"denied": True}
+            if client is None:
+                return {"denied": True}
+            client.last_used = time.monotonic()
         result = client.respond(message)
         if client.closed:
             with self.lock:
@@ -148,6 +208,7 @@ class Windows:
         return result
 
     def close(self):
-        for client in self.clients.values():
+        with self.lock:
+            clients, self.clients = self.clients, {}
+        for client in clients.values():
             client.close()
-        self.clients.clear()

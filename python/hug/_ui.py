@@ -79,8 +79,11 @@ def _check(schema, values):
 
     if type(values) is not dict or schema.keys() != values.keys():
         raise ValueError("Expected exactly the declared fields")
+    values = values.copy()
     for name, kind in schema.items():
         value = values[name]
+        if kind == "float" and type(value) is int and abs(value) < 2**53:
+            values[name] = value = float(value)
         if (
             type(name) is not str
             or not name.isidentifier()
@@ -95,6 +98,7 @@ def _check(schema, values):
             raise ValueError(
                 "Expected public, finite scalar fields of the declared types"
             )
+    return values
 
 
 class UI:
@@ -185,7 +189,12 @@ class UI:
         on_change: Callable | None = None,
         style: Style = DEFAULT,
     ) -> Node:
-        _check(extension.schema, props)
+        if extension.change is not None and any(
+            type(name) is not str or not name.isidentifier() or name.startswith("_")
+            for name in extension.change
+        ):
+            raise ValueError("Declare public event fields")
+        props = _check(extension.schema, props)
         if on_change is not None and (
             extension.change is None or not callable(on_change)
         ):
@@ -206,16 +215,16 @@ class UI:
         )
 
     @staticmethod
-    def windows(view: Callable):
+    def windows(view: Callable, *, state: Callable | None = None):
         from ._ui_session import Windows
 
-        return Windows(view)
+        return Windows(view, state=state)
 
     @staticmethod
-    def session(view: Callable):
+    def session(view: Callable, *, state: Callable | None = None):
         from ._ui_session import Session
 
-        return Session(view)
+        return Session(view, state=state)
 
 
 ui = UI()
@@ -229,6 +238,11 @@ def fallback_page(view, state, fallback):
 
     page.__name__ = view.__name__
     page.__module__ = view.__module__
-    view.__hug_state__ = state
+    # A headless caller can omit the factory only when it is unambiguous.
+    if getattr(view, "__hug_state__", state) is state:
+        view.__hug_state__ = state
+    else:
+        view.__hug_state__ = None
+    page.__hug_state__ = state
     page.__hug_view__ = view
     return page

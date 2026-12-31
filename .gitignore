@@ -97,3 +97,6 @@ moderator.json
 /examples/workshop_schedule/*.sqlite3*
 /examples/managed_effects/*.sqlite3*
 /examples/managed_effects/*.json*
+
+# The meter example ships a Dart library in its wheel.
+!examples/instrument/wheel/hug_meter/dart/lib/

@@ -32,11 +32,19 @@ class _HugViewState extends State<HugView> {
   bool failed = false;
   final shortcuts = <String, String>{};
   final buttons = <String, (Projection, Widget)>{};
-  final enabled = <String>{};
+  final enabled = <String, int>{};
+  int epoch = 0;
 
-  void change(String id, [Projection payload = const {}]) {
+  void change(String id, int? binding, [Projection payload = const {}]) {
+    final current = epoch;
     tail = tail.then((_) async {
-      if (!mounted || failed || !enabled.contains(id)) return;
+      if (!mounted ||
+          current != epoch ||
+          failed ||
+          binding == null ||
+          enabled[id] != binding) {
+        return;
+      }
       try {
         final result = await widget.request({
           'action': 'change',
@@ -45,7 +53,7 @@ class _HugViewState extends State<HugView> {
           'session': root['session'],
           'payload': payload,
         });
-        if (!mounted) return;
+        if (!mounted || current != epoch) return;
         final next = result['root'] as Projection;
         if (next['version'] != 1 ||
             next['session'] != root['session'] ||
@@ -55,10 +63,10 @@ class _HugViewState extends State<HugView> {
         setState(() {
           root = next;
           index(root['tree']);
-          buttons.removeWhere((id, _) => !enabled.contains(id));
+          buttons.removeWhere((id, _) => !enabled.containsKey(id));
         });
       } catch (_) {
-        if (mounted) setState(() => failed = true);
+        if (mounted && current == epoch) setState(() => failed = true);
       }
     });
   }
@@ -69,7 +77,7 @@ class _HugViewState extends State<HugView> {
       shortcuts.clear();
     }
     if (node['enabled'] == true) {
-      enabled.add(node['key']);
+      enabled[node['key']] = node['binding'] ?? root['revision'];
       for (final name in node['shortcuts']) {
         shortcuts[name.toLowerCase()] = node['key'];
       }
@@ -86,14 +94,39 @@ class _HugViewState extends State<HugView> {
   }
 
   @override
-  void dispose() {
+  void didUpdateWidget(HugView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(widget.root, oldWidget.root)) return;
+    if (widget.root['session'] == root['session']) {
+      if (widget.root['version'] == 1 &&
+          root['version'] == 1 &&
+          widget.root['revision'] <= root['revision']) {
+        return;
+      }
+    } else {
+      retire(oldWidget);
+    }
+    epoch++;
+    tail = Future.value();
+    failed = false;
+    buttons.clear();
+    root = widget.root;
+    if (root['version'] == 1) index(root['tree']);
+  }
+
+  void retire(HugView owner) {
     if (root['version'] == 1) {
       unawaited(
-        widget
+        owner
             .request({'action': 'dispose', 'session': root['session']})
             .catchError((Object _) => <String, dynamic>{}),
       );
     }
+  }
+
+  @override
+  void dispose() {
+    retire(widget);
     super.dispose();
   }
 
@@ -109,8 +142,22 @@ class _HugViewState extends State<HugView> {
     }
     return Focus(
       autofocus: true,
-      onKeyEvent: (_, event) {
+      onKeyEvent: (node, event) {
         final keyboard = HardwareKeyboard.instance;
+        if (event is KeyRepeatEvent) return KeyEventResult.ignored;
+        final focus = FocusManager.instance.primaryFocus;
+        final editing =
+            focus?.context?.findAncestorWidgetOfExactType<EditableText>() !=
+            null;
+        if (editing ||
+            (focus != null &&
+                focus != node &&
+                (event.logicalKey == LogicalKeyboardKey.enter ||
+                    event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                    event.logicalKey == LogicalKeyboardKey.space))) {
+          return KeyEventResult.ignored;
+        }
+
         if (event is KeyUpEvent ||
             keyboard.isAltPressed ||
             keyboard.isMetaPressed ||
@@ -123,10 +170,15 @@ class _HugViewState extends State<HugView> {
             shortcuts[name] ??
             shortcuts[name.replaceFirst('numpad ', '')];
         if (id == null) return KeyEventResult.ignored;
-        change(id);
+        change(id, enabled[id]);
         return KeyEventResult.handled;
       },
-      child: Center(child: SingleChildScrollView(child: render(root['tree']))),
+      child: KeyedSubtree(
+        key: ValueKey(root['session']),
+        child: Center(
+          child: SingleChildScrollView(child: render(root['tree'])),
+        ),
+      ),
     );
   }
 
@@ -181,12 +233,15 @@ class _HugViewState extends State<HugView> {
         final old = buttons[id];
         if (old != null &&
             old.$1['label'] == label &&
+            old.$1['binding'] == node['binding'] &&
             node['enabled'] &&
             mapEquals(old.$1['style'] as Projection, s)) {
           return old.$2;
         }
         child = FilledButton(
-          onPressed: node['enabled'] ? () => change(id!) : null,
+          onPressed: node['enabled']
+              ? () => change(id!, node['binding'])
+              : null,
           style:
               FilledButton.styleFrom(
                 backgroundColor: color('background'),
@@ -228,7 +283,7 @@ class _HugViewState extends State<HugView> {
             : factory(
                 p['values'],
                 children.map(render).toList(),
-                node['enabled'] ? (v) => change(id!, v) : null,
+                node['enabled'] ? (v) => change(id!, node['binding'], v) : null,
               );
       default:
         child = const Text('Unsupported component. Update Hug.');
