@@ -1022,8 +1022,7 @@ is safe. Use a required answer for authorization.
 from typing import Literal
 import hug
 
-@hug.option("city", prompt="City {default}")
-@hug.option("size", prompt="Size {choices}")
+@hug.prompts(city="City {default}", size="Size {choices}")
 def order(*, city: str = "London", size: Literal["small", "large"]):
     print(city, size)
 ```
@@ -1034,7 +1033,10 @@ Python string, integer, float or boolean. A factory, command override
 or display label cannot supply it. `Size (small, large):` lists the text
 choices and still requires an answer. Both suffixes are for public,
 visible options only. Hidden input and confirmation reject them.
-The usual flag, environment and runner overrides still bypass prompts.
+Use `@hug.prompts` for several public labels, or
+`@hug.option("city", prompt="City {default}")` for one. Use a separate
+`@hug.option("password", prompt="Password", hide_input=True, confirmation=True)`
+for masked input. The usual flag, environment and runner overrides still bypass prompts.
 
 For a question inside a handler, use
 `hug.console.confirm("Continue?", abort=True)`. The prompt marks the

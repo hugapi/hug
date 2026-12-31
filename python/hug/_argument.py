@@ -368,6 +368,24 @@ def option(
     return _input_decorator({name: Option(**settings)})
 
 
+def prompts(**labels: str) -> Callable[[_Function], _Function]:
+    """Label several public CLI options. Use option for hidden input."""
+    from ._signatures import _hide_default
+
+    if not labels:
+        raise ValueError("Supply at least one prompt label.")
+    for name, label in labels.items():
+        if _hide_default(name):
+            raise ValueError(
+                f"{name}: use option with hide_input=True for sensitive input."
+            )
+        if type(label) is not str or not label.strip() or not label.isprintable():
+            raise ValueError(f"{name}: use a printable, single-line prompt label.")
+    return _input_decorator(
+        {name: Option(prompt=label) for name, label in labels.items()}
+    )
+
+
 def argument(name: str | None = None, **settings) -> Callable[[_Function], _Function]:
     """Describe a positional CLI input without changing the Python signature."""
     return _input_decorator({name: Argument(**settings)})

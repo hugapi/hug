@@ -15,9 +15,9 @@ class RunnerDefaults(unittest.TestCase):
         calls = []
 
         @hug.option("city", prompt="City {default}", env="DESTINATION")
-        @hug.option("send", prompt="Send {default}")
-        @hug.option("count", prompt="Count {default}")
-        @hug.option("flavor", prompt="Flavor {choices}")
+        @hug.prompts(
+            send="Send {default}", count="Count {default}", flavor="Flavor {choices}"
+        )
         def main(
             *,
             city: str = "Paris",
@@ -93,6 +93,29 @@ class RunnerDefaults(unittest.TestCase):
             self.assertEqual(result.exit_code, 2, result)
             self.assertNotIn("private", result.output)
         self.assertEqual(calls, [])
+
+    def test_public_prompt_declarations(self):
+        for labels in (
+            {},
+            {"password": "Enter"},
+            {"email": " "},
+            {"city": "City\n"},
+            {"name": True},
+        ):
+            with self.assertRaises(ValueError):
+                hug.prompts(**labels)
+
+        def greet(*, name: str):
+            print(name)
+
+        self.assertIs(hug.prompts(name="Name")(greet), greet)
+        result = hug.test.invoke(greet, input="Ada\n", env={"CI": None})
+        self.assertEqual((result.stdout, result.stderr), ("Ada\n", "Name: "))
+        hug.option("name", prompt="Again")(greet)
+        result = hug.test.invoke(greet, input="Ada\n", env={"CI": None})
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("only one CLI input marker", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_precedence_and_isolation(self):
         def greet(

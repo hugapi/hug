@@ -112,6 +112,7 @@ __all__ = [
     "progress",
     "progressbar",
     "prompt",
+    "prompts",
     "provider",
     "put",
     "pwa",
@@ -164,6 +165,7 @@ _LAZY = {
     "bounds": ("_argument", "bounds"),
     "count": ("_argument", "count"),
     "option": ("_argument", "option"),
+    "prompts": ("_argument", "prompts"),
     "parse": ("_argument", "parse"),
     "Argument": ("_argument", "Argument"),
     "PydanticDatetime": ("_argument", "PydanticDatetime"),
@@ -294,6 +296,7 @@ if TYPE_CHECKING:
     from ._argument import count as count
     from ._argument import option as option
     from ._argument import parse as parse
+    from ._argument import prompts as prompts
     from ._argument import show_argument_default as show_argument_default
     from ._client import TestClient as TestClient
     from ._command import Command as Command
