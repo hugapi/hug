@@ -416,12 +416,22 @@ The reverse order passes. Neither suite was modified.
 
 Script cancellation tests covered HTTP disconnect, MCP cancellation,
 terminal quit and POSIX host signals. The HTTP host stopped before a
-delayed write under SIGINT, SIGTERM, SIGHUP and SIGKILL. On this shared
-machine, 20 paired subprocess runs after three warmups gave median wall
-times of 12.7 ms for Python and 139.5 ms for hug run with warm caches.
-The first batch after installation measured 12.0 and 228.6 ms. The worker
-reviews source and project policy, then launches Python with a POSIX
-process-group watcher. No Windows, mobile or release qualification.
+delayed write under SIGINT, SIGTERM, SIGHUP and SIGKILL. An independent
+recheck of `5439fd0a1` found that a terminal prompt could stop the watcher
+and defeat the timeout. At `b26392683` the supervisor and script each
+start in a separate POSIX session. A controlling PTY test observed EOF
+from getpass. A stopped group timed out and its leader was reaped.
+A group SIGTERM returned 143 and cleanup stopped a descendant that ignored
+the signal. Closing a Flutter web tab can leave an accepted run in progress.
+
+The rebuilt sdist and wheel passed the forms and installed-file checks,
+146 focused tests and 65 Flutter bridge tests. Chromium, Linux native,
+PTY, HTTP, MCP stdio, all four host signals and the 772 Rust tests passed
+again. With three warmups and 20 paired launches on this shared machine,
+median time was 13.2 ms for Python and 175.3 ms for hug run with warm
+caches. The first installed batch measured 11.9 and 261.8 ms. Hug checks
+source and project policy and starts a supervisor and a fresh interpreter.
+No Windows, macOS, mobile or release qualification.
 
 **Local candidate · [One file, six interfaces](docs/six-interfaces.md).**
 File discovery uses independent registrations, an optional explicit pin and
