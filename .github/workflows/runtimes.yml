@@ -10,6 +10,13 @@ on:
       - packaging/runtimes/**
       - tools/*runtime*.py
       - tests/test_standalone_command.py
+      - tests/corpus/**
+      - tests/test_shared_corpus.py
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - setup.py
+      - MANIFEST.in
       - examples/composed_calculator/**
       - examples/household_dial/**
 
@@ -29,6 +36,11 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -U pip build hatchling editables setuptools setuptools-rust
       - run: python tools/build_runtimes.py target/runtimes
+      - name: Compare the small packages through the shared corpus
+        run: |
+          python -m venv target/small-corpus
+          target/small-corpus/bin/python -m pip install --no-index --find-links target/runtimes --pre hug-cli hug-http hug-mcp
+          target/small-corpus/bin/python -I tests/corpus/run.py --rounds 150
       - if: matrix.python != '3.12'
         run: python tools/check_runtimes.py target/runtimes
       - if: matrix.python == '3.12'
@@ -41,3 +53,11 @@ jobs:
           python -m pip download --only-binary=:all: -d target/fast 'orjson>=3.10,<4'
           python tools/check_runtimes.py target/runtimes --full target/platform --fast target/fast
           python tools/measure_runtimes.py target/runtimes target/platform
+      - name: Compare every interface through the shared corpus
+        if: matrix.python == '3.12'
+        run: |
+          python -m venv target/full-corpus
+          wheels=(target/platform/*.whl)
+          target/full-corpus/bin/python -m pip install --only-binary=:all: "${wheels[0]}[mcp]"
+          target/full-corpus/bin/python -m pip install --no-index --find-links target/runtimes --pre hug-cli hug-http hug-mcp
+          target/full-corpus/bin/python -I tests/corpus/run.py --rounds 150

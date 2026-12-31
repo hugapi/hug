@@ -23,6 +23,7 @@ recursive-include benchmarks/first_class *.py *.md *.txt
 include tests/flutter_client.py tests/object_catalog.py tests/check_data_explorer.py tests/owned_image.py
 include examples/data_explorer/sales.csv
 recursive-include tests/shipping_journey *.py
+recursive-include tests/corpus *.py
 include tools/beta/*.py tools/beta/*.bash
 include packaging/owner-guide.md
 include benchmarks/board.py benchmarks/compare.py benchmarks/http.py benchmarks/profile.py
