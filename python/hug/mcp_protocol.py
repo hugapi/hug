@@ -1,62 +1,18 @@
-"""Reply and display types for explicit MCP applications. Requires hug[mcp].
+"""Reply types for explicit MCP applications. Requires hug[mcp].
 
 Protocol types such as Icon and TextContent come from mcp.types.
 """
 
-from typing import Literal
-
 from mcp.types import Completion, GetPromptResult, PromptMessage, TextContent
-from pydantic import BaseModel, ConfigDict
-from pydantic.alias_generators import to_camel
 
 from ._mcp_resources import ResourceContent, ResourceResult
 
 __all__ = [
-    "CSP",
     "Message",
-    "Permissions",
     "PromptResult",
     "ResourceContent",
     "ResourceResult",
-    "View",
 ]
-
-
-class _ViewFields(BaseModel):
-    model_config = ConfigDict(
-        alias_generator=to_camel, populate_by_name=True, extra="allow", strict=True
-    )
-
-
-class CSP(_ViewFields):
-    """Domains a view requests from the host for each browser operation."""
-
-    connect_domains: list[str] | None = None
-    resource_domains: list[str] | None = None
-    frame_domains: list[str] | None = None
-    base_uri_domains: list[str] | None = None
-
-
-class Permissions(_ViewFields):
-    """Requested browser permissions. The host decides whether to grant them."""
-
-    camera: dict | None = None
-    microphone: dict | None = None
-    geolocation: dict | None = None
-    clipboard_write: dict | None = None
-
-
-class View(_ViewFields):
-    """MCP Apps display metadata for a tool or a ui:// resource."""
-
-    model_config = ConfigDict(extra="forbid", revalidate_instances="always")
-
-    resource_uri: str | None = None
-    visibility: list[Literal["app", "model"]] | None = None
-    csp: CSP | None = None
-    permissions: Permissions | None = None
-    domain: str | None = None
-    prefers_border: bool | None = None
 
 
 class Message(PromptMessage):

@@ -29,6 +29,8 @@ class Catalog:
         app = vars(module).get(self.variable)
         if type(app) is not MCP:
             raise ValueError("Expected a single MCP application")
+        if app._filters:
+            raise ValueError("Run the file directly to apply enable or disable")
         if app._hidden != self.hidden:
             raise ValueError("MCP declaration visibility changed during import")
         active = {
@@ -124,6 +126,15 @@ def review_app(path, names):
         if (
             isinstance(node, ast.Expr)
             and isinstance(call := node.value, ast.Call)
+            and ast.unparse(call.func)
+            in (f"{apps[0]}.{action}" for action in ("enable", "disable", "mount"))
+        ):
+            raise ValueError(
+                "This catalog is assembled at runtime. Run the file directly."
+            )
+        if (
+            isinstance(node, ast.Expr)
+            and isinstance(call := node.value, ast.Call)
             and isinstance(call.func, ast.Attribute)
             and call.func.attr == "as_tools"
             and isinstance(call.func.value, ast.Name)
@@ -188,8 +199,6 @@ def review_app(path, names):
                         if not version or not version.isprintable() or "@" in version:
                             raise ValueError("Use a printable MCP version without @")
                         continue
-                    if keyword.arg == "view" and kind in ("tool", "resource"):
-                        continue
                     if keyword.arg in ("timeout", "run_in_thread") and kind == "tool":
                         continue
                     if keyword.arg == "name" and kind == "resource":
@@ -202,6 +211,7 @@ def review_app(path, names):
                         "annotations",
                         "mime_type",
                         "meta",
+                        "icons",
                     ):
                         continue
                     if keyword.arg != ("uri" if kind == "resource" else "name"):
@@ -230,6 +240,13 @@ def review_app(path, names):
             registrations[kind, key, version] = node
             if hide:
                 hidden.add((kind, key, version))
+    if not registrations and any(
+        ast.unparse(getattr(decorator, "func", decorator)) == "hug.mcp"
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        for decorator in node.decorator_list
+    ):
+        return None
     if not registrations or any(
         ("tool", name) not in versioned for name in names or ()
     ):

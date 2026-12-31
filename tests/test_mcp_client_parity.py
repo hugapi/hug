@@ -6,6 +6,12 @@ import unittest
 from datetime import time, timedelta
 
 
+def connect(app, **options):
+    from hug import MCPClient
+
+    return MCPClient(app, **options)
+
+
 @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
 class ClientParity(unittest.IsolatedAsyncioTestCase):
     async def test_explicit_typed_form_reply(self):
@@ -28,7 +34,7 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(params.requestedSchema["required"], ["age"])
             return ElicitResult(action="accept", content={"age": 42})
 
-        async with app.client(elicitation_callback=answer) as client:
+        async with connect(app, elicitation_callback=answer) as client:
             self.assertEqual((await client.call_tool("age")).data, 42)
 
     async def test_declared_mcp_wall_times_round_trip(self):
@@ -136,7 +142,7 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
             calls.append(2)
             return {"label": "hello"} if valid else {}
 
-        async with app.client() as client:
+        async with connect(app) as client:
             await client.list_tools()
             pinned, latest = await asyncio.gather(
                 app.versions("1").call_tool("value"), client.call_tool("value")
@@ -155,10 +161,10 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
 
         app = MCP()
         with self.assertRaisesRegex(ValueError, "server URL"):
-            app.client(bearer="token")
+            connect(app, bearer="token")
         with self.assertRaisesRegex(ValueError, "Choose bearer"):
             MCPClient("https://example.invalid", bearer="token", http=object())
-        client = app.client()
+        client = connect(app)
         for _ in range(2):
             with self.assertRaisesRegex(ValueError, "Provided resource URI is invalid"):
                 await client.read_resource("invalid_uri")
@@ -192,7 +198,7 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
             calls.append(value)
             return value
 
-        async with app.client() as client:
+        async with connect(app) as client:
             for value in (Unknown(), {"nested": [Unknown()]}):
                 with self.assertRaisesRegex(
                     PydanticSerializationError, "Unable to serialize"
@@ -228,7 +234,7 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
             return [str(item.uri) for item in result.roots]
 
         roots = [Root(uri="file:///public")]
-        client = app.client(roots=roots)
+        client = connect(app, roots=roots)
         roots[0].uri = "file:///changed"
 
         def current(context):
@@ -240,15 +246,15 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
                 (await client.call_tool("listed")).data, ["file:///public"]
             )
             self.assertEqual(calls, [])
-        async with app.client(roots=current) as dynamic:
+        async with connect(app, roots=current) as dynamic:
             self.assertEqual((await dynamic.call_tool("listed")).data, ["file:///new"])
             self.assertEqual(len(calls), 1)
-        async with app.client(roots=[]) as empty:
+        async with connect(app, roots=[]) as empty:
             self.assertEqual((await empty.call_tool("listed")).data, [])
         with self.assertRaises(ValueError):
-            app.client(roots=["https://example.invalid"])
+            connect(app, roots=["https://example.invalid"])
         with self.assertRaisesRegex(ValueError, "Choose roots"):
-            app.client(roots=[], list_roots_callback=current)
+            connect(app, roots=[], list_roots_callback=current)
 
     async def test_roots_callback_failure_is_private(self):
         from mcp.types import ErrorData
@@ -261,7 +267,7 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
             calls.append(context)
             raise ValueError("private path")
 
-        client = MCP().client(roots=failing)
+        client = connect(MCP(), roots=failing)
         failure = await client._list_roots(None)
         self.assertIsInstance(failure, ErrorData)
         self.assertEqual(failure.message, "Cannot list roots")
@@ -321,7 +327,7 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
             calls.append(user)
             return user
 
-        async with app.client() as client:
+        async with connect(app) as client:
             result = await client.get_prompt("echo", {"user": [user]})
             self.assertEqual(
                 result.messages[0].content.text, '[{"name":"Alice","age":30}]'
@@ -383,29 +389,29 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
             calls.append("failed")
             raise RuntimeError("private callback detail")
 
-        async with app.client() as client:
+        async with connect(app) as client:
             self.assertEqual((await client.call_tool("capabilities")).data, "absent")
         for respond, expected in (
             (handler, "local reply"),
             (failure, "Sampling failed"),
             (lambda *_: "recovered", "recovered"),
         ):
-            async with app.client(sampling_handler=respond) as client:
+            async with connect(app, sampling_handler=respond) as client:
                 self.assertEqual((await client.call_tool("capabilities")).data, "{}")
                 self.assertEqual((await client.call_tool("complete")).data, expected)
         self.assertEqual(calls, [("hello", "demo", 12), "failed"])
 
         caps = types.SamplingCapability(tools=types.SamplingToolsCapability())
-        async with app.client(
-            sampling_handler=handler, sampling_capabilities=caps
+        async with connect(
+            app, sampling_handler=handler, sampling_capabilities=caps
         ) as explicit:
             self.assertEqual(
                 (await explicit.call_tool("capabilities")).data, '{"tools":{}}'
             )
         with self.assertRaisesRegex(ValueError, "Choose sampling_handler"):
-            app.client(sampling_callback=handler, sampling_handler=handler)
+            connect(app, sampling_callback=handler, sampling_handler=handler)
         with self.assertRaises(TypeError):
-            app.client(sampling_handler="remote")
+            connect(app, sampling_handler="remote")
 
     async def test_sampling_rejects_undeclared_capabilities_and_unknown_results(self):
         from mcp import types
@@ -418,7 +424,7 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
             calls.append(params.maxTokens)
             return object()
 
-        client = MCP().client(sampling_handler=handler)
+        client = connect(MCP(), sampling_handler=handler)
         for options in (
             {"includeContext": "allServers"},
             {"toolChoice": {"mode": "auto"}},
@@ -438,13 +444,13 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
             model="fixture",
             content=types.TextContent(type="text", text="fixed"),
         )
-        client = MCP().client(sampling_handler=lambda *_: reply)
+        client = connect(MCP(), sampling_handler=lambda *_: reply)
         self.assertIs(await client._sample(None, plain), reply)
 
         async def cancel(*args):
             raise asyncio.CancelledError
 
-        client = MCP().client(sampling_handler=cancel)
+        client = connect(MCP(), sampling_handler=cancel)
         with self.assertRaises(asyncio.CancelledError):
             await client._sample(None, plain)
 
@@ -472,7 +478,7 @@ class ClientParity(unittest.IsolatedAsyncioTestCase):
             app.tool(tree)
             app.tool(trees)
 
-            async with app.client() as client:
+            async with connect(app) as client:
                 tools = await client.list_tools()
                 self.assertEqual(calls, [])
                 for tool in tools:

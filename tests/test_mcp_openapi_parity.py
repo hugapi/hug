@@ -55,6 +55,12 @@ def document(nested):
     }
 
 
+def connect(app, **options):
+    from hug import MCPClient
+
+    return MCPClient(app, **options)
+
+
 @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
 class TaggedRequests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -80,7 +86,7 @@ class TaggedRequests(unittest.IsolatedAsyncioTestCase):
         app = MCP.from_openapi(spec, self.http, "draw")
         circle = {"kind": "circle", "radius": 2}
         square = {"kind": "square", "width": 3}
-        async with app.client() as client:
+        async with connect(app) as client:
             (tool,) = await client.list_tools()
             self.assertEqual(tool.name, "draw")
             fields = tool.inputSchema["properties"]
@@ -109,7 +115,7 @@ class TaggedRequests(unittest.IsolatedAsyncioTestCase):
         from hug import MCP
 
         app = MCP.from_openapi(document(False), self.http, "draw")
-        async with app.client() as client:
+        async with connect(app) as client:
             (tool,) = await client.list_tools()
             self.assertEqual(
                 set(tool.inputSchema["properties"]),
@@ -137,7 +143,7 @@ class TaggedRequests(unittest.IsolatedAsyncioTestCase):
         self.status = 503
         app = MCP.from_openapi(document(False), self.http, "draw")
         args = {"kind": "square", "width": 4}
-        async with app.client() as client:
+        async with connect(app) as client:
             with self.assertRaisesRegex(MCP.Error, "503"):
                 await client.call_tool("draw", args)
         self.assertEqual(self.sent, [args])
@@ -202,18 +208,16 @@ class SuccessSchemas(unittest.IsolatedAsyncioTestCase):
     async def test_array_primary_wraps_alternate_under_one_result(self):
         ref = {"$ref": "#/components/schemas/Item"}
         app = self.app({"type": "array", "items": ref}, ref)
-        async with app.client() as client:
+        async with connect(app) as client:
             (tool,) = await client.list_tools()
             output = tool.outputSchema
             self.assertTrue(output["x-fastmcp-wrap-result"])
-            array, item = output["properties"]["result"]["anyOf"]
-            self.assertEqual(item["x-fastmcp-top-level-schema"], "Item")
-            self.assertNotIn("x-fastmcp-top-level-schema", array["items"])
+            self.assertEqual(len(output["properties"]["result"]["anyOf"]), 2)
             self.assertEqual(self.requests, [])
             reply = await client.call_tool("submit", {})
             self.assertEqual(reply.structured_content, {"result": {"id": 1}})
             self.payload = {"id": "wrong"}
-            with self.assertRaisesRegex(RuntimeError, "Invalid structured content"):
+            with self.assertRaisesRegex(app.Error, "does not match its schema"):
                 await client.call_tool("submit", {})
             self.assertEqual(len(self.requests), 2)
 
@@ -225,7 +229,7 @@ class SuccessSchemas(unittest.IsolatedAsyncioTestCase):
             {"type": "object", "required": ["report"]},
             {"anyOf": [ref, {"type": "array", "items": ref}]},
         )
-        async with app.client() as client:
+        async with connect(app) as client:
             (tool,) = await client.list_tools()
             check = Draft202012Validator(tool.outputSchema)
             self.assertFalse(check.is_valid({"result": {"id": 1}}))
@@ -272,7 +276,7 @@ class SuccessSchemas(unittest.IsolatedAsyncioTestCase):
                 "content": {"application/json": {"schema": {"type": "string"}}},
             },
         )
-        async with app.client() as client:
+        async with connect(app) as client:
             (tool,) = await client.list_tools()
             fields = tool.inputSchema["properties"]
             self.assertEqual(
@@ -301,7 +305,7 @@ class SuccessSchemas(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "UTF-8 string"):
                 self.app(obj, obj, requestBody=request)
         app = self.app(obj, obj, requestBody=body(string))
-        async with app.client() as client:
+        async with connect(app) as client:
             for value in ("", 42):
                 result = await client.call_tool(
                     "submit", {"body": value}, raise_on_error=False
@@ -330,7 +334,7 @@ class SuccessSchemas(unittest.IsolatedAsyncioTestCase):
                 "content": {"application/json": {"schema": pair}},
             },
         )
-        async with app.client() as client:
+        async with connect(app) as client:
             for value in ([{"id": "bad"}, 1], [{"id": 1}, "bad"], [{"id": 1}]):
                 result = await client.call_tool(
                     "submit", {"body": value}, raise_on_error=False
@@ -365,7 +369,7 @@ class SuccessSchemas(unittest.IsolatedAsyncioTestCase):
             obj,
             requestBody={"required": True, "content": {"multipart/form-data": media}},
         )
-        async with app.client() as client:
+        async with connect(app) as client:
             invalid = await client.call_tool(
                 "submit", {"items": [{"id": "wrong"}]}, raise_on_error=False
             )

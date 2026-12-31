@@ -24,7 +24,10 @@ class Visibility:
         # flags refer to the literal spelling in the application.
         if kind == "resource":
             name = str(item.uri)
-        self.entries[kind, name] = owner, info
+        # A child also knows its component by the name used before mounting.
+        aliases = {name, registration[1]}
+        local = aliases | {self.app._names.get(registration, name)}
+        self.entries[kind, name] = owner, info, aliases, local
         if (*registration, info.get("version")) in self.app._hidden:
             self.initial.add((kind, name))
 
@@ -43,14 +46,14 @@ class Visibility:
     def listed(self, session):
         return [t for t in self.tools if self.allows(session, t.name)]
 
+    async def tools_for(self, session, owner):
+        return [
+            t.model_copy(update={"title": self.titles[t.name]}, deep=True)
+            for t in self.listed(session)
+            if owner is self.app._current or self.entries["tool", t.name][0] is owner
+        ]
+
     async def change(self, session, owner, action, names, tags, keys, components):
-        if action == "list":
-            return [
-                t.model_copy(update={"title": self.titles[t.name]}, deep=True)
-                for t in self.listed(session)
-                if owner is self.app._current
-                or self.entries["tool", t.name][0] is owner
-            ]
         if components is not None and components - {
             "tool",
             "template",
@@ -59,14 +62,22 @@ class Visibility:
         }:
             raise ValueError("Unknown MCP component type")
         selected = set()
-        for (kind, name), (source, info) in self.entries.items():
-            if owner is not self.app._current and source is not owner:
-                continue
+        for (kind, name), (source, info, aliases, local) in self.entries.items():
+            if owner is not self.app._current:
+                if source is not owner:
+                    continue
+                aliases = local
             if (
                 (components is None or kind in components)
-                and (names is None or name in names)
+                and (names is None or not aliases.isdisjoint(names))
                 and (tags is None or not tags.isdisjoint(info.get("tags", ())))
-                and (keys is None or f"{kind}:{name}@{info.get('version', '')}" in keys)
+                and (
+                    keys is None
+                    or any(
+                        f"{kind}:{alias}@{info.get('version', '')}" in keys
+                        for alias in aliases
+                    )
+                )
             ):
                 selected.add((kind, name))
         before = self.hidden.get(session, self.initial)

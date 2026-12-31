@@ -473,35 +473,6 @@ def _tool_title(name, metadata):
     }
 
 
-class _DescriptionStream:
-    """SDK 1 builds serverInfo internally and has no description option."""
-
-    def __init__(self, stream, description):
-        self.stream = stream
-        self.description = description
-
-    async def __aenter__(self):
-        await self.stream.__aenter__()
-        return self
-
-    async def __aexit__(self, *exc):
-        return await self.stream.__aexit__(*exc)
-
-    async def send(self, message):
-        from mcp.types import JSONRPCResponse
-
-        response = message.message.root
-        if isinstance(response, JSONRPCResponse):
-            result = response.result
-            if (
-                isinstance(result, dict)
-                and isinstance(result.get("serverInfo"), dict)
-                and {"capabilities", "protocolVersion"} <= result.keys()
-            ):
-                result["serverInfo"]["description"] = self.description
-        await self.stream.send(message)
-
-
 def _server(
     entries,
     *,
@@ -517,21 +488,7 @@ def _server(
     from mcp import types
     from mcp.server import Server
 
-    factory = Server
-    if app and app.description is not None:
-        description = app.description
-
-        class DescribedServer(Server):
-            async def run(self, read_stream, write_stream, *args, **kwargs):
-                return await super().run(
-                    read_stream,
-                    _DescriptionStream(write_stream, description),
-                    *args,
-                    **kwargs,
-                )
-
-        factory = DescribedServer
-    server = factory(
+    server = Server(
         app.name if app else "hug",
         version=app.version if app and app.version is not None else _native.version(),
         icons=app.icons if app else None,
@@ -645,7 +602,7 @@ def _server(
                 if name in objects
                 else {
                     **({"$defs": definitions} if definitions else {}),
-                    "x-fastmcp-wrap-result": True,
+                    **({"x-fastmcp-wrap-result": True} if app else {}),
                     "type": "object",
                     "properties": {"result": result},
                     "required": ["result"],
@@ -855,6 +812,7 @@ def _server(
     if app:
         routes = app._attach(server, lock, bridge, catalog, visibility) or {}
         routes["log_level"] = lambda session: app.client_log_level
+        routes["visible_tools"] = visibility.tools_for
         if stateful:
             from weakref import WeakKeyDictionary
 

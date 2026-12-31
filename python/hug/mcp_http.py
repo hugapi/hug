@@ -2,7 +2,7 @@
 
 import inspect
 from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack, nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from types import ModuleType
 
@@ -11,7 +11,7 @@ from ._async import AsyncBridge
 from ._mcp_app import MCP
 from ._surfaces import resolve, review
 from .asgi import Application as ASGIApplication
-from .asgi import _reply
+from .asgi import _LifespanError, _reply
 
 
 class _Bearer:
@@ -97,38 +97,39 @@ class Application:
             max_request_body_size=65536,
         )
 
+    @asynccontextmanager
+    async def lifespan(self, app=None):
+        """Manage this mounted child from a parent ASGI application's lifespan."""
+        async with self._app.lifespan():
+            with self._bridge:
+                # Stateless requests open their own SDK sessions. Start application
+                # resources once for the host and lend the same state to each one.
+                async with self._server.lifespan(self._server) as state:
+                    self._server.lifespan = lambda _: nullcontext(state)
+                    async with self._manager.run():
+                        yield
+
     async def __call__(self, scope, receive, send):
         if scope["type"] != "lifespan":
             return await self._app(scope, receive, send)
-
-        async with AsyncExitStack() as stack:
-            stack.enter_context(self._bridge)
-            # Stateless requests open their own SDK sessions. Start application
-            # resources once for the host and lend the same state to each one.
-            try:
-                state = await stack.enter_async_context(
-                    self._server.lifespan(self._server)
-                )
-            except Exception:
-                await receive()
-                await send(
-                    {
-                        "type": "lifespan.startup.failed",
-                        "message": "MCP application startup failed.",
-                    }
-                )
-                raise
-            self._server.lifespan = lambda _: nullcontext(state)
-            await stack.enter_async_context(self._manager.run())
-
-            async def lifecycle():
-                event = await receive()
-                if event["type"] == "lifespan.shutdown":
-                    # Stop SDK tasks before Hug releases module resources.
-                    await stack.aclose()
-                return event
-
-            await self._app(scope, lifecycle, send)
+        if (await receive())["type"] != "lifespan.startup":
+            raise RuntimeError("Expected ASGI startup.")
+        stage = "startup"
+        try:
+            async with self.lifespan():
+                await send({"type": "lifespan.startup.complete"})
+                stage = "shutdown"
+                if (await receive())["type"] != "lifespan.shutdown":
+                    raise RuntimeError("Expected ASGI shutdown.")
+        except Exception as exc:
+            message = (
+                str(exc)
+                if isinstance(exc, _LifespanError)
+                else f"MCP application {stage} failed."
+            )
+            await send({"type": f"lifespan.{stage}.failed", "message": message})
+            raise
+        await send({"type": "lifespan.shutdown.complete"})
 
     async def _request(self, scope, receive, send):
         if scope["method"] != "POST":

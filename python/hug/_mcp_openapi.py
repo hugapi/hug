@@ -535,9 +535,6 @@ def _response_contract(spec, route, validate):
             incomplete = True
             continue
         resolved = inline_schema(schema, spec)
-        ref = schema.get("$ref", "")
-        if re.fullmatch(r"#/components/schemas/[A-Za-z0-9_.-]+", ref):
-            resolved["x-fastmcp-top-level-schema"] = ref.rsplit("/", 1)[1]
         paths = []
         resolved = _directional(resolved, "writeOnly", paths)
         exclusions[str(status)] = paths
@@ -820,6 +817,18 @@ def _register(app, spec, client, name, validate_output):
     validate = Draft202012Validator(schema, registry=Registry())
     project = compile_result(Any)
     contract, wrap, exclusions = _response_contract(spec, route, validate_output)
+    declared = (
+        Draft202012Validator(contract, registry=Registry())
+        if contract is not None and validate_output
+        else None
+    )
+
+    def checked(result):
+        if declared and not declared.is_valid(result.structured_content):
+            raise app.Error(
+                "Upstream response does not match its schema. Check the outcome before retrying."
+            )
+        return result
 
     def convert(values):
         issue = next(validate.iter_errors(values), None)
@@ -855,7 +864,7 @@ def _register(app, spec, client, name, validate_output):
             if not validate_body.is_valid(payload):
                 raise app.Error("Invalid request body")
             if mime == "multipart/form-data":
-                kwargs["files"] = _parts(media, arguments)
+                kwargs["files"] = _parts(media, payload)
             else:
                 headers["content-type"] = media_type
                 if mime == "text/plain":
@@ -897,7 +906,7 @@ def _register(app, spec, client, name, validate_output):
         except ValueError:
             if paths:
                 raise app.Error("Expected a JSON response") from None
-            return app.Result(text)
+            return checked(app.Result(text))
         for path_to_omit in paths:
             _omit(value, path_to_omit)
         if (
@@ -906,14 +915,16 @@ def _register(app, spec, client, name, validate_output):
         ):
             public = project(value)
             wrapped = wrap or not isinstance(public, dict)
-            return app.Result(
-                json.dumps(public, ensure_ascii=False, separators=(",", ":")),
-                {"result": public} if wrapped else public,
-                {"fastmcp": {"wrap_result": True}}
-                if wrapped and contract is None
-                else None,
+            return checked(
+                app.Result(
+                    json.dumps(public, ensure_ascii=False, separators=(",", ":")),
+                    {"result": public} if wrapped else public,
+                    {"fastmcp": {"wrap_result": True}}
+                    if wrapped and contract is None
+                    else None,
+                )
             )
-        return app.Result(text)
+        return checked(app.Result(text))
 
     app.tool(
         request,

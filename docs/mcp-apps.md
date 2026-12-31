@@ -45,7 +45,8 @@ python books.py              # serve over stdio
 
 `hug mcp books.py` also serves it and checks the imported catalog against the
 preview. That check needs one module-level application with literal names and
-URIs. Use `python books.py` for a catalog built at runtime.
+URIs. Use `python books.py` for a catalog built at runtime, including one that
+calls `mount`, `enable` or `disable`.
 
 Type hints and docstrings become the public schema, including argument help from
 Google, NumPy and Sphinx docstrings. Give a tool another public name with
@@ -147,6 +148,10 @@ Resource templates accept `{id}` for one segment, `{path*}` for several and
 `{?limit}` for optional query fields. The decoded text is untrusted. Validate it
 before using it in a path or a query.
 
+`MCP.Result([...])` accepts any content blocks from `mcp.types`, such as audio
+or an embedded file. When one tool needs another function's value, call the
+Python function. `app.read_resource` always opens a new session.
+
 ## Talk to the caller during a tool
 
 Use the application itself. There is no context parameter to add.
@@ -189,7 +194,9 @@ fraction. The second argument to `elicit` can be a type, a list of choices, a
 flat dataclass or a Pydantic model.
 
 For any other protocol feature, `await app.with_context(callback)` passes your
-callback the SDK's own request context, including its session.
+callback the SDK's own request context, including its session. Ask the client's
+model a question with `context.session.create_message(...)` or read its folders
+with `context.session.list_roots()`.
 
 ## Share a database or client
 
@@ -258,9 +265,14 @@ def whoami() -> str:
 asgi = app.http_app(host="notes.example.org", authorize=authorize)
 ```
 
-The lifespan runs once per host process. Each request is otherwise independent.
-Progress, questions to the caller, and `show` and `hide` need stdio or an
-in-memory session. Hug has no OAuth provider. Verify tokens in `authorize` or in
+The lifespan runs once per host process. Each request is otherwise independent
+and limited to 64 KiB. Progress and log messages are dropped over HTTP. Questions
+to the caller, `show` and `hide` need stdio or an in-memory session.
+
+To mount it in Starlette or FastAPI, build it with `prefix="/ai"`, use
+`Mount("/ai", app=asgi)` and pass the parent `lifespan=asgi.lifespan`.
+
+Hug has no OAuth provider. Verify tokens in `authorize` or in
 front of the server. The [HTTP rules](mcp.md#opt-into-streamable-http-on-asgi)
 for hosts, origins and request size apply here too.
 
@@ -401,7 +413,8 @@ asyncio.run(check())
 Use `"GET /stock/{sku}"` for an operation without an ID. The HTTP client holds
 the base URL and credentials. Header parameters never become tool inputs. Set a
 required one on the client. Redirects are not followed, and an error response
-body is withheld. Write an ordinary tool when a call needs its own permission
+body is withheld. A reply that breaks the documented schema is an error. Pass
+`validate_output=False` when the document is wrong. Write an ordinary tool when a call needs its own permission
 check or a reshaped answer.
 
 ## Coming from FastMCP

@@ -46,6 +46,8 @@ def adapters(app, kinds):
 
 
 def routes(resources, templates, prompts, read, render):
+    from mcp.shared.exceptions import McpError
+
     from ._mcp_app import MCP
 
     async def list_resources():
@@ -76,6 +78,8 @@ def routes(resources, templates, prompts, read, render):
             raise MCP.Error("Unknown resource")
         try:
             parts = (await read(uri)).contents
+        except MCP.Error:
+            raise
         except ValueError:
             raise MCP.Error("Unknown resource or invalid arguments") from None
 
@@ -111,7 +115,10 @@ def routes(resources, templates, prompts, read, render):
     async def get_prompt(name, arguments):
         if render is None or not any(p.name == name for p in prompts()):
             raise MCP.Error("Unknown prompt")
-        reply = await render(name, arguments)
+        try:
+            reply = await render(name, arguments)
+        except McpError as error:
+            raise MCP.Error(error.error.message) from None
         return json.dumps(
             {
                 "messages": [

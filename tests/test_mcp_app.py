@@ -5,11 +5,24 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 
 async def tool_named(app, name):
     return next((t for t in await app.list_tools() if t.name == name), None)
+
+
+def connect(app, **options):
+    from hug import MCPClient
+
+    return MCPClient(app, **options)
+
+
+@asynccontextmanager
+async def sdk_session(app):
+    async with connect(app) as client:
+        yield client.session
 
 
 class Selection(unittest.TestCase):
@@ -128,7 +141,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             app.resource(f"sample://{name}")(last)
             app.prompt(name=name)(last)
 
-        async with app.session() as raw:
+        async with sdk_session(app) as raw:
             self.assertEqual(
                 (await raw.call_tool("last")).structuredContent, {"result": "ok"}
             )
@@ -146,7 +159,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(McpError) as err:
                 await raw.list_tools(cursor="unknown")
             self.assertEqual(err.exception.error.code, -32602)
-        async with app.client() as client:
+        async with connect(app) as client:
             self.assertEqual(
                 [tool.title for tool in await client.list_tools()],
                 ["First Item", "Last page"],
@@ -171,7 +184,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         def start() -> str:
             return "Start here"
 
-        async with app.session() as session:
+        async with sdk_session(app) as session:
             result = await session.read_resource(AnyUrl("guide://start"))
             self.assertIsInstance(result.contents[0], TextResourceContents)
             self.assertEqual(result.contents[0].text, start())
@@ -205,7 +218,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         child.enable(names={"price", "private"})
         self.assertEqual(len(await child.list_tools()), 3)
         self.assertEqual(calls, [])
-        async with parent.client() as client:
+        async with connect(parent) as client:
             self.assertEqual([t.name for t in await client.list_tools()], ["price"])
             with self.assertRaises(MCP.Error):
                 await client.call_tool("private")
@@ -235,7 +248,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         def counts() -> dict:
             return {"count": 1.0}
 
-        async with app.client() as client:
+        async with connect(app) as client:
             result = await client.call_tool("pair")
             self.assertEqual(result.data, pair())
             self.assertEqual(result.structured_content, {"result": ["2026-08-27", 3]})
@@ -276,7 +289,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
                 app.versions("2025-01-01", include_unversioned=False), "shared"
             )
         )
-        async with app.client() as client:
+        async with connect(app) as client:
             tool = next(t for t in await client.list_tools() if t.name == "quote")
             self.assertEqual(tool.meta["hug"]["versions"], ["2025-02-01", "2025-01-01"])
             self.assertEqual(calls, [])
@@ -320,7 +333,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         child.tool(current, name="quote", version=2)
         self.assertEqual([t.version for t in await app.list_tools()], ["1.10", "1.9"])
         self.assertEqual((await tool_named(child, "quote")).version, "2")
-        async with app.client() as client:
+        async with connect(app) as client:
             self.assertEqual(
                 [t.name for t in await client.list_tools()], ["desk_quote"]
             )
@@ -379,7 +392,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             base_url="https://example.test", transport=httpx.MockTransport(respond)
         ) as upstream:
             app = MCP.from_openapi(spec, upstream, "submit")
-            async with app.client() as client:
+            async with connect(app) as client:
                 (tool,) = await client.list_tools()
                 self.assertEqual(len(tool.outputSchema["anyOf"]), 2)
                 self.assertNotIn("rejected", str(tool.outputSchema))
@@ -408,7 +421,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             calls.append(numbers)
             return f"{title} {sum(numbers)}"
 
-        async with app.client() as client:
+        async with connect(app) as client:
             reply = await client.get_prompt(
                 "total", {"numbers": "[2,3]", "title": "null"}
             )
@@ -482,7 +495,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(names, ["store_update"])
             route.clear()
             self.assertEqual(sent, [])
-            async with app.client() as client:
+            async with connect(app) as client:
                 for arguments in (
                     {"item": "x", "amount": 0},
                     {"item": "a/b", "amount": 1},
@@ -650,7 +663,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
                 raise ValueError("internal detail")
             return f"Hello {name}"
 
-        async with app.session() as client:
+        async with sdk_session(app) as client:
             tools = (await client.list_tools()).tools
             self.assertEqual([tool.name for tool in tools], ["result", "twice"])
             self.assertNotIn("x-fastmcp-wrap-result", tools[0].outputSchema)
@@ -695,7 +708,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
                 await client.read_resource(AnyUrl("demo://item/missing/path"))
             self.assertEqual(calls, [4, "A B"])
 
-        async with app.client() as client:
+        async with connect(app) as client:
             self.assertEqual(
                 (await client.call_tool("result", {"x": 6})).data, {"result": 6}
             )
@@ -721,7 +734,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             calls.append(item.name)
             return [item.name, *extra]
 
-        async with app.session() as client:
+        async with sdk_session(app) as client:
             for name, extra in (("long", []), ("a", ["b", "c"])):
                 self.assertTrue(
                     (
@@ -765,7 +778,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         def pixel() -> MCP.Image:
             return MCP.Image(b"abc", "png")
 
-        async with app.client(elicitation_callback=answer) as client:
+        async with connect(app, elicitation_callback=answer) as client:
             for expected in ("Ada", "decline", "cancel"):
                 self.assertEqual(
                     (await client.call_tool("ask", progress_callback=record)).data,
@@ -821,7 +834,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(await app.list_resources()), 1)
         self.assertEqual([p.name for p in await app.list_prompts()], ["one_question"])
         self.assertEqual(events, [])
-        async with app.client() as client:
+        async with connect(app) as client:
             (tool,) = await client.list_tools()
             self.assertEqual(tool.title, "Check")
             self.assertEqual(tool.meta["hug"]["tags"], ["read"])
@@ -849,7 +862,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
                 raise MCP.Error("Check your choice")
             raise RuntimeError("sensitive text")
 
-        async with app.client() as client:
+        async with connect(app) as client:
             with self.assertRaisesRegex(MCP.Error, "Check your choice"):
                 await client.call_tool("fail", {"public": True})
             reply = await client.call_tool(
@@ -961,7 +974,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             )
         strict = MCP(strict_input_validation=True)
         strict.mount(app)
-        async with strict.client() as connection:
+        async with connect(strict) as connection:
             self.assertTrue(
                 (
                     await connection.call_tool("count", args, raise_on_error=False)
@@ -987,7 +1000,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         def receipt() -> MCP.Result:
             return MCP.Result("Queued", Receipt("queued", "private"), {"attempt": 1})
 
-        async with app.client() as client:
+        async with connect(app) as client:
             reply = await client.call_tool("receipt")
             self.assertEqual(reply.content[0].text, "Queued")
             self.assertEqual(reply.data, {"status": "queued"})
@@ -1022,7 +1035,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual((await app.list_prompts())[0].icons, icons)
         self.assertEqual(calls, [])
-        async with app.client() as client:
+        async with connect(app) as client:
             identity = client.initialize_result.serverInfo
             self.assertEqual(
                 (identity.version, identity.icons, identity.websiteUrl),
@@ -1065,7 +1078,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             def denied() -> MCP.Result:
                 return MCP.Result("Denied", is_error=True)
 
-            async with app.client() as client:
+            async with connect(app) as client:
                 shape = (await tool_named(app, "due")).outputSchema
                 self.assertEqual("$defs" in shape, not inline)
                 reply = await client.call_tool("due")
@@ -1101,8 +1114,8 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             _ = app.request_id
         with self.assertRaises(ValueError):
             await app.progress(4, total=3)
-        async with app.client(
-            logging_callback=message, progress_callback=update
+        async with connect(
+            app, logging_callback=message, progress_callback=update
         ) as client:
             self.assertTrue((await client.call_tool("notify")).data)
             await client.call_tool("notify", progress_callback=None)
@@ -1171,7 +1184,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             base_url="https://example.invalid", transport=httpx.MockTransport(send)
         ) as http:
             app = MCP.from_openapi(spec, http, "search")
-            async with app.client() as client:
+            async with connect(app) as client:
                 reply = await client.call_tool(
                     "search", {"ids": [1, 2], "filter": {"active": True}}
                 )
@@ -1214,7 +1227,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             app.as_tools("prompts")
         with self.assertRaises(ValueError):
             MCP().mount(app)
-        async with app.client() as client:
+        async with connect(app) as client:
             prompts = json.loads((await client.call_tool("list_prompts")).data)
             self.assertEqual(
                 [a["name"] for a in prompts[0]["arguments"]], ["name", "formal"]
@@ -1318,7 +1331,7 @@ if __name__ == "__main__":
             accepted.append(result.data)
             return result.action
 
-        async with app.client(elicitation_callback=answer) as client:
+        async with connect(app, elicitation_callback=answer) as client:
             for index in range(len(forms)):
                 self.assertEqual(
                     (await client.call_tool("choose", {"index": index})).data, "accept"
@@ -1391,7 +1404,7 @@ if __name__ == "__main__":
             assert isinstance(response.data, Order)
             return (response.data.second or response.data.first).value
 
-        async with app.client(elicitation_callback=answer) as client:
+        async with connect(app, elicitation_callback=answer) as client:
             for _ in range(2):
                 self.assertEqual((await client.call_tool("choose")).data, "small")
             self.assertTrue(
@@ -1450,7 +1463,7 @@ if __name__ == "__main__":
             transport=httpx.MockTransport(send),
         ) as http:
             app = MCP.from_openapi(spec, http, "search")
-            async with app.client() as client:
+            async with connect(app) as client:
                 value = {"page": 3, "tags": ["a&b", "中文"]}
                 for args in ({"filter": value}, {"filter": None}, {}):
                     await client.call_tool("search", args)
@@ -1499,7 +1512,7 @@ if __name__ == "__main__":
                 await app.hide(names={"report"})
             return sorted(t.name for t in await app.list_tools())
 
-        async with app.client() as first, app.client() as second:
+        async with connect(app) as first, connect(app) as second:
             self.assertEqual([t.name for t in await first.list_tools()], ["configure"])
             with self.assertRaises(MCP.Error):
                 await first.call_tool("report")
@@ -1547,7 +1560,7 @@ if __name__ == "__main__":
             return sorted(t.name for t in await child.list_tools())
 
         parent.mount(child, namespace="sub")
-        async with parent.client() as client:
+        async with connect(parent) as client:
             self.assertEqual([t.name for t in await client.list_tools()], ["sub_show"])
             self.assertEqual(
                 (await client.call_tool("sub_show")).data, ["sub_report", "sub_show"]
@@ -1582,7 +1595,7 @@ if __name__ == "__main__":
                 await app.show(names={"report"})
             return sorted(t.name for t in await app.list_tools())
 
-        async with app.client(message_handler=capture) as client:
+        async with connect(app, message_handler=capture) as client:
             self.assertTrue(client.initialize_result.capabilities.tools.listChanged)
             for mode, names in [
                 ("empty", ["change"]),
@@ -1633,7 +1646,7 @@ if __name__ == "__main__":
             base_url="https://example.test", transport=httpx.MockTransport(send)
         ) as http:
             app = MCP.from_openapi(spec, http, "submit")
-            async with app.client() as client:
+            async with connect(app) as client:
                 await client.call_tool("submit", {"tags": ["x", "y"]})
                 invalid = await client.call_tool(
                     "submit", {"tags": ["x"], "X-Part": "value"}, raise_on_error=False
@@ -1677,7 +1690,7 @@ if __name__ == "__main__":
         from hug import MCP
         from hug.mcp_protocol import ResourceContent, ResourceResult
 
-        app = MCP(cache_ttl=60)
+        app = MCP()
         calls = []
 
         @app.resource("report://items/{item}")
@@ -1691,7 +1704,6 @@ if __name__ == "__main__":
                     ResourceContent(b"\x00\xff", mime_type="application/octet-stream"),
                 ],
                 meta={"source": "test"},
-                ttl_ms=0,
             )
 
         @app.resource("report://many", meta={"team": "red"})
@@ -1705,12 +1717,10 @@ if __name__ == "__main__":
         def broken() -> ResourceResult:
             return "bad"
 
-        async with app.session() as session:
+        async with sdk_session(app) as session:
             self.assertEqual(calls, [])
             response = await session.read_resource("report://items/first")
             self.assertEqual(calls, ["first"])
-            self.assertEqual(response.ttlMs, 0)
-            self.assertEqual(response.cacheScope, "private")
             self.assertEqual(response.meta, {"source": "test"})
             first, second = response.contents
             self.assertEqual(first.mimeType, "application/json")
@@ -1726,8 +1736,6 @@ if __name__ == "__main__":
             with self.assertRaises(McpError):
                 await session.read_resource("report://broken")
         self.assertEqual((await report("direct")).contents[1].content, b"\x00\xff")
-        with self.assertRaises(ValueError):
-            ResourceResult("x", ttl_ms=-1)
         with self.assertRaises(TypeError):
             ResourceResult(["bad"])
 
@@ -1853,7 +1861,7 @@ if __name__ == "__main__":
             return "Write a summary"
 
         self.assertEqual((await tool_named(app, "ping")).meta, {})
-        async with app.session() as session:
+        async with sdk_session(app) as session:
             (tool,) = (await session.list_tools()).tools
             self.assertIsNone(tool.meta)
             (template,) = (await session.list_resource_templates()).resourceTemplates
@@ -1905,7 +1913,7 @@ if __name__ == "__main__":
                 (tool,) = await app.list_tools()
                 self.assertEqual(set(tool.inputSchema["required"]), {"body", alias})
                 requests.clear()
-                async with app.client() as client:
+                async with connect(app) as client:
                     denied = await client.call_tool(
                         "replace", {"body": "value"}, raise_on_error=False
                     )
@@ -1984,7 +1992,7 @@ if __name__ == "__main__":
                 tool.outputSchema["properties"]["result"]["items"]["properties"],
             )
             data = {"title": "ok", "draft": "incoming"}
-            async with app.client() as client:
+            async with connect(app) as client:
                 bad = await client.call_tool(
                     "submit", {"body": [{**data, "id": 3}]}, raise_on_error=False
                 )
@@ -2022,10 +2030,10 @@ if __name__ == "__main__":
             return "done"
 
         with self.assertRaises(ValueError):
-            app.client(timeout=0)
+            connect(app, timeout=0)
         with self.assertRaises(ValueError):
-            app.client(timeout=1, read_timeout_seconds=timedelta(seconds=1))
-        async with app.client(timeout=5) as client:
+            connect(app, timeout=1, read_timeout_seconds=timedelta(seconds=1))
+        async with connect(app, timeout=5) as client:
             with self.assertRaises(TypeError):
                 await client.call_tool("pause", {"seconds": 0.1}, timeout=True)
             with self.assertRaises(McpError) as caught:
@@ -2059,8 +2067,8 @@ if __name__ == "__main__":
             MCP(client_log_level="not-a-level")
         app.mount(child)
         async with (
-            app.client(logging_callback=first) as a,
-            app.client(logging_callback=second) as b,
+            connect(app, logging_callback=first) as a,
+            connect(app, logging_callback=second) as b,
         ):
             self.assertIsNone(a.initialize_result.capabilities.resources)
             self.assertEqual(await a.list_resources(), [])
@@ -2102,7 +2110,7 @@ if __name__ == "__main__":
         def preview() -> str:
             raise ValueError("sensitive text")
 
-        async with app.client() as client:
+        async with connect(app) as client:
             with self.assertRaisesRegex(
                 MCP.InvalidArguments, "Invalid count.*integer"
             ) as invalid:
@@ -2237,7 +2245,7 @@ def ask(): pass
             return "unpublished"
 
         app.disable(tags={"private"})
-        async with app.client() as client:
+        async with connect(app) as client:
             self.assertEqual(
                 [p.name for p in await client.list_prompts()], ["greeting"]
             )
@@ -2282,7 +2290,7 @@ def ask(): pass
             calls.append(count)
             return str(count)
 
-        async with app.client() as client:
+        async with connect(app) as client:
             for method, args, expected in (
                 (
                     client.get_prompt,
@@ -2378,7 +2386,7 @@ def ask(): pass
             with self.assertRaisesRegex(MCP.Error, "Unknown prompt"):
                 await client.call_tool("get_prompt", {"name": "shop_question"})
 
-        async with parent.client() as first, parent.client() as second:
+        async with connect(parent) as first, connect(parent) as second:
             await first.call_tool("shop_menu", {"action": "tools"})
             await closed(first)
             await first.call_tool("shop_menu", {"action": "show"})
@@ -2423,7 +2431,7 @@ def ask(): pass
         def private() -> int:
             raise ValueError("non-finite float from unpublished-field")
 
-        async with app.client() as client:
+        async with connect(app) as client:
             with self.assertRaisesRegex(MCP.Error, "non-finite float") as caught:
                 await client.call_tool("stats")
             self.assertNotIsInstance(caught.exception, MCP.InvalidArguments)
@@ -2472,7 +2480,7 @@ def ask(): pass
         async def quick(value: int) -> int:
             return value
 
-        async with app.client() as client:
+        async with connect(app) as client:
             for name, args in (
                 ("disabled_by_deadline", {}),
                 ("late_sync", {"value": 2}),
@@ -2539,58 +2547,6 @@ def ask(): pass
             await parent.versions("1").call_tool("find")
         self.assertEqual(old(), 1)
 
-    async def test_view_requests_are_scoped_to_the_registration(self):
-        from hug import MCP
-        from hug.mcp_protocol import CSP, Permissions, View
-
-        app = MCP()
-        policy = CSP(resource_domains=["https://cdn.example.org"])
-        frame = View(
-            csp=policy,
-            permissions=Permissions(clipboard_write={}),
-            prefers_border=False,
-        )
-
-        @app.resource("ui://panel", view=frame)
-        def panel() -> str:
-            return "<p>Summary</p>"
-
-        @app.tool(
-            view=View(resource_uri="ui://panel", visibility=["app"]),
-            meta={"label": "summary"},
-        )
-        def show() -> str:
-            return "done"
-
-        policy.resource_domains.clear()
-        self.assertEqual(show(), "done")
-        async with app.client() as client:
-            (resource,) = await client.list_resources()
-            self.assertEqual(
-                resource.meta["ui"],
-                {
-                    "csp": {"resourceDomains": ["https://cdn.example.org"]},
-                    "permissions": {"clipboardWrite": {}},
-                    "prefersBorder": False,
-                },
-            )
-            (tool,) = await client.list_tools()
-            self.assertEqual(tool.meta["label"], "summary")
-            self.assertEqual(
-                tool.meta["ui"], {"resourceUri": "ui://panel", "visibility": ["app"]}
-            )
-            self.assertEqual((await client.call_tool("show")).data, "done")
-
-        for invalid in ("https://example.org", "ui://{name}"):
-            with self.assertRaises(ValueError):
-                app.tool(name="invalid", view=View(resource_uri=invalid))(show)
-        with self.assertRaises(ValueError):
-            app.resource("data://panel", view=frame)
-        with self.assertRaises(ValueError):
-            app.resource("ui://panel", view=View(visibility=["model"]))
-        with self.assertRaises(ValueError):
-            app.tool(view={"visibility": ["unknown"]})(show)
-
     async def test_openapi_tagged_requests_are_checked_before_dispatch(self):
         import json
         from copy import deepcopy
@@ -2646,7 +2602,7 @@ def ask(): pass
             base_url="https://example.test", transport=httpx.MockTransport(handle)
         ) as upstream:
             app = MCP.from_openapi(spec, upstream, "draw")
-            async with app.client() as client:
+            async with connect(app) as client:
                 (tool,) = await client.list_tools()
                 schema = tool.inputSchema
                 self.assertEqual(set(schema["properties"]), {"kind", "radius", "width"})
@@ -2679,7 +2635,7 @@ def ask(): pass
             calls.append("update")
             return "ok"
 
-        client = app.client()
+        client = connect(app)
         for _ in range(2):
             with self.assertRaisesRegex(RuntimeError, "Connect"):
                 await client.ping()
@@ -2706,7 +2662,7 @@ def ask(): pass
 
         self.assertEqual(report(), b"\x00\xff")
         self.assertEqual(await lookup("raw"), b"raw")
-        async with app.client() as client:
+        async with connect(app) as client:
             (content,) = await client.read_resource("data://report")
             self.assertEqual(
                 (content.mimeType, content.blob), ("application/octet-stream", "AP8=")
@@ -2737,7 +2693,7 @@ def ask(): pass
             middle.mount(child, namespace=namespace)
             parent.mount(middle, namespace="outer")
             for server, prefix in ((middle, namespace), (parent, "outer/" + namespace)):
-                async with server.client() as client:
+                async with connect(server) as client:
                     (template,) = await client.list_resource_templates()
                     self.assertEqual(
                         template.uriTemplate, "file://" + prefix + "//docs/{name}.txt"
@@ -2792,7 +2748,7 @@ def ask(): pass
             app = MCP.from_openapi(spec, http, "edit")
             (tool,) = await app.list_tools()
             self.assertEqual(set(tool.inputSchema["required"]), {"id", "id__path"})
-            async with app.client() as client:
+            async with connect(app) as client:
                 for args in ({"id": 1}, {"id__path": 2}, {"id": 1, "id__path": "bad"}):
                     denied = await client.call_tool("edit", args, raise_on_error=False)
                     self.assertTrue(denied.is_error)
@@ -2832,7 +2788,7 @@ def ask(): pass
             tools["numbers"].outputSchema["properties"]["result"],
             {"type": "array", "items": {"type": "integer"}},
         )
-        async with app.client() as client:
+        async with connect(app) as client:
             for value in ((1, 2), [1, 2]):
                 reply = await client.call_tool("numbers")
                 self.assertEqual(reply.data, [1, 2])
@@ -2860,7 +2816,7 @@ def ask(): pass
         parent.mount(app, "service")
         for tool in await parent.list_tools():
             self.assertIsNone(tool.outputSchema)
-        async with parent.client() as client:
+        async with connect(parent) as client:
             for name in ("status", "plain", "text"):
                 reply = await client.call_tool("service_" + name)
                 self.assertEqual(reply.content[0].text, '{"name":"ready"}')
@@ -2904,7 +2860,7 @@ def ask(): pass
                     "default": None,
                 },
             )
-            async with app.client() as client:
+            async with connect(app) as client:
                 await client.call_tool("find")
                 await client.call_tool("find", {"count": 3, "offset": None})
                 for args in ({"count": None}, {"offset": "bad"}):
@@ -2938,7 +2894,7 @@ def ask(): pass
             return app.request_id
 
         self.assertEqual(where(), "local")
-        async with app.client() as client:
+        async with connect(app) as client:
             self.assertEqual(client.initialize_result.serverInfo.version, "1.5")
             reply = await client.call_tool("where")
             self.assertTrue(reply.data)
@@ -3035,7 +2991,7 @@ def ask(): pass
             (tool,) = await app.list_tools()
             self.assertNotIn("draft", tool.outputSchema["properties"])
             self.assertEqual(tool.outputSchema["required"], ["id"])
-            async with app.client() as client:
+            async with connect(app) as client:
                 denied = await client.call_tool(
                     "edit", {"body": {"note": "closed"}}, raise_on_error=False
                 )
@@ -3047,7 +3003,7 @@ def ask(): pass
             base.pop("additionalProperties")
             base["patternProperties"] = {"^x-": {"type": "integer"}}
             app = MCP.from_openapi(spec, http, "edit")
-            async with app.client() as client:
+            async with connect(app) as client:
                 denied = await client.call_tool(
                     "edit", {"body": {"x-code": "bad"}}, raise_on_error=False
                 )
@@ -3093,7 +3049,7 @@ def ask(): pass
             app = MCP.from_openapi(spec, http, "GET /items")
             self.assertEqual([t.name for t in await app.list_tools()], ["GET_items"])
             self.assertEqual(requests, [])
-            async with app.client() as client:
+            async with connect(app) as client:
                 denied = await client.call_tool("POST_items", raise_on_error=False)
                 self.assertTrue(denied.is_error)
                 await client.call_tool("GET_items")
@@ -3153,7 +3109,7 @@ def ask(): pass
             {"type": "integer"},
         )
         self.assertEqual(calls, [])
-        async with parent.client() as client:
+        async with connect(parent) as client:
             ids = (await client.call_tool("test_numbers")).data
             self.assertEqual(len(ids), 1)
             self.assertNotEqual(ids[0], host)
@@ -3298,7 +3254,7 @@ def welcome() -> str:
                 "rows": [{"v": None}],
                 "tags": ["a", "b"],
             }
-            async with app.client() as client:
+            async with connect(app) as client:
                 denied = await client.call_tool(
                     "export", {"enabled": []}, raise_on_error=False
                 )
@@ -3349,7 +3305,7 @@ def welcome() -> str:
 
         with self.assertRaisesRegex(TypeError, "requires a response_type"):
             await app.elicit("Any?", None)
-        async with app.client() as client:
+        async with connect(app) as client:
             for kind, hint in (
                 ("structured", "response_title"),
                 ("empty", "requires a response_type"),
@@ -3403,7 +3359,7 @@ def welcome() -> str:
         with self.assertRaises(ValueError):
             MCP().mount(app)
 
-        async with app.client() as client:
+        async with connect(app) as client:
             self.assertIsNotNone(client.initialize_result.capabilities.completions)
             arg = {"name": "theme", "value": "a"}
             field = {"name": "q", "value": ""}
@@ -3428,7 +3384,7 @@ def welcome() -> str:
             with self.assertRaises(McpError) as error:
                 await client.complete("poem", {"name": "theme", "value": "fail"})
             self.assertNotIn("private", str(error.exception))
-        async with app.client() as client:
+        async with connect(app) as client:
             self.assertEqual(
                 (await client.complete("data://search{?q}", field)).values, []
             )
@@ -3443,7 +3399,7 @@ def welcome() -> str:
         from hug._mcp_catalog import review_app
 
         app = MCP()
-        async with app.client() as client:
+        async with connect(app) as client:
             self.assertIsNone(client.initialize_result.capabilities.completions)
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary) / "app.py"
@@ -3484,7 +3440,7 @@ def welcome() -> str:
         async def person() -> Person:
             return {"name": "Ada"}
 
-        async with app.client() as client:
+        async with connect(app) as client:
             for item in await client.list_tools():
                 schema = item.outputSchema
                 self.assertEqual(set(schema["properties"]), {"name", "count"})
@@ -3505,53 +3461,6 @@ def welcome() -> str:
         self.assertEqual(effects, [0, 1, 2, 3])
         self.assertEqual(lookup(0)["other"], "private")
 
-    async def test_server_description_is_public_per_session(self):
-        import asyncio
-
-        from mcp.types import Icon
-
-        from hug import MCP
-
-        with self.assertRaises(TypeError):
-            MCP(description=42)
-
-        async def inspect(description):
-            icons = [Icon(src="https://example.invalid/icon.png")]
-            app = MCP(
-                "Demo",
-                "Usage",
-                description=description,
-                icons=icons,
-                version="1",
-                website_url="https://example.invalid",
-            )
-            calls = []
-
-            @app.tool
-            def read() -> dict:
-                calls.append(1)
-                return {
-                    "serverInfo": {},
-                    "protocolVersion": "example",
-                    "capabilities": {},
-                }
-
-            async with app.client() as client:
-                result = client.initialize_result
-                self.assertEqual(result.instructions, "Usage")
-                info = result.model_dump(by_alias=True, exclude_none=True)["serverInfo"]
-                self.assertEqual(info.get("description"), description)
-                self.assertEqual("description" in info, description is not None)
-                self.assertEqual(info["websiteUrl"], "https://example.invalid")
-                self.assertEqual(result.serverInfo.icons, icons)
-                self.assertEqual(calls, [])
-                self.assertEqual(
-                    (await client.call_tool("read")).data["serverInfo"], {}
-                )
-            self.assertEqual(calls, [1])
-
-        await asyncio.gather(*(inspect(value) for value in ("検索 🌐", "", None)))
-
     async def test_published_resource_tool_preserves_bytes_and_visibility(self):
         from hug import MCP
 
@@ -3569,7 +3478,7 @@ def welcome() -> str:
 
         app.disable(tags={"private"})
         app.as_tools("resources")
-        async with app.client() as client:
+        async with connect(app) as client:
             for uri in ("data://hidden", "data://unknown"):
                 with self.assertRaises(MCP.Error):
                     await client.call_tool("read_resource", {"uri": uri})
@@ -3598,7 +3507,7 @@ def welcome() -> str:
             )
 
         app.as_tools("resources")
-        async with app.client() as client:
+        async with connect(app) as client:
             value = await client.call_tool("read_resource", {"uri": "data://mixed"})
             self.assertEqual(
                 json.loads(value.data),
@@ -3630,7 +3539,7 @@ def welcome() -> str:
         async def record(value, total, message):
             events.append((value, total, message))
 
-        async with app.client(progress_callback=record) as client:
+        async with connect(app, progress_callback=record) as client:
             self.assertEqual((await client.call_tool("scan")).data, "Reader")
         self.assertEqual(events, [(42, None, None)])
 
@@ -3683,7 +3592,7 @@ def welcome() -> str:
             (parent, "resource://group/"),
             (host, "resource://group/"),
         ):
-            async with app.client() as client:
+            async with connect(app) as client:
                 with self.assertRaisesRegex(McpError, "Unknown resource"):
                     await client.read_resource(base + "data")
                 self.assertEqual(await client.list_resources(), [])
@@ -3711,7 +3620,7 @@ def welcome() -> str:
         self.assertIs(app.tool(ten), ten)
         self.assertNotIn("__name__", vars(ten))
         ten.keywords["y"] = 40
-        async with app.client() as client:
+        async with connect(app) as client:
             (tool,) = await client.list_tools()
             self.assertEqual(tool.description, "Add two numbers.")
             self.assertEqual(list(tool.inputSchema["properties"]), ["x"])
@@ -3738,7 +3647,7 @@ class Bindings(unittest.IsolatedAsyncioTestCase):
                 calls.append(values)
                 return sum(values)
 
-            async with app.client() as client:
+            async with connect(app) as client:
                 schema = (await client.list_tools())[0].inputSchema["properties"][
                     "values"
                 ]
@@ -3773,7 +3682,7 @@ class Bindings(unittest.IsolatedAsyncioTestCase):
         async def render() -> str:
             raise MCP.Error("Choose a topic")
 
-        async with app.client() as client:
+        async with connect(app) as client:
             with self.assertRaisesRegex(McpError, "Document not found"):
                 await client.read_resource("docs://missing")
             with self.assertRaisesRegex(McpError, "Choose a topic"):

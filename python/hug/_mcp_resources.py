@@ -3,10 +3,10 @@
 import base64
 import json
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 from mcp import types
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from ._projection import compile_result
 
@@ -26,10 +26,10 @@ class ResourceContent:
             default = "text/plain"
         else:
             default = "application/json"
-            if isinstance(content, BaseModel):
-                content = content.model_dump(mode="json")
+            # A model keeps its declared public fields, as in every other result.
+            shape = type(content) if isinstance(content, BaseModel) else Any
             content = json.dumps(
-                compile_result(Any)(content),
+                compile_result(shape)(content),
                 allow_nan=False,
                 ensure_ascii=False,
                 separators=(",", ":"),
@@ -62,10 +62,8 @@ class ResourceResult(BaseModel):
 
     contents: list[ResourceContent]
     meta: dict | None = None
-    ttl_ms: int | None = Field(default=None, ge=0, strict=True)
-    cache_scope: Literal["public", "private"] | None = None
 
-    def __init__(self, contents, *, meta=None, ttl_ms=None, cache_scope=None):
+    def __init__(self, contents, *, meta=None):
         if isinstance(contents, ResourceContent):
             raise TypeError(
                 "contents must be str, bytes, or list of ResourceContent blocks, or a JSON value"
@@ -75,9 +73,7 @@ class ResourceResult(BaseModel):
         for i, item in enumerate(contents):
             if not isinstance(item, ResourceContent):
                 raise TypeError(f"contents[{i}] must be ResourceContent")
-        super().__init__(
-            contents=contents, meta=meta, ttl_ms=ttl_ms, cache_scope=cache_scope
-        )
+        super().__init__(contents=contents, meta=meta)
 
     def wire(self, uri):
         return _read(uri, _payload(self))
@@ -86,19 +82,13 @@ class ResourceResult(BaseModel):
 def _payload(result):
     if not isinstance(result, ResourceResult):
         raise TypeError("Expected ResourceResult")
-    hints = {}
-    if result.ttl_ms is not None:
-        hints["ttlMs"] = result.ttl_ms
-    if result.cache_scope is not None:
-        hints["cacheScope"] = result.cache_scope
     return {
         "blocks": [item._block() for item in result.contents],
         "meta": result.meta,
-        "hints": hints,
     }
 
 
-def _read(uri, payload, defaults=None, metadata=None):
+def _read(uri, payload, metadata=None):
     if metadata:
         payload = {
             **payload,
@@ -108,10 +98,7 @@ def _read(uri, payload, defaults=None, metadata=None):
             ],
         }
     contents = [_block(uri, part) for part in payload["blocks"]]
-    hints = {**(defaults or {}), **payload["hints"]}
-    if defaults is not None and "ttlMs" in hints:
-        hints.setdefault("cacheScope", "private")
-    return types.ReadResourceResult(contents=contents, _meta=payload["meta"], **hints)
+    return types.ReadResourceResult(contents=contents, _meta=payload["meta"])
 
 
 def _project_link(fn):

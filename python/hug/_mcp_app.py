@@ -162,32 +162,6 @@ def _check_file_routes(existing, additions):
                 )
 
 
-def _view_fields(view, *, resource=False):
-    if isinstance(view, str) and not resource:
-        fields = {"resourceUri": view}
-    else:
-        from .mcp_protocol import View
-
-        if not isinstance(view, (View, dict)):
-            raise ValueError("Use a View or MCP Apps metadata mapping")
-        fields = View.model_validate(view).model_dump(
-            mode="json", by_alias=True, exclude_none=True
-        )
-    if resource:
-        for key, name in (
-            ("resourceUri", "resource_uri"),
-            ("visibility", "visibility"),
-        ):
-            if key in fields:
-                raise ValueError(
-                    f"{name} cannot be set on resources. Set it on the tool instead."
-                )
-    uri = fields.get("resourceUri")
-    if uri is not None and (not re.fullmatch(r"ui://[^\s{}]+", uri)):
-        raise ValueError("Choose a concrete application ui:// URI")
-    return fields
-
-
 def _decorator_name(fn, name):
     if isinstance(fn, str):
         if name is not None:
@@ -368,7 +342,6 @@ class MCP:
         name="hug",
         instructions=None,
         *,
-        description=None,
         version=None,
         website_url=None,
         icons=None,
@@ -377,8 +350,6 @@ class MCP:
         list_page_size=None,
         client_log_level="debug",
         dereference_schemas=False,
-        cache_ttl=None,
-        cache_scope=None,
     ):
         if list_page_size is not None and (
             type(list_page_size) is not int or list_page_size < 1
@@ -389,21 +360,7 @@ class MCP:
         self.client_log_level = client_log_level
         self.list_page_size = list_page_size
         self.dereference_schemas = dereference_schemas
-        if cache_ttl is not None and (type(cache_ttl) is not int or cache_ttl <= 0):
-            raise ValueError("cache_ttl must be a positive integer")
-        if cache_scope is not None and cache_ttl is None:
-            raise ValueError("cache_scope requires cache_ttl")
-        if cache_scope not in (None, "public", "private"):
-            raise ValueError("Use private or public cache scope")
-        # Unconfigured responses are immediately stale and session-private.
-        self._hints = {
-            "ttlMs": (cache_ttl or 0) * 1000,
-            "cacheScope": cache_scope or "private",
-        }
         self.name = name
-        if description is not None and not isinstance(description, str):
-            raise TypeError("Supply a public server description as text")
-        self.description = description
         self.instructions = instructions
         if version is not None:
             from math import isfinite
@@ -421,6 +378,7 @@ class MCP:
         self.strict_input_validation = strict_input_validation
         self._lifespan = _scope(lifespan)
         self._owners = {}
+        self._names = {}
         self._children = []
         self._metadata = {}
         self._versions = {}
@@ -539,6 +497,7 @@ class MCP:
         result = copy(self)
         result._children = self._children.copy()
         result._owners = self._owners.copy()
+        result._names = self._names.copy()
         result._reserved_uris = self._reserved_uris.copy()
         result._operations = self._operations.copy()
         result._adapters = self._adapters.copy()
@@ -674,6 +633,7 @@ class MCP:
                 self._outputs[label] = published._outputs[key]
             self._metadata[kind, label] = published._metadata[kind, key]
             self._owners[kind, label] = child._owners.get((kind, key), child)
+            self._names[kind, label] = child._names.get((kind, key), key)
         self._reserved_uris.update(
             _resource_name(uri, namespace) for uri in published._reserved_uris
         )
@@ -694,6 +654,8 @@ class MCP:
         import asyncio
         from concurrent.futures import Future
         from contextlib import AsyncExitStack
+
+        from anyio import CancelScope
 
         @asynccontextmanager
         async def manage(server):
@@ -726,7 +688,9 @@ class MCP:
                 yield started.result()
             finally:
                 stopped.set_result(None)
-                await owner
+                # A cancelled connection still finishes the application's cleanup.
+                with CancelScope(shield=True):
+                    await owner
 
         return manage
 
@@ -902,8 +866,8 @@ class MCP:
                 raise ValueError(f"Duplicate MCP registration: {name!r}")
         public = dict(meta or {})
         info = {}
-        if public.keys() & {"hug", "ui"}:
-            raise ValueError("Use version=, tags= or view= for reserved metadata")
+        if "hug" in public:
+            raise ValueError("Use version= or tags= for reserved metadata")
         if tags:
             info["tags"] = sorted(set(tags))
         if version is not None:
@@ -962,7 +926,6 @@ class MCP:
         tags=(),
         icons=None,
         annotations=None,
-        view=None,
         timeout=None,
         run_in_thread=None,
         hidden=False,
@@ -974,7 +937,6 @@ class MCP:
         fn, name = _decorator_name(fn, name)
 
         def register(function):
-            display = None if view is None else _view_fields(view)
             validator = output_schema
             if (
                 output_schema is not ...
@@ -1035,23 +997,9 @@ class MCP:
                 self._dispatch_options[
                     key, None if version is None else str(version)
                 ] = (run_in_thread, timeout)
-            if view is not None:
-                self._view(
-                    _handler_name(function) if name is None else name,
-                    version,
-                    display,
-                )
             return function
 
         return register if fn is None else register(fn)
-
-    def _view(self, key, version, info, kind="tool"):
-        metadata = (
-            self._metadata[kind, key]
-            if version is None
-            else self._versions[kind, key][str(version)].metadata
-        )
-        metadata.setdefault("_meta", {})["ui"] = info
 
     def resource(
         self,
@@ -1064,7 +1012,6 @@ class MCP:
         hidden=False,
         icons=None,
         mime_type=None,
-        view=None,
         annotations=None,
         meta=None,
         version=None,
@@ -1076,9 +1023,6 @@ class MCP:
                 "The @resource decorator was used incorrectly. Supply a URI, for example @app.resource('data://items')."
             )
         parts = _mcp_uri._parts(uri)
-        if view is not None and not uri.startswith("ui://"):
-            raise ValueError("Attach view metadata to a ui:// resource")
-        display = None if view is None else _view_fields(view, resource=True)
 
         def register(fn):
             from ._signatures import shape
@@ -1115,8 +1059,6 @@ class MCP:
                 annotations=annotations,
                 **({"name": name} if name is not None else {}),
             )
-            if display is not None:
-                self._view(uri, version, display, "resource")
             return fn
 
         return register
@@ -1236,17 +1178,6 @@ class MCP:
             if fn in owner._operations:
                 schema, convert, result = owner._operations[fn]
             yield name, (plan, schema, result, convert)
-
-    def client(self, **options):
-        """Open an in-memory client. Select a version first with app.versions()."""
-        return MCPClient(self, **options)
-
-    @asynccontextmanager
-    async def session(self, **callbacks):
-        """Connect an initialized MCP SDK session over in-memory streams."""
-        async with self._connection(**callbacks) as client:
-            await client.initialize()
-            yield client
 
     @asynccontextmanager
     async def _local_server(self):
@@ -1382,8 +1313,10 @@ class MCP:
 
     async def list_tools(self):
         current = self._current.get()
-        if current and current[2] and "session_components" in current[2]:
-            return await self._session_components("list")
+        if current and current[2] and (listed := current[2].get("visible_tools")):
+            return await self.with_context(
+                lambda context: listed(context.session, self._current)
+            )
         return self._catalog()["tools"]
 
     async def list_resources(self):
@@ -1397,19 +1330,19 @@ class MCP:
 
     async def call_tool(self, name, arguments=None, *, raise_on_error=True):
         """Call one tool in a fresh in-memory session."""
-        async with self.client() as client:
+        async with MCPClient(self) as client:
             return await client.call_tool(
                 name, arguments, raise_on_error=raise_on_error
             )
 
     async def read_resource(self, uri):
         """Return the SDK resource result in a fresh in-memory session."""
-        async with self.client() as client:
+        async with MCPClient(self) as client:
             return await client.session.read_resource(uri)
 
     async def render_prompt(self, name, arguments=None):
         """Render a prompt in a fresh in-memory session."""
-        async with self.client() as client:
+        async with MCPClient(self) as client:
             return await client.get_prompt(name, arguments)
 
     def _page(self, request, items, model, field):
@@ -1429,7 +1362,6 @@ class MCP:
         end = start + size if size else len(items)
         return model(
             **{field: items[start:end]},
-            **self._hints,
             nextCursor=str(end) if end < len(items) else None,
         )
 
@@ -1536,8 +1468,6 @@ class MCP:
                 "description": plan[1][2] or None,
                 "mimeType": "application/octet-stream"
                 if plan[2] == "binary"
-                else "text/html;profile=mcp-app"
-                if uri.startswith("ui://")
                 else (
                     None
                     if plan[2] == "blocks"
@@ -1592,10 +1522,20 @@ class MCP:
                 plan, item = fixed.get(key, (None, None))
                 args = {}
                 if plan is None and key not in reserved:
+                    # A fragment cannot turn a fixed address into a template match.
+                    base = key.partition("#")[0]
+                    claimed = base in fixed or base in reserved
                     for lists, candidate, template in templates.values():
-                        bindings = _mcp_uri.match(
-                            key, _file_route(template.uriTemplate), list_params=lists
-                        )
+                        if claimed and "#" not in template.uriTemplate:
+                            continue
+                        try:
+                            bindings = _mcp_uri.match(
+                                key,
+                                _file_route(template.uriTemplate),
+                                list_params=lists,
+                            )
+                        except ValueError:
+                            raise ResourceLookupError("Unknown resource URI") from None
                         if bindings is not None:
                             if plan is not None:
                                 raise ResourceLookupError("Ambiguous resource URI")
@@ -1612,7 +1552,7 @@ class MCP:
                 if plan[2] == "binary":
                     value["blocks"][0]["mimeType"] = item.mimeType
                 if plan[2] in ("blocks", "binary"):
-                    return _read(uri, value, self._hints, metadata)
+                    return _read(uri, value, metadata)
                 text = (
                     value
                     if isinstance(value, str)
@@ -1624,7 +1564,6 @@ class MCP:
                             uri=uri, text=text, mimeType=item.mimeType, _meta=metadata
                         )
                     ],
-                    **self._hints,
                 )
 
             async def handle_read(request):
