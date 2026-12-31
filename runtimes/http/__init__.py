@@ -35,7 +35,7 @@ def application(function, *, authorize, fast=False):
         if not allowed:
             return respond(403, {"error": "Access denied."})
         method = environ["REQUEST_METHOD"]
-        path = environ["PATH_INFO"]
+        path = environ.get("PATH_INFO") or "/"
         if path == "/schema" and method == "GET":
             return respond(
                 200,

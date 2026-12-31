@@ -2,7 +2,7 @@
 
 import json
 
-from . import Busy, InputError
+from . import Busy, InputError, normalize
 from ._errors import public_correction
 
 LIMIT = 1024 * 1024
@@ -54,20 +54,24 @@ def encoder(fast=False):
     return accelerated
 
 
-def execute(binding, values, authorize):
+def execute(binding, values, authorize, *, text=False):
     try:
         if authorize() is not True:
             return 403, "Access denied."
     except Exception:  # noqa: BLE001 - never expose private handler details
         return 403, "Access denied."
     try:
-        return 200, binding.call(values)
-    except InputError as exc:
-        correction = public_correction(exc)
-        if correction and correction[0] in binding.types:
-            return 422, ": ".join(correction)
-        return 422, "Invalid input."
-    except Busy:
-        return 503, "Busy."
-    except Exception:  # noqa: BLE001 - never expose private handler details
+        value = binding.call(values, text=text)
+        if type(value) is int:
+            str(value)  # Check Python's integer digit limit before transport encoding.
+        return 200, value
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - exclude private details
+        error = normalize(exc)
+        if isinstance(error, Busy):
+            return 503, "Busy."
+        if isinstance(error, InputError):
+            correction = public_correction(error)
+            if correction and correction[0] in binding.types:
+                return 422, ": ".join(correction)
+            return 422, "Invalid input."
         return 500, "Outcome unknown. Check before retrying."

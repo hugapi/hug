@@ -1,8 +1,9 @@
 """Explicit local tools over newline-delimited MCP stdio."""
 
+import os
 import re
 import sys
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 
 from hug_core import Busy, InputError, require
 from hug_core.binding import Binding
@@ -12,6 +13,25 @@ require("@VERSION@")
 __all__ = ["Busy", "InputError", "serve"]
 
 
+@contextmanager
+def _stdio():
+    """Reserve both descriptors so child processes cannot consume or corrupt frames."""
+    sys.stdout.flush()
+    with (
+        os.fdopen(os.dup(0), "rb") as source,
+        os.fdopen(os.dup(1), "wb") as sink,
+        open(os.devnull, "rb") as empty,
+    ):
+        try:
+            os.dup2(empty.fileno(), 0)
+            os.dup2(2, 1)
+            with redirect_stdout(sys.stderr):
+                yield source, sink
+        finally:
+            os.dup2(source.fileno(), 0)
+            os.dup2(sink.fileno(), 1)
+
+
 def serve(function, *, authorize, fast=False):
     """One tool per process. Keep application prints out of the protocol stream."""
     binding = Binding(function)
@@ -19,7 +39,6 @@ def serve(function, *, authorize, fast=False):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", name):
         raise ValueError("Choose a public MCP tool name.")
     encode = encoder(fast)
-    source, sink = sys.stdin.buffer, sys.stdout.buffer
     phase = "new"
 
     def send(identifier, **payload):
@@ -29,7 +48,7 @@ def serve(function, *, authorize, fast=False):
     def error(identifier, code, message):
         send(identifier, error={"code": code, "message": message})
 
-    with redirect_stdout(sys.stderr):
+    with _stdio() as (source, sink):
         while line := source.readline(LIMIT + 1):
             if len(line) > LIMIT:
                 error(None, -32700, "Frame too large")

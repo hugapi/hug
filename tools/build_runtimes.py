@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "python/hug"
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
 MODULES = {
-    "core": ("_errors",),
+    "core": ("_errors", "_sensitive"),
     "cli": ("_command", "_argument", "_unset", "console"),
     "tui": ("_ui", "_ui_session", "_terminal_view", "tui"),
     "http": (),

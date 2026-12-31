@@ -39,6 +39,8 @@ def _host():
 def run(view, *, state=None, options=None):
     """Run a component page, or a session supplied by another host."""
     host = _host()
+    if options is None:
+        options = getattr(view, "__hug_terminal__", None)
     session = ui.session(view, state=state) if callable(view) else view
 
     def display(window):
@@ -82,19 +84,13 @@ def form(function):
                     draft[name] = entered
 
         def submit(self, screen):
-            try:
-                screen.message = str(binding.call(draft, text=True))
-            except InputError as error:
-                from hug_core._errors import public_correction
+            from contextlib import redirect_stdout
 
-                correction = public_correction(error)
-                screen.message = (
-                    ": ".join(correction)
-                    if correction and correction[0] in binding.types
-                    else "Invalid input."
-                )
-            except Exception:  # noqa: BLE001 - never expose private handler details
-                screen.message = "Outcome unknown. Check before submitting again."
+            from hug_core.wire import execute
+
+            with open(os.devnull, "w") as quiet, redirect_stdout(quiet):
+                _, result = execute(binding, draft, lambda: True, text=True)
+            screen.message = str(result)
 
         def key(self, screen, key):
             if key == "q":

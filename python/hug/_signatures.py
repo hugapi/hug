@@ -10,6 +10,11 @@ from functools import partial, reduce
 from pathlib import Path
 from types import MethodDescriptorType, ModuleType, UnionType
 
+from ._sensitive import (
+    _hide_default,  # noqa: F401 - shared adapter import
+    _sensitive,
+)
+
 if sys.version_info >= (3, 14):
     from annotationlib import Format
 
@@ -113,28 +118,6 @@ def _runtime_signature(fn, *, command_help=False) -> inspect.Signature:
         ],
         return_annotation=replacements.get("return", sig.return_annotation),
     )
-
-
-def _hide_default(name):
-    return _sensitive(name) or "key" in name.lower().replace(".", "_").split("_")
-
-
-def _sensitive(name):
-    lower = name.lower().replace(".", "_")
-    return any(
-        word in lower
-        for word in (
-            "password",
-            "token",
-            "secret",
-            "credential",
-            "api_key",
-            "apikey",
-            "passphrase",
-            "passcode",
-            "passwd",
-        )
-    ) or any(word in lower.split("_") for word in ("pin", "otp", "pwd"))
 
 
 # Stub expressions can only construct types from the vocabulary below.

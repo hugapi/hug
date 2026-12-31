@@ -6,6 +6,7 @@ import sys
 from typing import get_type_hints
 
 from . import InputError
+from ._sensitive import _hide_default
 
 KINDS = {str: "string", bool: "boolean", int: "integer"}
 
@@ -22,6 +23,22 @@ def plain(function):
         raise TypeError(
             "Supply a plain synchronous function. Use full Hug for policies."
         )
+    namespace = function.__globals__
+    if any(
+        namespace.get(key)
+        for key in (
+            "__hug_middleware__",
+            "__hug_context_factory__",
+            "__hug_delete_context__",
+            "__hug_module_hooks__",
+            "__hug_lifespans__",
+        )
+    ) or any(
+        getattr(entry, "function", None) is function
+        for key in ("__hug_bindings__", "__hug_group_entries__")
+        for entry in namespace.get(key, ())
+    ):
+        raise TypeError("Run registered functions and module hooks with full Hug.")
     for module in ("hug._argument", "hug_cli._argument"):
         declarations = sys.modules.get(module)
         if declarations and any(
@@ -43,6 +60,8 @@ class Binding:
         properties = {}
         required = []
         for name, param in inspect.signature(function).parameters.items():
+            if _hide_default(name):
+                raise TypeError("Use a custom interface for sensitive fields.")
             kind = hints.get(name)
             if (
                 param.kind not in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY)

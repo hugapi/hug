@@ -62,10 +62,14 @@ class Group:
             if command.result_policy == "print":
                 print(result)
             return 0
-        except InputError as exc:
+        except ValueError as exc:
+            from hug_core import normalize
             from hug_core._errors import public_correction
 
-            correction = public_correction(exc)
+            error = normalize(exc)
+            if not isinstance(error, InputError):
+                raise
+            correction = public_correction(error)
             if correction and correction[0] in command._order:
                 print(*correction, sep=": ", file=sys.stderr)
             else:
