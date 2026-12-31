@@ -183,6 +183,65 @@ class Scripts(unittest.TestCase):
         ):
             _scripts.file_plan(self.script, "run").script.execute()
 
+    @unittest.skipUnless(os.name == "posix", "controlling terminal")
+    def test_getpass_cannot_read_the_controlling_terminal(self):
+        self.script.write_text(
+            'import getpass\ntry: getpass.getpass()\nexcept EOFError: print("eof")'
+        )
+        # A plain pipe or an inherited PTY descriptor is insufficient. Make
+        # the launcher own a real controlling terminal before it execs Hug.
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        try:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    (
+                        "import os,sys; os.login_tty(int(sys.argv[1])); "
+                        "os.execv(sys.argv[2], sys.argv[2:])"
+                    ),
+                    str(slave),
+                    HUG,
+                    "run",
+                    "hello.py",
+                ],
+                pass_fds=(slave,),
+                cwd=self.root,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0)
+        finally:
+            os.close(slave)
+        self.assertIn(b"eof", os.read(master, 4096))
+
+    @unittest.skipUnless(os.name == "posix", "POSIX job control")
+    def test_stopped_script_cannot_block_timeout_cleanup(self):
+        self.script.write_text(
+            'import os, signal\nprint(os.getpid(), file=open("pid", "w"))\n'
+            "os.killpg(0, signal.SIGSTOP)"
+        )
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                (
+                    "from hug import _scripts; _scripts.TIMEOUT = 0.5; "
+                    "_scripts.file_plan('hello.py', 'run').script.execute()"
+                ),
+            ],
+            cwd=self.root,
+            timeout=5,
+            capture_output=True,
+            check=False,
+        )
+        self.assertIn(b"Script timed out", result.stderr)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int((self.root / "pid").read_text()), 0)
+
     @unittest.skipUnless(os.name == "posix", "POSIX signals")
     def test_cancel(self):
         self.script.write_text(

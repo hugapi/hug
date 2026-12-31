@@ -20,42 +20,41 @@ from . import _native
 LIMIT = 1024 * 1024
 TIMEOUT = 30
 
-# The watcher leads its own group before the script starts. Only the host
-# owns the write end. EOF on abrupt host death stops the whole group, even
-# if the script has not yet opened its file or has spawned more processes.
-_WATCH = """
-import os, signal
-os.read(0, 1)
-os.killpg(os.getpgrp(), signal.SIGKILL)
-"""
-
 
 @contextmanager
 def _process(argument):
-    watcher = None
-    child = None
+    # Isolate the supervisor from both the terminal and the script's group.
+    # A script stopped by job control cannot stop its own cleanup.
+    supervised = os.name == "posix"
+    command = (
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            str(Path(__file__).with_name("_script_host.py")),
+            argument,
+        ]
+        if supervised
+        else [sys.executable, "--", argument]
+    )
+    child = subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE if supervised else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=supervised,
+    )
     try:
-        if os.name == "posix":
-            watcher = subprocess.Popen(
-                [sys.executable, "-I", "-S", "-c", _WATCH],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                process_group=0,
-            )
-        child = subprocess.Popen(
-            [sys.executable, "--", argument],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            process_group=watcher.pid if watcher else None,
-        )
-        yield child, watcher
+        yield child
     finally:
-        if watcher:
-            watcher.stdin.close()
-            watcher.wait()
-        if child:
+        if child.stdin:
+            child.stdin.close()
+        else:
+            child.kill()
+        try:
+            child.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            child.kill()
             child.wait()
 
 
@@ -263,11 +262,11 @@ class Script:
         ):
             raise ValueError("Script changed. Review the new source and restart.")
         check_active()
-        with _process(self.argument) as (child, watcher):
-            return _capture(child, watcher, check_active)
+        with _process(self.argument) as child:
+            return _capture(child, check_active)
 
 
-def _capture(child, watcher, check_active):
+def _capture(child, check_active):
     done = Event()
     output = [b"", b""]
 
@@ -289,20 +288,17 @@ def _capture(child, watcher, check_active):
             finished = not any(t.is_alive() for t in readers)
             if any(len(stream) > LIMIT for stream in output):
                 raise ValueError("Script output exceeded 1 MiB per stream.")
-            if child.poll() is not None:
-                if finished:
-                    return child.returncode, *output
-                # A background descendant may still hold the pipe open.
-                if watcher:
-                    watcher.stdin.close()
+            if finished and child.poll() is not None:
+                return child.returncode, *output
             if time.monotonic() >= deadline:
                 raise ValueError("Script timed out. Check the outcome before retrying.")
             done.wait(0.025)
             done.clear()
     finally:
-        if watcher:
-            watcher.stdin.close()
-        child.kill()
+        if child.stdin:
+            child.stdin.close()
+        else:
+            child.kill()
         for thread in readers:
             if thread.is_alive():
                 thread.join(timeout=1)

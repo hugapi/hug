@@ -91,7 +91,9 @@ a running host after editing the source.
 **Trust the file before launch.** This is process isolation for trusted code.
 The child can access the same files, environment and network. Everything
 printed to stdout can be shared. Closing a client cannot undo an effect.
-On POSIX a small watcher stops the process group if the host exits.
+Closing a Flutter web tab does not cancel an accepted run. It may continue
+until completion or the 30-second limit. On POSIX a separate supervisor
+detaches the script from the terminal and stops its group if the host exits.
 Background jobs in the same group stop when the script finishes. Processes
 that detach themselves are outside that group. Windows limits cleanup to
 the direct child on normal host unwinding. Hug does not replay a call. Only use `hug serve hello.py --read-only` if
