@@ -140,6 +140,31 @@ lists these settings under `groups`, keyed by the complete command path.
 The field is absent when every group uses the defaults. Source inspection
 includes hidden groups and never calls the handlers.
 
+### Write a command guide
+
+Run `hug docs tool.py --commands` to print Markdown without importing your
+application. For a console script installed as `team`, give the guide a title
+and save it in a new file.
+
+```console
+hug docs tool.py --commands --name team --title "Team tools" --output commands.md
+```
+
+Use a literal CLI declaration with explicit commands and includes. The
+guide shows command paths, usage, arguments, options and public help text.
+Keep secrets out of that text and out of public default labels. The guide
+omits hidden inputs and leaves private string defaults out. Use
+`default_label="World"` to publish a specific label for a default.
+The destination must end in `.md` and its directory must already exist.
+Existing files are never replaced.
+
+This command covers literal named groups and a single `@hug.cli(...)`
+function called with `hug.run(function)` under a main guard. Use simple
+command names, named subgroups and one line per parameter in `Args:`.
+It does not document options supplied by callbacks or dynamic registrations.
+Rich prose supports bold, red, green and bold red. Other markup stays literal.
+Review the generated guide before sharing it.
+
 ### Run an action when no command is given
 
 Use a zero-argument function as the root default. It can be async.

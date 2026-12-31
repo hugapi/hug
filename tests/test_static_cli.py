@@ -58,6 +58,74 @@ class StaticCliTests(unittest.TestCase):
             self.assertTrue(result.stderr)
         return result
 
+    def test_command_markdown_is_static_and_redacted(self):
+        self.file.write_text(
+            SHIPPING
+            + '''
+import hug
+app = hug.CLI(cli_help="Demo", epilog="The end")
+admin = hug.CLI("admin")
+
+@admin.cli
+@hug.option("internal", hidden=True)
+def create(name: str, internal: str = "private", key: str = "secret"):
+    """Create a user <script>alert(1)</script>."""
+    raise AssertionError
+
+app.include(admin)
+''',
+            encoding="utf-8",
+        )
+        args = ("docs", "file.py", "--commands", "--name", "tool", "--title", "My CLI")
+        body = self.cli(*args).stdout
+        for text in (
+            "# My CLI",
+            "Demo",
+            "The end",
+            "tool admin create",
+            "Create a user",
+            "--key",
+        ):
+            self.assertIn(text, body)
+        for text in ("<script>", "secret", "internal", "private", "calculate_shipping"):
+            self.assertNotIn(text, body)
+        path = self.root / "commands.md"
+        saved = self.cli(*args, "--output", path.name)
+        self.assertIn("Docs saved", saved.stdout)
+        self.assertEqual(path.read_text(encoding="utf-8"), body)
+        path.write_text("keep", encoding="utf-8")
+        self.cli(*args, "--output", path.name, status=2)
+        self.assertEqual(path.read_text(encoding="utf-8"), "keep")
+        if os.name != "nt":
+            link = self.root / "link.md"
+            link.symlink_to("missing.md")
+            self.cli(*args, "--output", link.name, status=2)
+            self.assertFalse((self.root / "missing.md").exists())
+
+    def test_command_markdown_refuses_ambiguous_or_invalid_exports(self):
+        cmd = ("docs", "file.py", "--commands", "--output", "guide.md")
+        self.cli(*cmd, status=2)
+        self.file.write_text(
+            "import hug\napp = hug.CLI()\n@app.cli\ndef greet(): pass\n",
+            encoding="utf-8",
+        )
+        for args in (
+            ("--name", "unsafe;command"),
+            ("--title", "bad\nheading"),
+            ("--output", "other.md"),
+            ("--title", "--name"),
+            ("--extra",),
+        ):
+            self.cli(*cmd, *args, status=2)
+        self.cli(*cmd[:-1], "script.py", status=2)
+        self.file.write_text(
+            'import hug\napp = hug.CLI()\n@app.cli("hi;whoami")\ndef greet(): pass\n',
+            encoding="utf-8",
+        )
+        self.cli(*cmd, status=2)
+        self.assertEqual(list(self.root.glob("*.md")), [])
+        self.assertFalse((self.root / "script.py").exists())
+
     def test_script_group_bare_decorators_are_static(self):
         self.file.write_text(
             SHIPPING

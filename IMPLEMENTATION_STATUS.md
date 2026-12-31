@@ -1,5 +1,9 @@
 # Implementation status
 
+**Command guides.** `hug docs FILE.py --commands` writes Markdown to
+stdout or a new `.md` file. It reads literal CLI declarations without
+imports and accepts a console name and document title.
+
 **Prompt output.** `hug.prompt(err=False)` keeps the question and retries on
 stdout. Both default to stderr. Invalid choices stay out of retry messages.
 

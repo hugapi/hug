@@ -297,6 +297,17 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             }
         }
         ("docs", Some("--manual")) => add("--build --no-open"),
+        ("docs", Some(file)) if file.ends_with(".py") => match &context[2..] {
+            [] => add("--commands"),
+            [flag, rest @ ..] if flag == "--commands" && rest.len() % 2 == 0 => {
+                for option in ["--name", "--title", "--output"] {
+                    if !rest.iter().any(|word| word == option) {
+                        add(option);
+                    }
+                }
+            }
+            _ => {}
+        },
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),
         ("example", Some(_)) if context.len() == 2 => {
             add("--tui");

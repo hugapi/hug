@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod adaptive;
+mod command_docs;
 mod completion;
 mod data;
 mod design;
@@ -65,7 +66,7 @@ const COMMANDS: &str = "  --build-id Identify the installed core and launcher by
   check . --readability    Ask offline maintenance questions without imports
   check      Check a Python file for interface mistakes (--strict, --examples, --json)
   inspect    Read a signature or explain a file layout (--layout) without imports
-  docs       Read --manual, print Markdown for a function or preview a project
+  docs       Read --manual, print function or command Markdown or preview a project
   test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
   mcp        Offer selected trusted functions to a local MCP client over stdio
@@ -841,6 +842,9 @@ fn dispatch() -> Result<u8, String> {
     }
     if action == "docs" && Path::new(&target).is_dir() {
         return preview::run(Some(Path::new(&target)), args);
+    }
+    if action == "docs" && args.next_if(|arg| arg == "--commands").is_some() {
+        return docs::commands(Path::new(&target), args);
     }
     if ui {
         while let Some(flag) = args.next() {

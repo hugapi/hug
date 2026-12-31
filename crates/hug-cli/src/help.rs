@@ -281,10 +281,12 @@ Review with hug inspect TARGET --examples. No request is sent."
         }
         "docs" => {
             "Usage: hug docs TARGET
+       hug docs FILE.py --commands [--name NAME] [--title TITLE] [--output FILE.md]
        hug docs --manual [--no-open | --build OUTPUT]
        hug docs DIRECTORY [--examples] [--no-open | --explain | --build OUTPUT]
 Print Markdown for one function or preview a project without importing it.
 Use --examples only to include reviewed public examples in your project site.
+Use --commands to document a literal CLI without imports. Output files must be new.
 Run hug docs . --examples --explain to list affected functions without printing values.
 Guides and docstrings, including doctests, appear even without --examples.
 Read the offline Hug guides with hug docs --manual. No project needed.

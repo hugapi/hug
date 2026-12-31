@@ -749,6 +749,10 @@ to print the local URL without opening a browser, or `--build manual` to
 save an offline copy in a fresh directory. The command renders its own
 inputs in memory and never imports Python or scans your project.
 
+Use `hug docs FILE.py --commands` to print a [command guide](named-commands.md)
+from literal CLI definitions. Set `--name` for the installed program name,
+`--title` for the heading and `--output guide.md` to create a new file.
+
 `hug docs TARGET` prints Markdown for one public function. For a site,
 use `hug docs DIRECTORY [--no-open | --explain | --build OUTPUT]`.
 The preview opens a browser by default. Try `hug docs . --no-open` to

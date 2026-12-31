@@ -1,11 +1,13 @@
 //! Read a literal console composition without loading the Python application.
 //! Only follow explicit local imports. Never guess a dynamic binding.
+mod docs;
 mod standalone;
 use super::{bindings::Names, surfaces};
 use crate::{
     examples::{literal, ExampleValue},
     source,
 };
+use docs::Prose;
 use hug_core::Bounds;
 use ruff_python_ast::{Expr, ExprCall, Stmt, StmtFunctionDef};
 use ruff_text_size::{Ranged, TextRange, TextSize};
@@ -211,6 +213,7 @@ impl Reader<'_> {
         path: &Path,
         function: &StmtFunctionDef,
         selection: Selection,
+        parent: Option<&Prose>,
     ) -> Result<Value> {
         let mut inputs = input_decorators(function, &self.files[path])?;
         let mut declarations = function
@@ -256,18 +259,26 @@ impl Reader<'_> {
             .as_ref()
             .map(|(value, owner)| (value.as_str(), owner.as_str()))
             .unwrap_or(("data", "default"));
+        let mut prose = parent.map(|group| group.command(super::documentation(&function.body)));
         for cli in [original, registration].into_iter().flatten() {
             if cli.arguments.args.len() > 1
                 || cli.arguments.keywords.iter().any(|k| {
                     !matches!(
                         k.arg.as_deref(),
                         Some("result" | "defaults" | "name" | "output")
-                    )
+                    ) && !(parent.is_some()
+                        && matches!(
+                            k.arg.as_deref(),
+                            Some("help" | "epilog" | "hidden" | "markup")
+                        ))
                 })
             {
                 return Err(
                     "Inspect literal name, defaults, output and result policies only.".into(),
                 );
+            }
+            if let Some(doc) = &mut prose {
+                doc.read(cli, "help")?;
             }
             if let Some(n) = cli.arguments.find_argument_value("name", 0) {
                 command = text(n)?;
@@ -540,9 +551,11 @@ impl Reader<'_> {
         if !defaults.is_empty() {
             return Err("Unknown CLI default.".into());
         }
-        Ok(
-            json!({"name":format!("{}{command}",selection.prefix),"result":result,"result_source":source,"parameters":fields}),
-        )
+        let mut report = json!({"name":format!("{}{command}",selection.prefix),"result":result,"result_source":source,"parameters":fields});
+        if let Some(prose) = prose {
+            prose.describe(&mut report)?;
+        }
+        Ok(report)
     }
 }
 
@@ -1218,12 +1231,27 @@ fn marked_field(
 
 /// Inspect the direct function inclusions of a console entry file.
 pub fn commands(root: &Path, file: &Path) -> Result<Value> {
-    let contract = read_commands(root, file)?;
+    report(root, file, false)
+}
+
+/// Describe literal CLI help without loading the application. The report
+/// includes hidden declarations for tooling. Omit them from published pages.
+pub fn command_docs(root: &Path, file: &Path) -> Result<Value> {
+    report(root, file, true)
+}
+
+fn report(root: &Path, file: &Path, docs: bool) -> Result<Value> {
+    let contract = read_commands(root, file, docs)?;
     if let Some((_, message, hint)) = contract.errors.first() {
         return Err(format!("{message} {hint}"));
     }
     let mut report = json!({"commands":contract.commands});
-    if !contract.sections.is_empty() {
+    if docs {
+        report["groups"] = json!(contract.groups);
+        if contract.standalone {
+            report["standalone"] = json!(true);
+        }
+    } else if !contract.sections.is_empty() {
         report["groups"] = json!(contract.sections);
     }
     Ok(report)
@@ -1232,6 +1260,8 @@ pub fn commands(root: &Path, file: &Path) -> Result<Value> {
 #[derive(Default)]
 pub(super) struct Contract {
     commands: Vec<Value>,
+    groups: Vec<Value>,
+    standalone: bool,
     sections: BTreeMap<String, Section>,
     pub labels: BTreeMap<TextSize, Vec<String>>,
     pub errors: Vec<(TextRange, String, &'static str)>,
@@ -1245,7 +1275,7 @@ pub(super) fn contract(file: &Path) -> Option<Contract> {
     } else {
         path.parent()?
     };
-    read_commands(root, &path).ok()
+    read_commands(root, &path, false).ok()
 }
 
 fn policy(expr: &Expr) -> Result<&str> {
@@ -1274,6 +1304,8 @@ struct Group {
     prefix: String,
     policy: Option<(String, String)>,
     commands: Vec<Selection>,
+    docs: BTreeMap<String, Prose>,
+    standalone: bool,
     sections: BTreeMap<String, Section>,
 }
 
@@ -1316,6 +1348,15 @@ impl Group {
         if child.commands.is_empty() {
             return Ok(());
         }
+        for (path, doc) in child.docs {
+            if path.is_empty() {
+                return Err("Use a named subgroup for command documentation.".into());
+            }
+            let path = format!("{}{path}", self.prefix);
+            if self.docs.insert(path.clone(), doc).is_some() {
+                return Err(format!("Conflicting command documentation for {path}."));
+            }
+        }
         for (path, section) in child.sections {
             let path = format!("{}{path}", self.prefix);
             if self
@@ -1344,7 +1385,17 @@ impl Group {
 
 // Consume each child at its inclusion site. Reject ambiguous graphs rather
 // than guessing which application the caller intended to inspect.
-fn selections(body: &[Stmt]) -> Result<Group> {
+fn selections(body: &[Stmt], docs: bool) -> Result<Group> {
+    if docs
+        && !body.iter().filter_map(surfaces::outer).any(|call| {
+            matches!(
+                surfaces::receiver(call),
+                Some(("hug", "Group" | "CLI" | "commands"))
+            )
+        })
+    {
+        return docs::guarded_command(body);
+    }
     surfaces::hug_import(body, &mut None, false).ok_or("Expected an unambiguous import hug.")?;
     let bindings = Names::module_bindings(body);
     let mut groups = BTreeMap::<&str, Group>::new();
@@ -1388,6 +1439,11 @@ fn selections(body: &[Stmt]) -> Result<Group> {
             let section = Section::read(call)?;
             if let Some(path) = group.prefix.strip_suffix(' ') {
                 group.sections.insert(path.to_owned(), section);
+            }
+            if docs {
+                let mut prose = Prose::default();
+                prose.read(call, "cli_help")?;
+                group.docs.insert(group.prefix.trim_end().to_owned(), prose);
             }
             groups.insert(owner, group);
             continue;
@@ -1470,6 +1526,9 @@ fn selections(body: &[Stmt]) -> Result<Group> {
             add(group, call.start(), key, registration);
         }
     }
+    if docs && groups.is_empty() {
+        return Err(docs::NO_APP.into());
+    }
     if groups.len() != 1 || count == 0 || count > 512 {
         return Err("Expected one console root with 1 to 512 commands.".into());
     }
@@ -1482,7 +1541,7 @@ fn selections(body: &[Stmt]) -> Result<Group> {
     Ok(selected)
 }
 
-fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
+fn read_commands(root: &Path, file: &Path, docs: bool) -> Result<Contract> {
     let path = root.join(file);
     let mut reader = Reader {
         root,
@@ -1491,7 +1550,11 @@ fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
     };
     reader.load(&path)?;
     let body = &reader.files[&path];
-    let mut contract = standalone::read(body);
+    let mut contract = if docs {
+        Contract::default()
+    } else {
+        standalone::read(body)
+    };
     if (!contract.commands.is_empty() || !contract.errors.is_empty())
         && !body.iter().filter_map(surfaces::outer).any(|c| {
             matches!(
@@ -1502,7 +1565,11 @@ fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
     {
         return Ok(contract);
     }
-    let selected = selections(body)?;
+    let mut selected = selections(body, docs)?;
+    if docs {
+        contract.standalone = selected.standalone;
+        contract.groups = docs::groups(&mut selected.docs);
+    }
     contract.sections = selected.sections;
     contract
         .sections
@@ -1523,7 +1590,8 @@ fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
         if functions.next().is_some() {
             return Err(format!("Ambiguous command {original}."));
         }
-        let command = reader.command(&file, &function, selection)?;
+        let parent = selected.docs.get(selection.prefix.trim_end());
+        let command = reader.command(&file, &function, selection, parent)?;
         let mut flags =
             BTreeSet::from(["--help", "-h", "--version", "--completion", "--traceback"]);
         let fields = command["parameters"].as_array().unwrap();
