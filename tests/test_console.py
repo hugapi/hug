@@ -252,3 +252,72 @@ class OutputTests(unittest.TestCase):
         result = runner.invoke(["--code=1"])
         self.assertEqual((result.exit_code, result.stdout, result.stderr), (1, "", ""))
         self.assertIsInstance(result.exception, SystemExit)
+
+
+class ConfirmationTests(unittest.TestCase):
+    def test_abort_prevents_effects_and_preserves_default(self):
+        calls = []
+
+        def remove():
+            hug.console.confirm("Remove?", abort=True)
+            calls.append("removed")
+
+        runner = hug.CliRunner(remove)
+        for text in ("n\n", "\n", "maybe\nno\n", ""):
+            result = runner.invoke([], input=text)
+            self.assertEqual(result.exit_code, 1, result)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("Remove? [y/N]:", result.stderr)
+            self.assertIn("Aborted!" if text else "Input ended", result.stderr)
+        self.assertEqual(runner.invoke(["--no-input"], input="yes\n").exit_code, 1)
+        self.assertEqual(calls, [])
+        result = runner.invoke([], input="maybe\nyes\n")
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(result.stderr.count("Remove? [y/N]:"), 2)
+        self.assertEqual(calls, ["removed"])
+
+        def save():
+            print(hug.console.confirm("Save?", default=True))
+
+        result = hug.CliRunner(save).invoke([], input="\n")
+        self.assertIn("Save? [Y/n]:", result.stderr)
+        self.assertEqual(result.stdout, "True\n")
+
+    def test_prompt_echo_is_scoped_and_never_includes_masked_input(self):
+        calls = []
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        @app.cli
+        def login(
+            email: Annotated[str, hug.Option(prompt="Email", confirmation=True)],
+            password: Annotated[
+                str, hug.Option(prompt="Password", confirmation=True, hide_input=True)
+            ],
+        ):
+            calls.append((email, len(password)))
+            hug.console.confirm("Remember?")
+
+        runner = hug.CliRunner(app)
+        for echo in (True, False):
+            result = runner.invoke(
+                ["login"],
+                input="public\npublic\nprivate\nother\nsecret\nsecret\ny\n",
+                echo_prompts=echo,
+                env={"CI": None},
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertIn("do not match", result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual("Email: public" in result.stderr, echo)
+            self.assertEqual("Remember? [y/N]: y" in result.stderr, echo)
+            for value in ("private", "other", "secret"):
+                self.assertNotIn(value, result.stderr)
+            self.assertEqual(calls, ["setup", ("public", 6)])
+            calls.clear()
+        for text in ("a\nb\n", "a\na\nx\ny\nx\n", "a\na\n\n\n"):
+            result = runner.invoke(["login"], input=text, env={"CI": None})
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("Input ended", result.stderr)
+            self.assertEqual(calls, [])
+        with self.assertRaises(TypeError):
+            runner.invoke(["login"], echo_prompts="yes")

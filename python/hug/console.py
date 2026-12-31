@@ -7,6 +7,7 @@ from pathlib import Path
 
 _command_name: ContextVar[str | None] = ContextVar("hug_command_name", default=None)
 _input_enabled = ContextVar("hug_console_input", default=True)
+_echo_prompts = ContextVar("hug_echo_prompts", default=False)
 _COLORS = {
     "black": 30,
     "red": 31,
@@ -74,23 +75,34 @@ def echo(message="", *, file=None, err=False, fg=None, nl=True):
     print(message, file=stream, end="\n" if nl else "", flush=True)
 
 
+def _answer(*, err=True, hidden=False):
+    answer = input()
+    if not hidden and _echo_prompts.get():
+        echo(_diagnostic(answer), err=err)
+    return answer
+
+
+def _read(label, err):
+    if not _input_enabled.get():
+        raise CommandError("Input disabled. Supply the value explicitly.")
+    echo(label + ": ", err=err, nl=False)
+    try:
+        return _answer(err=err)
+    except EOFError:
+        raise CommandError("Input ended before the prompt was answered.") from None
+
+
 def prompt(label: str, *, default: str | None = None, choices=(), err=True) -> str:
     """Ask for text on stdin. Prompts default to stderr."""
     choices = tuple(choices)
     if choices and default is not None and default not in choices:
         raise ValueError("Choose a default from the available choices.")
-    if not _input_enabled.get():
-        raise CommandError("Input disabled. Supply the value explicitly.")
     if choices:
         label += " (" + ", ".join(choices) + ")"
     if default is not None:
         label += f" [{default}]"
     while True:
-        echo(label + ": ", err=err, nl=False)
-        try:
-            answer = input()
-        except EOFError:
-            raise CommandError("Input ended before the prompt was answered.") from None
+        answer = _read(label, err)
         if not answer and default is not None:
             return default
         if answer and (not choices or answer in choices):
@@ -98,17 +110,25 @@ def prompt(label: str, *, default: str | None = None, choices=(), err=True) -> s
         echo("Choose a listed value." if choices else "Enter a value.", err=True)
 
 
-def confirm(label: str, *, default: bool = False) -> bool:
-    """Ask a yes/no question. An explicit empty line accepts the default."""
+def confirm(label: str, *, default: bool = False, abort: bool = False) -> bool:
+    """Ask a yes/no question. With abort=True a negative answer stops the command."""
+    if type(default) is not bool or type(abort) is not bool:
+        raise TypeError("Use boolean default and abort settings.")
+    question = label + (" [Y/n]" if default else " [y/N]")
     while True:
-        answer = (
-            prompt(label + " (yes/no)", default="y" if default else "n").strip().lower()
-        )
-        if answer in ("yes", "y"):
-            return True
-        if answer in ("no", "n"):
-            return False
-        echo("Enter yes or no.", err=True)
+        answer = _read(question, True)
+        if not answer:
+            accepted = default
+        elif answer.strip().lower() in ("yes", "y"):
+            accepted = True
+        elif answer.strip().lower() in ("no", "n"):
+            accepted = False
+        else:
+            echo("Enter yes or no.", err=True)
+            continue
+        if abort and not accepted:
+            raise CommandError("Aborted!")
+        return accepted
 
 
 def config_dir(name: str, *, roaming: bool = True, force_posix: bool = False) -> str:

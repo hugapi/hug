@@ -754,7 +754,16 @@ A blank or invalid answer stops before the handler runs. Passing
 the ordinary fallback rules apply. Keep the action behind an explicit
 `if force` check.
 
-Confirmation repeats a prompt. It does not confirm values from flags or
+For a question inside a handler, use
+`hug.console.confirm("Continue?", abort=True)`. The prompt marks the
+default with a capital letter. A negative answer stops the command with
+status 1 and an abort diagnostic. Omit `abort=True` to handle the boolean
+yourself. An explicit empty line accepts the default. EOF always stops
+the command.
+
+With `confirmation=True` on an option, the user must supply the same
+nonempty value twice. A mismatch discards the pair and asks again before
+setup. EOF stops the command. This does not confirm values from flags or
 environment variables. Avoid putting secrets on command lines. Masking
 controls terminal echo only. Keep sensitive data out of return values,
 examples, explicit errors and logs. Prompts require interactive stdin and
@@ -802,7 +811,11 @@ with runner.isolated_filesystem() as folder:
 ```
 
 Use `input="answer\n"` to simulate a prompt or supply stdin. Bytes also
-work as input. Check `result.stdout_bytes` and `result.stderr_bytes` for
+work as input. The runner keeps answers private by default. Pass
+`echo_prompts=True` to `invoke` to record visible Hug prompt answers
+alongside the questions. Use only synthetic values in such tests.
+Masked prompt answers are never echoed by the runner. A handler can
+still print the value itself. Check `result.stdout_bytes` and `result.stderr_bytes` for
 exact output. Text results decode UTF-8 with replacement for invalid bytes.
 Pass
 `env={"CI": None}` to remove a variable, `cwd=folder` for an existing

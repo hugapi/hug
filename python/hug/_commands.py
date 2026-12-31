@@ -1482,12 +1482,22 @@ def _prompt(option, simulated, *, boolean=False):
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 return getpass.getpass(label + ": ", stream=sys.stderr)
         print(label + ": ", file=sys.stderr, end="", flush=True)
-        return input()
+        return console._answer(hidden=option.hide_input)
 
     try:
-        value = read(option.prompt + (" [y/n]" if boolean else ""))
-        if option.confirmation and read("Repeat for confirmation") != value:
-            raise _Usage("Confirmation did not match.")
+        while True:
+            value = read(option.prompt + (" [y/n]" if boolean else ""))
+            if not option.confirmation:
+                break
+            if not value:
+                print("Enter a value.", file=sys.stderr)
+                continue
+            repeated = read("Repeat for confirmation")
+            while not repeated:
+                repeated = read("Repeat for confirmation")
+            if repeated == value:
+                break
+            print("Error: The two entered values do not match.", file=sys.stderr)
         if boolean:
             answer = value.strip().lower()
             if answer in ("y", "yes", "true"):
@@ -2494,7 +2504,15 @@ def _dispatch(group, args, overrides, simulated, sig, inferred, default_map):
 
 
 def _run(
-    group, args, overrides, simulated, sig=None, *, inferred=None, default_map=None
+    group,
+    args,
+    overrides,
+    simulated,
+    sig=None,
+    *,
+    inferred=None,
+    default_map=None,
+    echo_prompts=False,
 ):
     args = list(args)
     diagnostic = False
@@ -2505,6 +2523,7 @@ def _run(
             simulated = None
     name_token = console._command_name.set(None)
     token = console._input_enabled.set(simulated is not None)
+    echo_token = console._echo_prompts.set(echo_prompts)
     try:
         return _dispatch(
             group, args, overrides, simulated, sig, inferred, default_map or {}
@@ -2534,6 +2553,7 @@ def _run(
         print("Command failed. Check the outcome before trying again.", file=sys.stderr)
         return 1, exc
     finally:
+        console._echo_prompts.reset(echo_token)
         console._input_enabled.reset(token)
         console._command_name.reset(name_token)
 
@@ -2619,10 +2639,20 @@ class CliRunner:
             yield Path(directory)
 
     def invoke(
-        self, args, *, input=None, env=None, cwd=None, prog_name=None, default_map=None
+        self,
+        args,
+        *,
+        input=None,
+        env=None,
+        cwd=None,
+        prog_name=None,
+        default_map=None,
+        echo_prompts=False,
     ):
         from unittest.mock import patch
 
+        if type(echo_prompts) is not bool:
+            raise TypeError("Use a boolean echo_prompts setting.")
         if default_map is not None and not isinstance(default_map, Mapping):
             raise TypeError("Supply a mapping of command defaults.")
         args = list(args)
@@ -2655,6 +2685,7 @@ class CliRunner:
                 self.overrides,
                 input is not None,
                 default_map=default_map,
+                echo_prompts=echo_prompts,
             )
             stdout.seek(0)
             stderr.seek(0)

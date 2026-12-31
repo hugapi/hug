@@ -1,5 +1,10 @@
 # Implementation status
 
+**Interactive commands.** Confirmation mismatches restart the question
+before setup, and EOF stops dispatch. `console.confirm(abort=True)`
+stops on refusal. An opt-in `echo_prompts=True` runner transcript records
+visible Hug answers while leaving masked input out.
+
 **Command order.** Live help retains registration order within a panel,
 including aliases and nested commands. Help does not run setup.
 
