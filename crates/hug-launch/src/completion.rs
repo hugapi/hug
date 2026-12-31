@@ -89,7 +89,25 @@ pub const BASH: &str = r#"_hug_complete() {
                 done ;;
             run)
                 context+=("${COMP_WORDS[2]}")
-                if [[ -d ${COMP_WORDS[2]} ]]; then
+                if [[ ${COMP_WORDS[2]} == *.py && ${COMP_WORDS[3]-} == : ]] && (( COMP_CWORD > 4 )); then
+                    # Bash may split file.py:function at its default colon break.
+                    [[ ${COMP_WORDS[4]} =~ ^[[:alpha:]][[:alnum:]_]*$ ]] || return 0
+                    context=(run "${COMP_WORDS[2]}:${COMP_WORDS[4]}")
+                elif [[ ${COMP_WORDS[2]} == *.py && ! -d ${COMP_WORDS[2]} ]]; then
+                    # A possible command path can include positional data. Use
+                    # stdin, stop at options and keep the current word local.
+                    [[ ${COMP_WORDS[2]} != *$'\n'* && ${COMP_WORDS[2]} != *$'\r'* ]] || return 0
+                    for (( i=3; i<COMP_CWORD; i++ )); do
+                        [[ ${COMP_WORDS[i]} =~ ^[[:alnum:]_][[:alnum:]_.-]*$ ]] || return 0
+                        context+=("${COMP_WORDS[i]}")
+                    done
+                    local kind=
+                    if [[ $current == -* ]]; then kind=-; fi
+                    while IFS= read -r word; do
+                        if [[ $word == "$current"* ]]; then COMPREPLY+=("$word"); fi
+                    done < <(printf '%s\n' null "${context[@]}" "$kind" | command hug completion --stdin 2>/dev/null)
+                    return 0
+                elif [[ -d ${COMP_WORDS[2]} ]]; then
                     for (( i=3; i<COMP_CWORD; i++ )); do
                         [[ ${COMP_WORDS[i]} =~ ^[[:alnum:]_-]+$ ]] || return 0
                         context+=("${COMP_WORDS[i]}")

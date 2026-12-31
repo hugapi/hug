@@ -155,6 +155,30 @@ class CommandFinishTests(unittest.TestCase):
         self.assertIsNone(result.return_value)
         self.assertNotIn("private", repr(result))
 
+    def test_stdout_policy_skips_result_hooks_and_preserves_errors(self):
+        finished = []
+        app = hug.Group(finish=finished.append, cli_result="stdout")
+
+        @app.cli
+        def show(fail: bool = False):
+            if fail:
+                raise hug.CommandError("Unable to display.")
+            print("public message")
+            return "internal value"
+
+        result = hug.test.invoke(app, "show")
+        self.assertEqual(
+            (result.exit_code, result.stdout, result.stderr),
+            (0, "public message\n", ""),
+        )
+        self.assertIsNone(result.return_value)
+        error = hug.test.invoke(app, "show", "--fail")
+        self.assertEqual((error.exit_code, error.stdout), (1, ""))
+        self.assertIn("Unable to display.", error.stderr)
+        self.assertEqual(finished, [])
+        with self.assertRaises(ValueError):
+            app.cli(output="json", result="stdout")
+
     def test_no_hook_or_runner_value_on_skipped_or_unsuccessful_dispatch(self):
         events = []
         app = hug.CLI(finish=events.append)

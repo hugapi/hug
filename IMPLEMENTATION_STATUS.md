@@ -1,5 +1,10 @@
 # Implementation status
 
+**File launcher.** Tab after `hug run team.py ` offers statically
+registered commands and their public flags without importing the file.
+For commands that print their own output, `result="stdout"` suppresses
+the returned value and keeps the command’s writes on stdout.
+
 **Repeated switches.** Paired switches on a boolean list preserve order
 and duplicates, including combined short flags. Scalar pairs still reject
 conflicting choices.

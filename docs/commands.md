@@ -805,6 +805,14 @@ the browser. Completing `hug ui --` suggests only compatible
 options. Type the path after `--page` yourself. Completion does not
 enumerate routes.
 
+For a local file with literal `@hug.cli(...)` registrations or one
+`hug.mount(app)`, try `hug run team.py ` and press Tab to list commands.
+After `hug run team.py greet --`, Tab offers the command’s public option
+names. Bash also recognizes `team.py:greet` for a plain function when
+the shell splits the selector at the colon. For dynamic registrations,
+use the application’s own completion script. File discovery reads the
+saved source without importing it and skips ambiguous declarations.
+
 Try `hug run calculate_shipping 10 --int` and press Tab. For a function with a literal speed choice, try completing
 `--speed=e` to see matching choices. Suggestions read saved Python source without starting Python.
 They skip private names and ambiguous functions. Use `hug list` to see

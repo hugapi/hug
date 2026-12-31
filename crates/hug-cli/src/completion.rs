@@ -135,6 +135,11 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         out.retain(|word| !context.contains(word));
         return out;
     }
+    if let ("run", Some(file)) = (action, target) {
+        if file.ends_with(".py") && (context.len() > 2 || !prefix.starts_with('-')) {
+            return file_commands(root, Path::new(file), &context[2..], prefix);
+        }
+    }
     if matches!(action, "run" | "serve" | "ui" | "web" | "tui" | "mcp")
         && target.is_some_and(|n| n.ends_with(".py"))
         && prefix.starts_with('-')
@@ -521,6 +526,41 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("list", None) => add("--json"),
         ("diff", _) => add("--json --strict"),
         _ => {}
+    }
+    out
+}
+
+/// Look up literal registrations only. Never infer an unregistered function
+/// as a command, or pass an apparent argument on to application discovery.
+fn file_commands(root: &Path, file: &Path, path: &[String], prefix: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    if path.len() > 32
+        || path
+            .iter()
+            .any(|word| !inert(word) || word.starts_with('-'))
+    {
+        return out;
+    }
+    let Ok(commands) = hug_source::mounted_command_flags(root, file) else {
+        return out;
+    };
+    for (name, flags) in commands {
+        let mut parts = name.split_whitespace();
+        if !path.iter().all(|word| parts.next() == Some(word.as_str())) {
+            continue;
+        }
+        if let Some(next) = parts.next() {
+            if inert(next) && !next.starts_with('-') {
+                out.insert(next.to_owned());
+            }
+        } else if prefix.starts_with('-') {
+            out.insert("--help".into());
+            out.extend(
+                flags
+                    .into_iter()
+                    .filter(|flag| inert(flag) && flag.starts_with('-')),
+            );
+        }
     }
     out
 }

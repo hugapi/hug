@@ -78,6 +78,89 @@ def quote(*, speed: Literal["day-1", "day_2", "next.day", "two days", "x=y", "hi
             ["--speed=day-1", "--speed=day_2", "--speed=next.day"],
         )
 
+    def bash_run(self, *words):
+        script = self.cli("completion", "bash").stdout
+        result = subprocess.run(
+            [
+                shutil.which("bash"),
+                "--noprofile",
+                "--norc",
+                "-c",
+                script
+                + r"""
+COMP_WORDS=(hug run "$@")
+COMP_CWORD=$(($# + 1))
+_hug_complete
+for reply in "${COMPREPLY[@]}"; do printf '%s\n' "$reply"; done
+""",
+                "bash",
+                *words,
+            ],
+            cwd=self.root,
+            env={"PATH": str(self.binary.parent), "HUG_PYTHON": "missing-python"},
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        self.assertFalse((self.root / "imported").exists())
+        self.assertEqual(result.stderr, "")
+        return result.stdout.splitlines()
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
+    def test_mounted_commands_and_flags_complete_without_imports(self):
+        self.file.write_text(
+            """from pathlib import Path
+Path("imported").touch()
+import hug
+
+app = hug.CLI()
+staff = hug.CLI("staff", hidden=True)
+
+@app.cli
+@hug.option("internal", hidden=True)
+def hello(name: str = "World", internal: str = "private"):
+    raise AssertionError
+
+@app.cli
+def bye(): ...
+
+@app.cli(hidden=True)
+def hidden(code: str = "private"): ...
+
+@staff.cli
+def reset(code: str = "private"): ...
+
+app.include(staff)
+hug.mount(app)
+""",
+            encoding="utf-8",
+        )
+        self.assertCountEqual(self.bash_run("file.py", ""), ["hello", "bye"])
+        self.assertEqual(self.bash_run("file.py", "he"), ["hello"])
+        flags = self.bash_run("file.py", "hello", "--")
+        self.assertIn("--name", flags)
+        self.assertNotIn("--internal", flags)
+        self.assertNotIn("--code", self.bash_run("file.py", "hidden", "--"))
+        self.assertNotIn("--code", self.bash_run("file.py", "staff", "reset", "--"))
+        self.file.write_text("", encoding="utf-8")
+        self.assertEqual(self.bash_run("file.py", ""), [])
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
+    def test_plain_file_selector_with_and_without_colon_word_break(self):
+        self.file.write_text(
+            """from pathlib import Path
+Path("imported").touch()
+def hello(name: str = "World"): ...
+def _private(code: str = "private"): ...
+""",
+            encoding="utf-8",
+        )
+        for selector in (("file.py:hello",), ("file.py", ":", "hello")):
+            with self.subTest(selector=selector):
+                self.assertIn("--name", self.bash_run(*selector, "--"))
+        self.assertNotIn("--code", self.bash_run("file.py", ":", "_private", "--"))
+
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
     def test_value_prefix_stays_in_shell(self):
         bash = shutil.which("bash")
@@ -107,6 +190,16 @@ _hug_complete
 COMP_WORDS=(hug run quote --token dummy)
 COMP_CWORD=4
 _hug_complete
+echo FILE_CASES >> arguments
+COMP_WORDS=(hug run file.py hello --token privatevalue --)
+COMP_CWORD=6
+_hug_complete
+COMP_WORDS=(hug run file.py hello --token=privatevalue)
+COMP_CWORD=4
+_hug_complete
+COMP_WORDS=(hug run file.py : hello --token privatevalue --)
+COMP_CWORD=7
+_hug_complete
 """,
             ],
             cwd=self.root,
@@ -114,10 +207,13 @@ _hug_complete
             check=True,
             timeout=10,
         )
+        plain, files = (self.root / "arguments").read_text().split("FILE_CASES\n")
         self.assertEqual(
-            (self.root / "arguments").read_text().splitlines(),
-            ["completion", "--", "run", "quote", "--token="] * 3,
+            plain.splitlines(), ["completion", "--", "run", "quote", "--token="] * 3
         )
+        # Neither a mounted command nor a split selector should send option
+        # values in launcher arguments while recovering the command path.
+        self.assertNotIn("privatevalue", files)
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
     def test_unsplit_assignment_respects_readline_boundary(self):

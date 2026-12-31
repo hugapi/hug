@@ -716,11 +716,11 @@ def _register(
         ):
             raise ValueError("Use parameter names and scalar values for CLI defaults.")
     overrides = MappingProxyType(values)
-    if command_result not in (None, "status", "silent", "data") or (
+    if command_result not in (None, "status", "silent", "stdout", "data") or (
         command_result is not None and output is not None
     ):
         raise ValueError(
-            "Choose one result policy ('status', 'silent', 'data') or an output formatter."
+            "Choose one result policy ('status', 'silent', 'stdout', 'data') or an output formatter."
         )
     if command_options is not None and (
         not isinstance(command_options, Mapping)
@@ -987,7 +987,7 @@ def cli(
     hidden: bool = False,
     show_extra: bool = False,
     version: str | None = None,
-    result: Literal["status", "silent", "data"] | None = None,
+    result: Literal["status", "silent", "stdout", "data"] | None = None,
 ) -> Callable[[_F], _F]:
     """Register a command. By default its name is the Python function name."""
     if version is not None and (
@@ -1477,8 +1477,8 @@ class Group:
         self.completion = completion
         self.cli_help = cli_help
         self.cli_stdout = cli_stdout
-        if cli_result not in (None, "data", "status", "silent"):
-            raise ValueError("Use cli_result='data', 'status' or 'silent'.")
+        if cli_result not in (None, "data", "status", "silent", "stdout"):
+            raise ValueError("Use cli_result='data', 'status', 'silent' or 'stdout'.")
         self.cli_result = cli_result
         if finish is not None:
             try:

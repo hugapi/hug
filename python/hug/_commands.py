@@ -3069,7 +3069,7 @@ def _check_debug_fields(names, fields, options):
 
 def _finishers(entry):
     """Prepare public result projections before the handler can have effects."""
-    if not entry.finishers or entry.command_result in ("status", "silent"):
+    if not entry.finishers or entry.command_result in ("status", "silent", "stdout"):
         return ()
     from ._projection import compile_result
 
@@ -3406,7 +3406,7 @@ def _dispatch(
                     if type(value) is not bool:
                         raise TypeError("Use result='status' with a boolean result.")
                     failed = not value
-                if entry.command_result in ("status", "silent"):
+                if entry.command_result in ("status", "silent", "stdout"):
                     silent = True
                     return None
                 if getattr(bridge, "command_status", 200) < 400:
@@ -3431,10 +3431,14 @@ def _dispatch(
                 )
                 return value
 
-        inherit = (standalone and entry.output is None) or (
-            root
-            and group.cli_stdout == "inherit"
-            and (not isinstance(group, CLI) or entry.output is None)
+        inherit = (
+            entry.command_result == "stdout"
+            or (standalone and entry.output is None)
+            or (
+                root
+                and group.cli_stdout == "inherit"
+                and (not isinstance(group, CLI) or entry.output is None)
+            )
         )
         with (
             files.dispatch(),

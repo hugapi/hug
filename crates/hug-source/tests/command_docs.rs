@@ -143,3 +143,122 @@ app.include(branch)
         .unwrap_err()
         .contains("one console root"));
 }
+
+#[test]
+fn launcher_exposes_only_visible_command_paths_and_flags() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("app.py");
+    let source = r#"
+import hug
+raise AssertionError("never import")
+@hug.cli()
+@hug.option("private", hidden=True)
+def hello(person: str, name: str = "secret", formal: bool = False, private: int = 0):
+    pass
+@hug.cli(hidden=True)
+def internal(token: str = "secret"): pass
+@hug.cli("goodbye")
+def bye(): pass
+"#;
+    let expected = BTreeMap::from([
+        (
+            "hello".to_owned(),
+            BTreeSet::from([
+                "--name".to_owned(),
+                "--formal".to_owned(),
+                "--no-formal".to_owned(),
+            ]),
+        ),
+        ("goodbye".to_owned(), BTreeSet::new()),
+    ]);
+    fs::write(root.join(file), source).unwrap();
+    assert_eq!(
+        hug_source::mounted_command_flags(root, file).unwrap(),
+        expected
+    );
+
+    let group = source
+        .replace("import hug", "import hug\napp = hug.CLI()")
+        .replace("@hug.cli", "@app.cli");
+    let mounted = format!(
+        r#"{group}
+sub = hug.CLI("private", hidden=True)
+@sub.cli
+def hidden(value: int = 1): pass
+app.include(sub)
+hug.mount(app)
+"#
+    );
+    fs::write(root.join(file), mounted).unwrap();
+    assert_eq!(
+        hug_source::mounted_command_flags(root, file).unwrap(),
+        expected
+    );
+    for other in [
+        "",
+        "hug.mount(missing)",
+        "hug.mount(app, cli=False)",
+        "hug.mount(app)\nhug.mount(app)",
+        "hug.mount(select())",
+        "hug.mount(app)\nif flag:\n    hug.mount(other)",
+        "hug.mount(app)\n@app.cli\ndef late(): pass",
+        "app = other\nhug.mount(app)",
+        "if flag:\n    hug.mount(app)",
+    ] {
+        fs::write(root.join(file), format!("{group}\n{other}\n")).unwrap();
+        assert!(
+            hug_source::mounted_command_flags(root, file).is_err(),
+            "{other}"
+        );
+    }
+}
+
+#[test]
+fn launcher_rejects_external_and_ambiguous_bindings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("project");
+    fs::create_dir(&root).unwrap();
+    let file = Path::new("app.py");
+    let source = "import hug\n@hug.cli()\ndef hello(name: str = 'world'): pass\n";
+    fs::write(dir.path().join(file), source).unwrap();
+    assert!(hug_source::mounted_command_flags(&root, Path::new("../app.py")).is_err());
+    assert!(hug_source::mounted_command_flags(&root, &dir.path().join(file)).is_err());
+    for extra in [
+        "hello = replacement",
+        "hug = other",
+        "app = hug.CLI()\nhug.mount(app)",
+    ] {
+        fs::write(root.join(file), format!("{source}{extra}\n")).unwrap();
+        assert!(
+            hug_source::mounted_command_flags(&root, file).is_err(),
+            "{extra}"
+        );
+    }
+}
+
+#[test]
+fn launcher_uses_scalar_defaults_only_for_explicit_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("cli.py");
+    let root = dir.path();
+    let app = "import hug\n@hug.cli()\ndef hello(name='World', formal=False): pass\n";
+    fs::write(root.join(file), app).unwrap();
+    let commands = hug_source::mounted_command_flags(root, file).unwrap();
+    assert_eq!(
+        commands["hello"]
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["--formal", "--name", "--no-formal"]
+    );
+    for other in [
+        app.replace("'World'", "factory()"),
+        app.replace("@hug.cli()", ""),
+    ] {
+        fs::write(root.join(file), other).unwrap();
+        assert!(hug_source::mounted_command_flags(root, file).is_err());
+    }
+}

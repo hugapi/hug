@@ -42,6 +42,11 @@ def show(item: Annotated[str, hug.Argument(help="Item to show")]):
 def invalid(value: Annotated[str, hug.Argument(), hug.Option("-v")]):
     Path("called").touch()
 
+@hug.cli(result="stdout")
+def greet(name="World", formal=False):
+    print("Good morning" if formal else "Hello", name)
+    return "not printed"
+
 @hug.cli()
 def legacy():
     print("progress")
@@ -102,6 +107,15 @@ def legacy():
         error = self.cli("run", "team.py", "invalid", "text", status=2)
         self.assertIn("value: declare only one Argument or Option", error)
         self.assertFalse((self.root / "called").exists())
+
+    def test_command_owns_stdout_without_a_rendered_result(self):
+        args = ("run", "team.py", "greet")
+        self.assertEqual(self.cli(*args), "Hello World\n")
+        self.assertEqual(
+            self.cli(*args, "--name", "Ada", "--formal"), "Good morning Ada\n"
+        )
+        self.assertIn("--name", self.cli(*args, "--help"))
+        self.assertIn("--name", self.cli(*args, "--name", status=2))
 
     def test_legacy_stdout_is_unchanged(self):
         self.assertEqual(self.cli("run", "team.py", "legacy"), "progress\nnull\n")

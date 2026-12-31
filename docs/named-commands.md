@@ -1357,6 +1357,24 @@ Redirected output stays plain. `NO_COLOR` and `TERM=dumb` disable color.
 This applies to named group commands, including mounted ones. Plain
 `@hug.cli` commands under `hug run` still print `null` for `None`.
 
+If the function prints its own output, use `result="stdout"`. For example,
+save this as `team.py` and run `hug run team.py greet --name Ada`.
+
+```python
+import hug
+
+
+@hug.cli(result="stdout")
+def greet(name="World"):
+    print(f"Hello {name}!")
+```
+
+This prints just `Hello Ada!`. The command and its setup share stdout.
+Keep diagnostics on stderr and keep private data out of those writes.
+Hug discards the return value after projection and skips result hooks.
+Use `cli_result="stdout"` for a whole group. As with other result policies,
+a command can override the group default. Direct Python calls are unchanged.
+
 Status 0 means success, 1 application failure or denial, 2 usage error,
 75 an explicit busy refusal and 130 interruption. Check the outcome after
 a failure before retrying a write.

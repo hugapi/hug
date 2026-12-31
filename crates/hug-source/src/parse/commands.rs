@@ -54,6 +54,7 @@ fn value(expr: &Expr) -> Result<Value> {
 struct Reader<'a> {
     root: &'a Path,
     entry: &'a Path,
+    view: View,
     files: BTreeMap<PathBuf, Vec<Stmt>>,
 }
 
@@ -318,10 +319,23 @@ impl Reader<'_> {
             let annotation = param
                 .parameter
                 .annotation()
-                .ok_or("Annotate each command parameter.")?;
+                .ok_or("Annotate each command parameter.");
             let decorator = inputs.remove(key);
             let mut rule = None;
-            let mut field = if let Some((Input::Marker(kind), call)) = decorator {
+            let mut field = if self.view == View::Launcher
+                && annotation.is_err()
+                && decorator.is_none()
+            {
+                // Infer only the switch shape of a literal scalar default.
+                // A factory, arbitrary expression or untyped required argument
+                // cannot establish a safe public option for the launcher.
+                let ty = param
+                    .default()
+                    .and_then(super::literal)
+                    .ok_or("Use a scalar default or annotate the command parameter.")?;
+                json!({"type":ty,"nullable":false})
+            } else if let Some((Input::Marker(kind), call)) = decorator {
+                let annotation = annotation?;
                 let body = &self.files[path];
                 // Do not silently replace an Annotated alias with decorator metadata.
                 if name(annotation).is_some_and(|label| {
@@ -362,13 +376,13 @@ impl Reader<'_> {
                     return Err(format!("{key}: declare the typed default in Python."));
                 }
                 // Positionality follows the Python signature below.
-                let (base, nullable) = optional_base(annotation);
+                let (base, nullable) = optional_base(annotation?);
                 let ty = name(base)
                     .filter(|label| direct_type(label, &self.files[path]))
                     .ok_or("Annotate a parser with its direct result type.")?;
                 json!({"type":ty,"nullable":nullable,"parser":true})
             } else {
-                let (field, bounds) = self.field(path, annotation)?;
+                let (field, bounds) = self.field(path, annotation?)?;
                 rule = bounds;
                 field
             };
@@ -389,7 +403,7 @@ impl Reader<'_> {
                 return Err(format!("{key}: file streams require explicit input."));
             }
             if let Some((Input::Bounds(expr), _)) = decorator {
-                let scalar = name(annotation)
+                let scalar = name(annotation?)
                     .filter(|ty| {
                         matches!(*ty, "int" | "float")
                             && Names::module_bindings(&self.files[path]).unbound(ty)
@@ -604,6 +618,19 @@ fn validate_stem(fields: &[Value], target: &Value, source: &str) -> Result<()> {
         return Err("Use a public file or path option as the suggest_stem source.".into());
     }
     Ok(())
+}
+
+fn field_flags(field: &Value) -> impl Iterator<Item = &str> {
+    ["flag", "short", "null", "negative", "negative_short"]
+        .iter()
+        .filter_map(|key| field[key].as_str())
+        .chain(
+            field["aliases"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str),
+        )
 }
 
 /// The binder keeps canonical names even for positional inputs and renamed
@@ -1292,22 +1319,55 @@ fn marked_field(
 
 /// Inspect the direct function inclusions of a console entry file.
 pub fn commands(root: &Path, file: &Path) -> Result<Value> {
-    report(root, file, false)
+    report(root, file, View::Inspect)
 }
 
 /// Describe literal CLI help without loading the application. The report
 /// includes hidden declarations for tooling. Omit them from published pages.
 pub fn command_docs(root: &Path, file: &Path) -> Result<Value> {
-    report(root, file, true)
+    report(root, file, View::Docs)
 }
 
-fn report(root: &Path, file: &Path, docs: bool) -> Result<Value> {
-    let contract = read_commands(root, file, docs)?;
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Inspect,
+    Docs,
+    Launcher,
+}
+
+/// Read only command paths and option spellings published by a Python file.
+/// A group used by a script or an imported library need not be mounted in
+/// the file's CLI. Never advertise it based solely on its declaration.
+pub fn mounted_command_flags(
+    root: &Path,
+    file: &Path,
+) -> Result<BTreeMap<String, BTreeSet<String>>> {
+    let report = report(root, file, View::Launcher)?;
+    let mut visible = BTreeMap::new();
+    for command in report["commands"].as_array().unwrap() {
+        if command["hidden"] != false {
+            continue;
+        }
+        let flags = command["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|field| field["hidden"] != true && field["positional"] == false)
+            .flat_map(field_flags)
+            .map(str::to_owned)
+            .collect();
+        visible.insert(command["name"].as_str().unwrap().to_owned(), flags);
+    }
+    Ok(visible)
+}
+
+fn report(root: &Path, file: &Path, view: View) -> Result<Value> {
+    let contract = read_commands(root, file, view)?;
     if let Some((_, message, hint)) = contract.errors.first() {
         return Err(format!("{message} {hint}"));
     }
     let mut report = json!({"commands":contract.commands});
-    if docs {
+    if view != View::Inspect {
         report["groups"] = json!(contract.groups);
         if contract.standalone {
             report["standalone"] = json!(true);
@@ -1336,12 +1396,12 @@ pub(super) fn contract(file: &Path) -> Option<Contract> {
     } else {
         path.parent()?
     };
-    read_commands(root, &path, false).ok()
+    read_commands(root, &path, View::Inspect).ok()
 }
 
 fn policy(expr: &Expr) -> Result<&str> {
     match text(expr)? {
-        value @ ("data" | "status" | "silent") => Ok(value),
+        value @ ("data" | "status" | "silent" | "stdout") => Ok(value),
         _ => Err("Unknown command result policy.".into()),
     }
 }
@@ -1446,8 +1506,9 @@ impl Group {
 
 // Consume each child at its inclusion site. Reject ambiguous graphs rather
 // than guessing which application the caller intended to inspect.
-fn selections(body: &[Stmt], docs: bool) -> Result<Group> {
-    if docs
+fn selections(body: &[Stmt], view: View) -> Result<Group> {
+    let docs = view != View::Inspect;
+    if view == View::Docs
         && !body.iter().filter_map(surfaces::outer).any(|call| {
             matches!(
                 surfaces::receiver(call),
@@ -1460,8 +1521,33 @@ fn selections(body: &[Stmt], docs: bool) -> Result<Group> {
     surfaces::hug_import(body, &mut None, false).ok_or("Expected an unambiguous import hug.")?;
     let bindings = Names::module_bindings(body);
     let mut groups = BTreeMap::<&str, Group>::new();
+    let mut mounted = None;
+    let mut direct = Group::default();
     let mut count = 0;
     for stmt in body {
+        if view == View::Launcher
+            && ruff_python_ast::helpers::any_over_stmt(
+                stmt,
+                |e| matches!(e, Expr::Attribute(attr) if attr.attr.as_str() == "mount" && name(&attr.value) == Some("hug")),
+            )
+        {
+            let call = surfaces::outer(stmt)
+                .filter(|c| member(c, "mount") == Some("hug"))
+                .ok_or("Expected a top-level hug.mount(app).")?;
+            let [arg] = call.arguments.args.as_ref() else {
+                return Err("Expected hug.mount(app).".into());
+            };
+            let owner = name(arg).ok_or("Expected a literal command group.")?;
+            if !matches!(stmt, Stmt::Expr(_))
+                || mounted.is_some()
+                || !groups.contains_key(owner)
+                || !call.arguments.keywords.is_empty()
+            {
+                return Err("Expected one unambiguous hug.mount(app).".into());
+            }
+            mounted = Some((owner, call.start()));
+            continue;
+        }
         if let Some(owner) = surfaces::group_name(stmt, &bindings) {
             let call = surfaces::outer(stmt).unwrap();
             if member(call, "commands") == Some("hug") {
@@ -1534,6 +1620,15 @@ fn selections(body: &[Stmt], docs: bool) -> Result<Group> {
                     }
                     continue;
                 };
+                if view == View::Launcher && member(call, "cli") == Some("hug") {
+                    add(
+                        &mut direct,
+                        call.start(),
+                        f.name.as_str(),
+                        Registration::Include,
+                    );
+                    count += 1;
+                }
                 if let Some(group) = member(call, "cli").and_then(|o| groups.get_mut(o)) {
                     add(
                         group,
@@ -1587,6 +1682,23 @@ fn selections(body: &[Stmt], docs: bool) -> Result<Group> {
             add(group, call.start(), key, registration);
         }
     }
+    if view == View::Launcher {
+        if !direct.commands.is_empty() {
+            if !groups.is_empty() || mounted.is_some() {
+                return Err("Use direct commands or one mounted group.".into());
+            }
+            // Reuse the same visibility and field checks as a group root.
+            groups.insert("hug", direct);
+        } else {
+            let (owner, start) = mounted.ok_or("Expected a mounted command group.")?;
+            if !groups
+                .get(owner)
+                .is_some_and(|root| root.commands.iter().all(|c| c.start < start))
+            {
+                return Err("Register commands before mounting the root group.".into());
+            }
+        }
+    }
     if docs && groups.is_empty() {
         return Err(docs::NO_APP.into());
     }
@@ -1602,11 +1714,20 @@ fn selections(body: &[Stmt], docs: bool) -> Result<Group> {
     Ok(selected)
 }
 
-fn read_commands(root: &Path, file: &Path, docs: bool) -> Result<Contract> {
+fn read_commands(root: &Path, file: &Path, view: View) -> Result<Contract> {
+    let docs = view != View::Inspect;
     let path = root.join(file);
+    if view == View::Launcher
+        && (path.extension().is_none_or(|ext| ext != "py")
+            || !path.starts_with(root)
+            || path.canonicalize().as_ref().ok() != Some(&path))
+    {
+        return Err("Select a local Python source file.".into());
+    }
     let mut reader = Reader {
         root,
         entry: &path,
+        view,
         files: BTreeMap::new(),
     };
     reader.load(&path)?;
@@ -1626,7 +1747,7 @@ fn read_commands(root: &Path, file: &Path, docs: bool) -> Result<Contract> {
     {
         return Ok(contract);
     }
-    let mut selected = selections(body, docs)?;
+    let mut selected = selections(body, view)?;
     if docs {
         contract.standalone = selected.standalone;
         contract.groups = docs::groups(&mut selected.docs);
@@ -1674,17 +1795,7 @@ fn read_commands(root: &Path, file: &Path, docs: bool) -> Result<Contract> {
                     "Use short, aliases or Literal for portable declarations.",
                 ));
             }
-            for flag in ["flag", "short", "null", "negative", "negative_short"]
-                .iter()
-                .filter_map(|key| field[key].as_str())
-                .chain(
-                    field["aliases"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str),
-                )
-            {
+            for flag in field_flags(field) {
                 if hidden.contains(flag) || !flags.insert(flag) {
                     return Err(format!("Conflicting command option {flag}."));
                 }
