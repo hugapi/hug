@@ -184,14 +184,11 @@ class Scripts(unittest.TestCase):
             _scripts.file_plan(self.script, "run").script.execute()
 
     @unittest.skipUnless(os.name == "posix", "POSIX supervision")
-    def test_supervisor_without_waitid(self):
+    def test_kqueue_supervisor(self):
         from hug import _script_host
 
-        with (
-            patch.object(_script_host, "os", spec=[]),
-            patch.object(_script_host, "select") as events,
-        ):
-            queue = events.kqueue.return_value.__enter__.return_value
+        with patch.object(_script_host, "select") as events:
+            queue = events.kqueue.return_value
             queue.control.side_effect = [[object()], ProcessLookupError()]
             for _ in range(2):
                 _script_host._watch(123)
@@ -205,6 +202,7 @@ class Scripts(unittest.TestCase):
                 fflags=events.KQ_NOTE_EXIT,
             )
             self.assertEqual(queue.control.call_count, 2)
+            self.assertEqual(queue.close.call_count, 2)
 
     @unittest.skipUnless(os.name == "posix", "POSIX supervision")
     def test_darwin_zombie_group_preserves_status(self):
@@ -218,10 +216,11 @@ class Scripts(unittest.TestCase):
             patch.object(subprocess, "Popen") as launch,
         ):
             child = launch.return_value
-            child.poll.return_value = child.wait.return_value = 7
+            child.wait.return_value = 7
             self.assertEqual(_script_host.main("hello.py"), 7)
-            child.poll.return_value = None
-            with self.assertRaises(PermissionError):
+            child.wait.assert_any_call(timeout=1)
+            child.wait.side_effect = subprocess.TimeoutExpired("hello.py", 1)
+            with self.assertRaises(subprocess.TimeoutExpired):
                 _script_host.main("hello.py")
 
     @unittest.skipUnless(os.name == "posix", "controlling terminal")

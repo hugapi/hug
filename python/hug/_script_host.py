@@ -1,5 +1,6 @@
 """Standalone POSIX script supervisor. Run isolated, without site or Hug imports."""
 
+import contextlib
 import os
 import select
 import signal
@@ -9,15 +10,15 @@ import sys
 
 def _watch(pid):
     # Keep the leader unreaped until after killpg to prevent PID reuse.
-    if hasattr(os, "waitid"):
+    if not hasattr(select, "kqueue"):
         while not select.select([0], [], [], 0.01)[0]:
             if os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
                 return
         return
 
-    # Older macOS Python builds expose kqueue but lack waitid. Watch
-    # both child exit and host disconnect without consuming either.
-    with select.kqueue() as queue:
+    # Darwin can report stopped children even with WEXITED. Watch
+    # only exits and host disconnects on all kqueue platforms.
+    with contextlib.closing(select.kqueue()) as queue:
         events = [
             select.kevent(0, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD),
             select.kevent(
@@ -53,9 +54,10 @@ def main(argument):
             pass
         except PermissionError:
             # Darwin reports EPERM for a group containing only zombies.
-            # Reap only after killpg and reject a failure on a live leader.
-            if sys.platform != "darwin" or child.poll() is None:
+            # NOTE_EXIT may precede the point at which wait can reap it.
+            if sys.platform != "darwin":
                 raise
+            child.wait(timeout=1)
         status = child.wait()
     return status if status >= 0 else 128 - status
 
