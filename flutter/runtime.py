@@ -2302,7 +2302,9 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         view = getattr(binding.function, "__hug_view__", None)
         if view is not None and session.widget_host == "flutter":
             if COMPONENT_VERSION != 1 or not hasattr(hug.ui, "windows"):
-                raise Unsupported("Install matching hug[ui] wheels with component version 1.")
+                raise Unsupported(
+                    "Install matching hug[ui] wheels with component version 1."
+                )
             session.windows = hug.ui.windows(view, state=binding.function.__hug_state__)
             return
         if params:
