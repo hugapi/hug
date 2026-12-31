@@ -3,10 +3,10 @@
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
 
+from arithmetic import add, divide, multiply, subtract
+
 import hug
 from hug import ui
-
-from arithmetic import add, divide, multiply, subtract
 
 OPERATIONS = {"+": add, "−": subtract, "×": multiply, "÷": divide}
 KEYS = {
@@ -55,6 +55,7 @@ class Calculator:
                 with localcontext(prec=16):
                     self.calculate(key)
             except (ArithmeticError, hug.InputError):
+                self.operator = ""
                 self.entry = "Error"
 
     def calculate(self, key):
@@ -131,7 +132,9 @@ def keypad(calc, modern=False):
 
 
 @ui.page(
-    "/", state=Calculator, fallback="Use hug ui app.py --page / or the arithmetic.py commands."
+    "/",
+    state=Calculator,
+    fallback="Use hug ui app.py --page / or the arithmetic.py commands.",
 )
 def classic(calculator):
     return keypad(calculator)

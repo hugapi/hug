@@ -68,7 +68,7 @@ CLIENT = [
 ]
 GENERATED = {
     "hug_flutter/__init__.py": (
-        f'PROTOCOL_TAG = "{PROTOCOL_TAG}"\nREVIEWED_NUMERIC_FOCUS = True\n'
+        f'PROTOCOL_TAG = "{PROTOCOL_TAG}"\nREVIEWED_NUMERIC_FOCUS = True\nCOMPONENT_VERSION = 1\n'
     ).encode(),
     f"{INFO}/WHEEL": (
         f"Wheel-Version: 1.0\nRoot-Is-Purelib: false\nTag: {TAG}\n"

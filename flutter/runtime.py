@@ -24,11 +24,13 @@ import hug
 from hug import rendering
 from hug.rendering import ProjectionError, bindings
 
+COMPONENT_VERSION = 1
 ROOT = Path(__file__).resolve().parent
 if __name__ == "__main__" and __package__ == "hug":
     import hug_flutter
 
     ROOT = Path(hug_flutter.__file__).resolve().parent
+    COMPONENT_VERSION = getattr(hug_flutter, "COMPONENT_VERSION", None)
 LIMIT = 65536
 EXAMPLE_AUTHOR_VERSION = 1
 _json_fields = ContextVar("json_fields", default=None)
@@ -2296,6 +2298,8 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             return
         view = getattr(binding.function, "__hug_view__", None)
         if view is not None and session.widget_host == "flutter":
+            if COMPONENT_VERSION != 1 or not hasattr(hug.ui, "windows"):
+                raise Unsupported("Install matching hug[ui] wheels with component version 1.")
             session.windows = hug.ui.windows(view)
             return
         if params:

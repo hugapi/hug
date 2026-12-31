@@ -1,6 +1,7 @@
 """Try hug run arithmetic.py add 2 3 or hug dev arithmetic.py."""
 
 from decimal import Decimal
+
 import hug
 
 

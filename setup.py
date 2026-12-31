@@ -22,6 +22,19 @@ checker = runpy.run_path(str(ROOT / "tools/check_wheel.py"))
 class ApplicationSources(build_py):
     """Package the same session bridge for terminals without a graphical client."""
 
+    def run(self):
+        super().run()
+        target = Path(self.build_lib) / "hug" / "_flutter_sources"
+        target.mkdir(parents=True, exist_ok=True)
+        for name in (
+            "lib/components.dart",
+            "lib/browser.dart",
+            "lib/pipe.dart",
+            "web/index.html",
+            "web/launch.js",
+        ):
+            self.copy_file(str(ROOT / "flutter" / name), str(target / Path(name).name))
+
     def find_package_modules(self, package, package_dir):
         modules = super().find_package_modules(package, package_dir)
         if package == "hug":

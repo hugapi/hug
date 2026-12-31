@@ -45,7 +45,7 @@ def home(activity):
             ),
             ui.clock(
                 elapsed=int(monotonic() - activity.started),
-                key=active,
+                key="timer-" + active,
                 style=ui.Style(size=38, color=PINE),
             )
             if active
