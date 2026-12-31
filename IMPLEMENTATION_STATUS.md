@@ -1,5 +1,11 @@
 # Implementation status
 
+**Completion checks.** `--completion SHELL --stdin` queries the installed
+native engine with the same public snapshot used by the shell. Repeated
+text options can set `suggest_once=True` to omit previous selections
+across aliases. Explicit duplicates still reach the handler. Interactive
+Tab retains the static export and never calls application code.
+
 **One-shot command tests.** `hug.test.invoke(main, "Ada Lovelace")`
 passes each argument unchanged through the existing runner. It keeps
 separate streams and exit status, including on failure. This removes

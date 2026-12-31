@@ -912,6 +912,44 @@ it fits the same format. Use up to 240 ASCII letters, digits, spaces or
 `.,!?_:/-` in a description. Words may include colons and slashes between
 segments. Case-insensitive choices retain their declared spelling.
 
+For a repeated text option, `suggest_once=True` omits hints already
+selected under any alias of that option. It does not prohibit duplicate
+arguments or limit the accepted values.
+
+```python
+from typing import Annotated
+
+import hug
+
+
+def invite(
+    name: Annotated[
+        list[str] | None,
+        hug.Option("-n", suggest=["Camila", "Carlos"], suggest_once=True),
+    ] = None,
+):
+    for person in name or ():
+        print(f"Hello {person}")
+
+
+result = hug.test.invoke(
+    invite, "--completion", "bash", "--stdin", input="-n\nCamila\n--name\nC\n"
+)
+assert result.exit_code == 0, result.stderr
+assert result.stdout == "Carlos\n"
+```
+
+To check a trusted installed command without loading a shell script,
+pipe one word per line, omitting the program name. Finish with the
+current prefix, using a blank line for an empty prefix. For example,
+`printf '%s\n' -n Camila --name C | invite --completion bash --stdin`.
+Bash lists words. The other shells include optional tab-separated
+descriptions. This checks the native suggestions before shell-specific
+quoting and word splitting. It uses the installed Hug executable and
+limits the snapshot and request together to 1 MiB. Running the application
+for this explicit check executes its module-level code. Keep using the
+generated script for Tab so the shell never reloads the application.
+
 File parameters, `Path` parameters and
 `hug.Option(path=True)` on text suggest relative file names. The completion
 script expects the command path first and omits root callback options.

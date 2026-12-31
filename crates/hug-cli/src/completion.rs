@@ -584,6 +584,9 @@ enum Choices {
         descriptions: BTreeMap<String, String>,
         #[serde(default)]
         ignore_case: bool,
+        // All spellings of one repeated option share a public flag.
+        #[serde(default)]
+        once: Option<String>,
     },
 }
 
@@ -707,17 +710,45 @@ fn app_words(
             continue;
         }
         let mut positional = 0;
-        let mut pending = None;
+        let mut pending: Option<&Choices> = None;
+        let mut used = BTreeSet::new();
         let mut options = true;
-        for arg in &context[parts.len()..] {
-            if pending.take().is_some() {
+        let mut args = context[parts.len()..].iter().peekable();
+        while let Some(arg) = args.next() {
+            if let Some(choices) = pending.take() {
+                if let Choices::Detailed {
+                    once: Some(key), ..
+                } = choices
+                {
+                    used.insert((key.as_str(), arg.as_str()));
+                }
                 continue;
             }
             if options && arg == "--" {
                 options = false;
             } else if options && arg.starts_with('-') {
-                if !arg.contains('=') {
-                    pending = command.flags.get(arg).and_then(Option::as_ref);
+                // Support --flag=value, Bash's split equals, and -fvalue.
+                let (flag, attached) = if let Some(pair) = arg.split_once('=') {
+                    (pair.0, Some(pair.1))
+                } else if !arg.starts_with("--") && arg.len() > 2 && arg.is_char_boundary(2) {
+                    (&arg[..2], Some(&arg[2..]))
+                } else {
+                    (arg.as_str(), None)
+                };
+                if let Some(Some(choices)) = command.flags.get(flag) {
+                    if let Some(value) = attached {
+                        if let Choices::Detailed {
+                            once: Some(key), ..
+                        } = choices
+                        {
+                            used.insert((key.as_str(), value));
+                        }
+                    } else {
+                        if args.peek().is_some_and(|word| word.as_str() == "=") {
+                            args.next();
+                        }
+                        pending = Some(choices);
+                    }
                 }
             } else {
                 positional += 1;
@@ -736,16 +767,20 @@ fn app_words(
             }
         }
         if let Some(choices) = pending.or_else(|| command.positional.get(positional)) {
-            let (words, labels, ignore_case) = match choices {
-                Choices::Words(words) => (words, None, false),
+            let (words, labels, ignore_case, once) = match choices {
+                Choices::Words(words) => (words, None, false, None),
                 Choices::Detailed {
                     words,
                     descriptions,
                     ignore_case,
-                } => (words, Some(descriptions), *ignore_case),
+                    once,
+                } => (words, Some(descriptions), *ignore_case, once.as_deref()),
             };
             let folded = ignore_case.then(|| value.to_ascii_lowercase());
             for choice in words {
+                if once.is_some_and(|key| used.contains(&(key, choice.as_str()))) {
+                    continue;
+                }
                 if choice == "/" {
                     paths(root, value, &attach, &mut out);
                 } else if choice.split(['/', ':']).all(inert)

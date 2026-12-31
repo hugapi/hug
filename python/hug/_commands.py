@@ -951,6 +951,8 @@ def _plan(function, bridge, entry=None, sig=None):
                 )
             ):
                 raise _Usage(f"{key}: use a check on a plain scalar option.")
+            if hint.suggest_once and kind != "strings":
+                raise _Usage(f"{key}: suggest_once requires a repeated text option.")
             if hint.suggest and (
                 kind not in ("str", "strings")
                 or hint.path
@@ -1444,7 +1446,9 @@ def _help(
     if version is not None:
         flags.append("  --version  Show the application version.")
     if standalone:
-        flags.append("  --completion SHELL  Print a completion script.")
+        flags.append(
+            "  --completion SHELL [--stdin]  Print a completion script or query suggestions."
+        )
     usage = []
     for key, kind, _, _, keyword, nullable, required in fields:
         option = options.get(key)
@@ -1743,7 +1747,38 @@ def _arguments(
     return tokens + args[stop:]
 
 
-def _completion(paths, prog, shell):
+def _query_completion(manifest, shell):
+    """Send the same bounded public snapshot and words as the shell adapters."""
+    import subprocess
+
+    from .docs import _executable
+
+    if not console._input_enabled.get() or sys.stdin is None or sys.stdin.isatty():
+        raise _Usage("Pipe one completion word per line to --stdin.")
+    limit = 1_048_576  # hug completion --stdin caps the complete frame at 1 MiB.
+    words = sys.stdin.read(limit + 1)
+    if not words or "\x00" in words or "\r" in words:
+        raise _Usage("Supply one word per line. Use a blank line for an empty prefix.")
+    request = (manifest + "\n" + words).encode("utf-8")
+    if len(request) > limit:
+        raise _Usage("Completion request exceeds 1 MiB.")
+    try:
+        args = [_executable(), "completion", "--stdin"]
+        if shell != "bash":
+            args.append("--descriptions")
+        result = subprocess.run(
+            args, input=request, capture_output=True, timeout=10, check=True
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise console.CommandError(
+            "Cannot query the installed Hug executable."
+        ) from None
+    if not result.stdout:
+        return 0
+    return _output(result.stdout.decode("utf-8").removesuffix("\n"))
+
+
+def _completion(paths, prog, shell, *, query=False):
     """Export public choices once. No app discovery or execution on Tab."""
 
     def inert(word):
@@ -1781,8 +1816,13 @@ def _completion(paths, prog, shell):
                             else:
                                 word = item
                             choices.append(word)
-                        if labels:
+                        if labels or option.suggest_once:
                             choices = {"words": choices, "descriptions": labels}
+                            if option.suggest_once:
+                                # All aliases share a public spelling, never a private Python name.
+                                choices["once"] = (
+                                    option.names or ("--" + key.replace("_", "-"),)
+                                )[0]
                     elif option.path or key in files:
                         choices = ["/"]
                 if not _named(kind, keyword, nullable, required, option):
@@ -1815,14 +1855,13 @@ def _completion(paths, prog, shell):
                 if re.fullmatch(r"[A-Za-z0-9 .,!?_:/-]{1,240}", summary):
                     command["description"] = summary
             commands[" ".join(path)] = command
-    script = _native.completion_script(
-        shell, prog.removesuffix(".exe"), json.dumps(commands, sort_keys=True)
-    )
+    manifest = json.dumps(commands, sort_keys=True)
+    script = _native.completion_script(shell, prog.removesuffix(".exe"), manifest)
     if not script:
         raise _Usage(
             "Use --completion bash, zsh, fish or powershell on a named console script."
         )
-    return _output(script)
+    return _query_completion(manifest, shell) if query else _output(script)
 
 
 def _root_options(callback):
@@ -1929,7 +1968,9 @@ def _select(paths, args, prog, flags, group, root_panels):
                 _output("\nOptions:", "  -h, --help  Show this help.", sep="\n")
             if not depth:
                 if not group or group.completion:
-                    flags.append("  --completion SHELL  Print a completion script.")
+                    flags.append(
+                        "  --completion SHELL [--stdin]  Print a completion script or query suggestions."
+                    )
                 _output(
                     "\nOptions:",
                     *flags,
@@ -2260,9 +2301,14 @@ def _dispatch(group, args, overrides, simulated, sig, inferred, default_map):
     if args[:1] == ["--completion"]:
         if root and not group.completion:
             raise _Usage("Completion is disabled for this application.")
-        if len(args) != 2:
-            raise _Usage("Choose bash, zsh, fish or powershell.")
-        return _completion({(): inferred} if standalone else paths, prog, args[1])
+        query = args[2:] == ["--stdin"]
+        if len(args) != 2 and not query:
+            raise _Usage(
+                "Choose bash, zsh, fish or powershell, optionally followed by --stdin."
+            )
+        return _completion(
+            {(): inferred} if standalone else paths, prog, args[1], query=query
+        )
     if root and args == ["--version"]:
         return _output(prog, group.version)
     with AsyncBridge() as bridge:

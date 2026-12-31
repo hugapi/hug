@@ -649,7 +649,7 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
             field[key] = json!(true);
             continue;
         }
-        if key == "show_choices" || (key == "positive" && !positional) {
+        if key == "show_choices" || (matches!(key, "positive" | "suggest_once") && !positional) {
             let Expr::BooleanLiteral(setting) = &keyword.value else {
                 return Err(format!("Use a literal boolean for {key}."));
             };
@@ -753,6 +753,12 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
         } else {
             value(&keyword.value)?
         };
+    }
+    if field["suggest_once"] == true
+        && (!matches!(base, Expr::Subscript(s) if name(&s.value)==Some("list") && name(&s.slice)==Some("str"))
+            || field["suggest"].as_array().is_none_or(Vec::is_empty))
+    {
+        return Err("Use suggest_once on a list[str] option with public suggestions.".into());
     }
     Ok(field)
 }

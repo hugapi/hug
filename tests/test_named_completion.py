@@ -205,3 +205,107 @@ done
         )
         self.assertEqual(proc.returncode, 0, proc)
         self.assertEqual(proc.stdout.splitlines(), ["latest", "latest"], proc)
+
+
+class CompletionQueryTests(unittest.TestCase):
+    def test_labels_aliases_and_explicit_duplicates(self):
+        seen = []
+        app = hug.Group(callback=lambda: seen.append("setup"))
+
+        @app.cli
+        def invite(
+            name: Annotated[
+                list[str] | None,
+                hug.Option(
+                    "-n",
+                    aliases=("--person",),
+                    suggest=[("Amy", "First"), ("Ada", "Second")],
+                    suggest_once=True,
+                ),
+            ] = None,
+            city: Annotated[str, hug.Option(suggest=["Amy"])] = "",
+        ):
+            seen.append(name)
+
+        def query(*words, shell="bash"):
+            result = hug.test.invoke(
+                app,
+                "--completion",
+                shell,
+                "--stdin",
+                prog_name="team",
+                input="\n".join(("invite", *words)) + "\n",
+            )
+            self.assertEqual(result.exit_code, 0, result.stderr)
+            self.assertEqual(result.stderr, "")
+            return result.stdout
+
+        for prefix in (
+            ["--name", "Ada"],
+            ["--name=Ada"],
+            ["--name", "=", "Ada"],
+            ["-nAda"],
+            ["--person", "Ada"],
+        ):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(query(*prefix, "-n", "A"), "Amy\n")
+                self.assertEqual(query(*prefix, "--name="), "--name=Amy\n")
+        for shell in ("zsh", "fish", "powershell"):
+            self.assertEqual(
+                query("-n", "Ada", "--name", "", shell=shell), "Amy\tFirst\n"
+            )
+        self.assertEqual(query("--city", "Amy", "-n", ""), "Ada\nAmy\n")
+        self.assertEqual(query("--name", "Absent"), "")
+        self.assertEqual(query("--name", "Ada", "--", "-n", ""), "")
+        self.assertEqual(seen, [])
+        result = hug.test.invoke(app, "invite", "-n", "Ada", "--name", "Ada")
+        self.assertEqual(result.exit_code, 0, result.stderr)
+        self.assertEqual(seen, ["setup", ["Ada", "Ada"]])
+
+    def test_public_query_never_runs_a_handler_or_echoes_private_input(self):
+        def invite(name: Annotated[str, hug.Option(suggest=["Ada"])] = ""):
+            self.fail("query ran the command")
+
+        args = ("--completion", "bash", "--stdin")
+        private = "private-test-value"
+        with tempfile.TemporaryDirectory() as directory:
+            result = hug.test.invoke(
+                invite,
+                *args,
+                input="--name\nA\n",
+                cwd=directory,
+                env={"PATH": directory},
+            )
+            self.assertEqual(
+                (result.exit_code, result.stdout, result.stderr), (0, "Ada\n", "")
+            )
+        for command, words in (
+            (args, ""),
+            (args, private + "\0"),
+            (args, "x" * 1_048_576),
+            (("--no-input", *args), private),
+            (("--completion", "bad", "--stdin"), private),
+            ((*args, "unexpected"), private),
+        ):
+            result = hug.test.invoke(invite, *command, input=words)
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertEqual(result.stdout, "")
+            self.assertNotIn(private, result.stderr)
+        disabled = hug.CLI(completion=False)
+        disabled.cli(invite)
+        self.assertEqual(hug.test.invoke(disabled, *args, input="inv\n").exit_code, 2)
+
+    def test_suggest_once_requires_repeated_public_suggestions(self):
+        with self.assertRaises(TypeError):
+            hug.Option(suggest_once=1)
+        with self.assertRaises(ValueError):
+            hug.Option(suggest_once=True)
+
+        def wrong(
+            name: Annotated[str, hug.Option(suggest=["Ada"], suggest_once=True)] = "",
+        ):
+            self.fail("invalid declaration was dispatched")
+
+        result = hug.test.invoke(wrong, "--completion", "bash")
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("suggest_once", result.stderr)

@@ -138,6 +138,7 @@ class Option:
     atomic: bool = False
     show_choices: bool = True
     positive: bool = True
+    suggest_once: bool = False
 
     @property
     def negative_names(self):
@@ -154,6 +155,10 @@ class Option:
             )
 
     def __post_init__(self):
+        if type(self.suggest_once) is not bool:
+            raise TypeError("Use a boolean suggest_once setting.")
+        if self.suggest_once and not self.suggest:
+            raise ValueError("Use suggest_once with public suggestions.")
         if isinstance(self.names, str) or isinstance(self.choices, str):
             raise TypeError("Supply sequences for names and choices.")
         object.__setattr__(self, "names", tuple(self.names))

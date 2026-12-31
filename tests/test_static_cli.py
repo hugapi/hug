@@ -91,6 +91,30 @@ if __name__ == "__main__":
         self.assertEqual(force["negative"], "--no-force")
         self.assertEqual(force["negative_short"], "-F")
 
+    def test_repeat_suggestions_are_static(self):
+        source = (
+            SHIPPING
+            + """
+from typing import Annotated
+import hug
+app = hug.CLI()
+
+@app.cli
+def invite(name: Annotated[list[str] | None, hug.Option("-n", suggest=["Amy","Ada"], suggest_once=True)] = None):
+    raise AssertionError
+"""
+        )
+        self.file.write_text(source)
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        field = json.loads(result.stdout)["commands"][0]["parameters"][0]
+        self.assertTrue(field["suggest_once"])
+        self.assertEqual(field["suggest"], ["Amy", "Ada"])
+        self.file.write_text(source.replace("list[str]", "str"))
+        self.assertIn(
+            "suggest_once",
+            self.cli("inspect", "file.py", "--commands", "--json", status=2).stderr,
+        )
+
     def test_exact_positive_forms_are_static(self):
         self.file.write_text("""
 from pathlib import Path
