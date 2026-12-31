@@ -904,3 +904,113 @@ fn show_argument_default_preserves_literal_metadata_and_private_defaults() {
     assert!(inspect("@show_argument_default()", args).is_err());
     assert!(inspect("@hug.show_argument_default()\n@hug.argument()", "name:str").is_err());
 }
+
+#[test]
+fn mounted_group_help_is_scoped_to_the_named_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let path = dir.path().join(file);
+    let inspect = |source: &str| {
+        fs::write(&path, source).unwrap();
+        commands(dir.path(), file)
+    };
+    let source = r#"import hug
+raise AssertionError
+root = hug.CLI(panel="No parent", deprecated=True)
+admin = hug.CLI("admin", panel="Operations")
+users = hug.commands(prepare, name="users", panel="Utils and Configs", deprecated=True)
+@users.cli
+def create(): raise AssertionError
+@users.cli
+def delete(): raise AssertionError
+admin.include(users)
+root.include(admin)
+"#;
+    let report = inspect(source).unwrap();
+    assert_eq!(
+        report["groups"],
+        serde_json::json!({
+            "admin":{"panel":"Operations"},
+            "admin users":{"panel":"Utils and Configs", "deprecated":true}
+        })
+    );
+    assert_eq!(report["commands"][0]["name"], "admin users create");
+    assert_eq!(report["commands"][1]["name"], "admin users delete");
+    let plain = inspect(
+        &source
+            .replace(", panel=\"Operations\"", "")
+            .replace(", panel=\"Utils and Configs\", deprecated=True", ""),
+    )
+    .unwrap();
+    assert_eq!(plain, serde_json::json!({"commands":report["commands"]}));
+    let defaults = inspect(
+        &source
+            .replace(", panel=\"Operations\"", ", panel=None")
+            .replace(
+                ", panel=\"Utils and Configs\", deprecated=True",
+                ", deprecated=False",
+            ),
+    )
+    .unwrap();
+    assert_eq!(defaults, plain);
+    let hidden = inspect(&source.replace(
+        "hug.commands(prepare,",
+        "hug.commands(prepare, hidden=True,",
+    ))
+    .unwrap();
+    assert_eq!(hidden, report);
+    assert!(inspect(&source.replace("hug.CLI(", "hug.Group(")).is_err());
+}
+
+#[test]
+fn group_help_requires_literal_settings_and_consistent_sections() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |first: &str, second: &str| {
+        fs::write(
+            dir.path().join(file),
+            format!(
+                r#"import hug
+root = hug.CLI()
+one = hug.CLI("users", {first})
+two = hug.commands(name="users", {second})
+@one.cli
+def create(): raise AssertionError
+@two.cli
+def delete(): raise AssertionError
+root.include(one)
+root.include(two)
+"#
+            ),
+        )
+        .unwrap();
+        commands(dir.path(), file)
+    };
+    let settings = "panel='Outils 🔧', deprecated=True";
+    let merged = inspect(settings, settings).unwrap();
+    assert_eq!(merged["groups"]["users"]["panel"], "Outils 🔧");
+    assert_eq!(merged["commands"].as_array().unwrap().len(), 2);
+    for conflicting in [
+        "",
+        "panel=None, deprecated=False",
+        "panel='Other'",
+        "panel='Outils 🔧', deprecated=False",
+    ] {
+        assert!(inspect(settings, conflicting)
+            .unwrap_err()
+            .contains("Conflicting command help for users"));
+    }
+    for invalid in [
+        "panel=compute()",
+        "panel=False",
+        "panel='  '",
+        "panel='hidden\\nline'",
+        "panel='hidden\\u200btext'",
+        "deprecated=compute()",
+        "deprecated=1",
+        "deprecated=None",
+    ] {
+        assert!(inspect(invalid, "").is_err(), "{invalid}");
+        assert!(inspect("", invalid).is_err(), "{invalid}");
+    }
+}

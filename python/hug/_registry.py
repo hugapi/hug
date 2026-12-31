@@ -98,12 +98,25 @@ def _validate_help(description, epilog, markup):
         raise ValueError("Choose markup='rich', 'markdown' or None.")
 
 
+def _validate_presentation(hidden, deprecated, panel):
+    if type(hidden) is not bool:
+        raise TypeError("Use a boolean hidden setting.")
+    if type(deprecated) is not bool:
+        raise TypeError("Use a boolean deprecated setting.")
+    if panel is not None and (
+        type(panel) is not str or not panel.strip() or not panel.isprintable()
+    ):
+        raise ValueError("Use a printable, single-line command panel name.")
+
+
 @dataclass(frozen=True, slots=True)
 class _CommandSection:
     help: str = ""
     summary: str | None = None
     hidden: bool = False
     options_metavar: str = "[OPTIONS]"
+    panel: str | None = None
+    deprecated: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -544,16 +557,7 @@ def _register(
     if kind == "cli":
         _validate_help(command_help, command_epilog, command_markup)
         _validate_env_prefix(command_env_prefix)
-        if type(command_hidden) is not bool:
-            raise TypeError("Use a boolean hidden setting.")
-        if type(deprecated) is not bool:
-            raise TypeError("Use a boolean deprecated setting.")
-        if command_panel is not None and (
-            type(command_panel) is not str
-            or not command_panel.strip()
-            or not command_panel.isprintable()
-        ):
-            raise ValueError("Use a printable, single-line command panel name.")
+        _validate_presentation(command_hidden, deprecated, command_panel)
     inherit_limit = max_body_size is UNSET
     if inherit_limit:
         max_body_size = (
@@ -1855,6 +1859,8 @@ class CLI(Group):
         short_help: str | None = None,
         env_prefix: str | None = None,
         hidden: bool = False,
+        panel: str | None = None,
+        deprecated: bool = False,
         options_metavar: str = "[OPTIONS]",
         require_command: bool = False,
         suggest_commands: bool = True,
@@ -1870,8 +1876,7 @@ class CLI(Group):
                 raise ValueError("Choose default= or require_command=True.")
             if not inspect.isfunction(default) or inspect.signature(default).parameters:
                 raise TypeError("Use a function without parameters for default=.")
-        if type(hidden) is not bool:
-            raise TypeError("Use a boolean hidden setting.")
+        _validate_presentation(hidden, deprecated, panel)
         if short_help is not None and (
             not isinstance(short_help, str) or not short_help.isprintable()
         ):
@@ -1885,6 +1890,8 @@ class CLI(Group):
         _validate_env_prefix(env_prefix)
         self.env_prefix = env_prefix
         self.hidden = hidden
+        self.panel = panel
+        self.deprecated = deprecated
         self.short_help = short_help
         self.options_metavar = options_metavar
         self.default = default
@@ -1905,7 +1912,12 @@ class CLI(Group):
 
     def _section(self):
         return _CommandSection(
-            self.cli_help, self.short_help, self.hidden, self.options_metavar
+            help=self.cli_help,
+            summary=self.short_help,
+            hidden=self.hidden,
+            options_metavar=self.options_metavar,
+            panel=self.panel,
+            deprecated=self.deprecated,
         )
 
     def __call__(self):

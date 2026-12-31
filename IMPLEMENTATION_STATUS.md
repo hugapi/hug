@@ -25,7 +25,10 @@ tuple of names. Prompts and file streams require explicit names.
 
 **CLI discovery.** A hidden command or mounted CLI stays callable by name
 and keeps its checks. Help, suggestions and completion omit it. A subgroup
-can supply a short summary and a local options placeholder.
+can supply a short summary and a local options placeholder. Named CLI
+groups can also declare a help panel and mark the branch deprecated.
+A warning follows valid child selection, including requests for leaf help.
+Static inspection records group presentation separately from leaf settings.
 
 **Repeated CLI values.** Numeric lists accept per-item clamp limits.
 A synchronous check can reject a complete list of plain scalar values

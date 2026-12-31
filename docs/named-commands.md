@@ -99,6 +99,43 @@ list and keep a longer explanation in `cli_help=` for its own help.
 Set `options_metavar="[OPTS]"` on a CLI to change the options placeholder
 in that group’s usage line.
 
+### Organize a group in its parent’s help
+
+Use `panel` and `deprecated` on a named subgroup to label the whole branch.
+
+```python
+import hug
+
+app = hug.commands()
+users = hug.CLI("users", panel="Maintenance", deprecated=True)
+
+
+@users.cli
+def list_users():
+    print("Ada")
+
+
+app.include(users)
+
+if __name__ == "__main__":
+    app()
+```
+
+Root help lists `users` under Maintenance and marks it deprecated.
+`users --help` displays the commands inside it without a warning.
+Selecting a known child prints a warning on stderr before the child
+handles help or validates its inputs. Unknown children do not trigger
+the warning. Nested deprecated groups each warn once, using their full
+paths. The warning does not run setup or grant access.
+
+These settings also work with `hug.commands(name="users", ...)`.
+Both apply to the row in the parent. An unnamed root has no such row.
+Groups that share a path must agree on the panel and deprecation setting.
+For named groups in a literal declaration, `hug inspect tool.py --commands --json`
+lists these settings under `groups`, keyed by the complete command path.
+The field is absent when every group uses the defaults. Source inspection
+includes hidden groups and never calls the handlers.
+
 ### Run an action when no command is given
 
 Use a zero-argument function as the root default. It can be async.

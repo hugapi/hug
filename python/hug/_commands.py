@@ -2087,8 +2087,11 @@ def _select(paths, args, prog, flags, group, root_panels):
         for depth, section in enumerate(entry.command_sections, 1):
             key = parts[:depth]
             previous = sections.setdefault(key, section)
-            if previous.hidden != section.hidden or (
-                previous != empty and section != empty and previous != section
+            if (
+                previous.hidden != section.hidden
+                or previous.deprecated != section.deprecated
+                or previous.panel != section.panel
+                or (previous != empty and section != empty and previous != section)
             ):
                 raise _Usage(f"Conflicting command help for {' '.join(key)}.")
             if previous == empty:
@@ -2117,19 +2120,20 @@ def _select(paths, args, prog, flags, group, root_panels):
                 path = (*prefix, key)
                 leaf = path in paths
                 if leaf:
+                    panel, deprecated = entry.command_panel, entry.deprecated
                     doc = entry.command_help
                     if doc is None:
                         doc = inspect.getdoc(entry.function)
                 else:
                     child = sections.get(path, empty)
+                    panel, deprecated = child.panel, child.deprecated
                     doc = child.help if child.summary is None else child.summary
                 summary = (doc or "").partition("\f")[0].partition("\n")[0]
                 summary = _render_help(
                     summary, entry.command_markup if leaf else markup
                 )
-                if leaf and entry.deprecated:
+                if deprecated:
                     summary = "(deprecated) " + summary
-                panel = entry.command_panel if leaf else None
                 panels.setdefault(panel or "Commands", []).append(
                     f"  {key}  {summary}".rstrip()
                 )
@@ -2182,6 +2186,11 @@ def _select(paths, args, prog, flags, group, root_panels):
             if visible and (not group or group.suggest_commands):
                 message += f" Choose from {', '.join(visible)}."
             raise _Usage(message)
+        # A valid child selects this group. Its own help and unknown
+        # children do not enter it, even when the group is deprecated.
+        if prefix and sections.get(prefix, empty).deprecated:
+            name = " ".join(prefix)
+            print(f"Warning: command group {name!r} is deprecated.", file=sys.stderr)
         prefix += (args[depth],)
     return paths[prefix], args[len(prefix) :]
 

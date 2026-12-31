@@ -1114,12 +1114,17 @@ pub fn commands(root: &Path, file: &Path) -> Result<Value> {
     if let Some((_, message, hint)) = contract.errors.first() {
         return Err(format!("{message} {hint}"));
     }
-    Ok(json!({"commands":contract.commands}))
+    let mut report = json!({"commands":contract.commands});
+    if !contract.sections.is_empty() {
+        report["groups"] = json!(contract.sections);
+    }
+    Ok(report)
 }
 
 #[derive(Default)]
 pub(super) struct Contract {
     commands: Vec<Value>,
+    sections: BTreeMap<String, Section>,
     pub labels: BTreeMap<TextSize, Vec<String>>,
     pub errors: Vec<(TextRange, String, &'static str)>,
 }
@@ -1161,9 +1166,65 @@ struct Group {
     prefix: String,
     policy: Option<(String, String)>,
     commands: Vec<Selection>,
+    sections: BTreeMap<String, Section>,
+}
+
+#[derive(Default, PartialEq, serde::Serialize)]
+struct Section {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    panel: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    deprecated: bool,
+}
+
+impl Section {
+    fn read(call: &ExprCall) -> Result<Self> {
+        let panel = call.arguments.find_keyword("panel");
+        let deprecated = call.arguments.find_keyword("deprecated");
+        if member(call, "Group") == Some("hug") && (panel.is_some() || deprecated.is_some()) {
+            return Err("Use hug.CLI for command panel and deprecation settings.".into());
+        }
+        let panel = match panel.map(|kw| &kw.value) {
+            None | Some(Expr::NoneLiteral(_)) => None,
+            Some(expr) => {
+                let label = text(expr)?;
+                if label.trim().is_empty() || !crate::printable(label) {
+                    return Err("Use a printable, single-line command panel name.".into());
+                }
+                Some(label.to_owned())
+            }
+        };
+        let deprecated = match deprecated.map(|kw| &kw.value) {
+            None => false,
+            Some(Expr::BooleanLiteral(setting)) => setting.value,
+            _ => return Err("Use a literal boolean deprecated setting.".into()),
+        };
+        Ok(Self { panel, deprecated })
+    }
 }
 
 impl Group {
+    fn include(&mut self, child: Group) -> Result<()> {
+        if child.commands.is_empty() {
+            return Ok(());
+        }
+        for (path, section) in child.sections {
+            let path = format!("{}{path}", self.prefix);
+            if self
+                .sections
+                .get(&path)
+                .is_some_and(|other| *other != section)
+            {
+                return Err(format!("Conflicting command help for {path}."));
+            }
+            self.sections.insert(path, section);
+        }
+        for command in child.commands {
+            self.add(command);
+        }
+        Ok(())
+    }
+
     fn add(&mut self, mut command: Selection) {
         if command.policy.is_none() {
             command.policy.clone_from(&self.policy);
@@ -1175,7 +1236,7 @@ impl Group {
 
 // Consume each child at its inclusion site. Reject ambiguous graphs rather
 // than guessing which application the caller intended to inspect.
-fn selections(body: &[Stmt]) -> Result<Vec<Selection>> {
+fn selections(body: &[Stmt]) -> Result<Group> {
     surfaces::hug_import(body, &mut None, false).ok_or("Expected an unambiguous import hug.")?;
     let bindings = Names::module_bindings(body);
     let mut groups = BTreeMap::<&str, Group>::new();
@@ -1210,14 +1271,17 @@ fn selections(body: &[Stmt]) -> Result<Vec<Selection>> {
                 .map(|k| policy(&k.value))
                 .transpose()?
                 .map(|v| (v.to_owned(), owner.to_owned()));
-            groups.insert(
-                owner,
-                Group {
-                    prefix,
-                    policy,
-                    ..Group::default()
-                },
-            );
+            let mut group = Group {
+                prefix,
+                policy,
+                ..Group::default()
+            };
+            // Keep empty sections until all mounts have been checked for conflicts.
+            let section = Section::read(call)?;
+            if let Some(path) = group.prefix.strip_suffix(' ') {
+                group.sections.insert(path.to_owned(), section);
+            }
+            groups.insert(owner, group);
             continue;
         }
         let add = |group: &mut Group, start, key: &str, registration| {
@@ -1279,9 +1343,7 @@ fn selections(body: &[Stmt]) -> Result<Vec<Selection>> {
                 let parent = groups
                     .get_mut(owner)
                     .ok_or("Cannot include a group in itself.")?;
-                for command in child.commands {
-                    parent.add(command);
-                }
+                parent.include(child)?;
                 continue;
             }
         }
@@ -1303,8 +1365,8 @@ fn selections(body: &[Stmt]) -> Result<Vec<Selection>> {
     if groups.len() != 1 || count == 0 || count > 512 {
         return Err("Expected one console root with 1 to 512 commands.".into());
     }
-    let selected = groups.into_values().next().unwrap().commands;
-    for command in &selected {
+    let selected = groups.into_values().next().unwrap();
+    for command in &selected.commands {
         if !bindings.unique(&command.key) {
             return Err(format!("Ambiguous command binding {}.", command.key));
         }
@@ -1333,8 +1395,12 @@ fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
         return Ok(contract);
     }
     let selected = selections(body)?;
+    contract.sections = selected.sections;
+    contract
+        .sections
+        .retain(|_, section| section != &Section::default());
     let mut seen = BTreeSet::new();
-    for selection in selected {
+    for selection in selected.commands {
         let start = selection.start;
         let key = &selection.key;
         let (file, original) = reader.resolve(&path, key)?;
