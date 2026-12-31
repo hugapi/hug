@@ -625,3 +625,101 @@ class TypedCommandHelp(unittest.TestCase):
         self.assertNotIn("[[WORD]]", result.stdout)
         for text in ("[WORD]", "<int,str>...", "<list[str]>", "<set[int]>"):
             self.assertIn(text, result.stdout)
+
+
+class PublicDefaultHelp(unittest.TestCase):
+    def test_publish_declared_default_only(self):
+        def greet(
+            name: Annotated[str, hug.Argument(env="GUEST")] = "World",
+            /,
+            private: str = "not public",
+            value: Annotated[
+                str, hug.Option(names=("--api-key",), help="{default}")
+            ] = "private-alias",
+            api_token: Annotated[
+                str, hug.Option(help="Credential {default}")
+            ] = "secret",
+            masked: Annotated[
+                str, hug.Option(prompt="Value", hide_input=True, help="{default}")
+            ] = "hidden-input",
+        ):
+            """Say hello.
+
+            Args:
+                name: Who to greet {default}
+            """
+            print(name)
+
+        runner = hug.CliRunner(greet)
+        result = runner.invoke(
+            ["--help"], env={"GUEST": "from-env"}, default_map={"name": "from-runner"}
+        )
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertIn("[default: World]", result.stdout)
+        self.assertIn("Who to greet", result.stdout)
+        for text in (
+            "not public",
+            "private-alias",
+            "secret",
+            "from-env",
+            "from-runner",
+            "hidden-input",
+            "{default}",
+        ):
+            self.assertNotIn(text, result.stdout + result.stderr)
+        completion = runner.invoke(["--completion", "bash"])
+        self.assertEqual(completion.exit_code, 0, completion)
+        self.assertNotIn("World", completion.stdout)
+
+    def test_previews_do_not_evaluate_values_or_templates(self):
+        calls = []
+
+        def sample(
+            *,
+            message: Annotated[
+                str, hug.Option(help="Literal {default.upper()} {default}")
+            ] = "line\n\x1b[31m{key}",
+            path: Annotated[
+                str,
+                hug.Option(
+                    help="{default}", default_factory=lambda: calls.append("factory")
+                ),
+            ],
+        ):
+            calls.append(message)
+
+        result = hug.CliRunner(sample).invoke(["--help"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertIn(r"line\n\x1b[31m{key}", result.stdout)
+        self.assertNotIn("\x1b", result.stdout)
+        self.assertIn("{default.upper()}", result.stdout)
+        self.assertIn("[default: (dynamic)]", result.stdout)
+        self.assertEqual(calls, [])
+
+    def test_fixed_and_enum_collection_defaults(self):
+        class Food(StrEnum):
+            fruit = "fruit"
+            cheese = "cheese"
+
+        def order(
+            pair: Annotated[tuple[str, str], hug.Argument(help="Pair {default}")] = (
+                "one",
+                "two",
+            ),
+            /,
+            food: tuple[Food, ...] = (Food.cheese, Food.fruit),
+        ):
+            """Args:
+            food: Items {default}
+            """
+            raise AssertionError
+
+        result = hug.CliRunner(order).invoke(["--help"])
+        self.assertEqual(result.exit_code, 0, result)
+        for text in (
+            "[pair]...",
+            "exactly 2 values",
+            "[default: one, two]",
+            "[default: cheese, fruit]",
+        ):
+            self.assertIn(text, result.stdout)

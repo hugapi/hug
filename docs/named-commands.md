@@ -498,6 +498,34 @@ optional one and `...` a repeated one. A custom metavar replaces the
 generated placeholder. Help marks required inputs with `[required]` and
 lists environment sources in lookup order. It never reads their values.
 
+For a public Python default, end the parameter help with the standalone
+word `{default}`. Hug adds a literal default label to that parameter.
+Use `hug.Argument(help="Who to greet {default}")` or a final Args section.
+
+```python
+import hug
+
+
+def greet(name: str = "World", /):
+    """Say hello.
+
+    Args:
+        name: Who to greet {default}
+    """
+    print(f"Hello {name}")
+
+
+if __name__ == "__main__":
+    hug.run(greet)
+```
+
+Help shows `[default: World]`. Only request this for public data. It uses
+the declared value, never a runner override or an environment value.
+The marker supports plain text, numbers and simple lists and tuples,
+including lists of enum choices. It never calls factories, evaluates
+format expressions or renders the value as markup. Sensitive parameter
+names and masked inputs stay protected. A `default_label` takes precedence.
+
 Generated labels show types, tuple columns, date formats and stream modes.
 Use `hug.Option(show_choices=False)` or `hug.Argument(show_choices=False)`
 to show the type instead of listing accepted choices and to suppress automatic

@@ -1,5 +1,10 @@
 # Implementation status
 
+**Public defaults.** A final `{default}` in parameter help or an Args
+description opts into displaying the declared Python default. Runtime
+overrides, masked input and sensitive names stay out of that label.
+Fixed positional tuples show a repeated slot and the exact count.
+
 **Typed CLI help.** Command help describes collections, streams and date
 formats. Boolean `show_choices` controls choice labels and automatic
 suggestions. Explicit help can warn and describe inputs with incompatible

@@ -1038,8 +1038,8 @@ def _command_help(entry, bridge, sig, prog, standalone):
         if not removed:
             raise
         try:
-            display = sig.replace(parameters=params)
-            plan, options, _, conversions, _ = _command_plan(entry, bridge, display)
+            sig = sig.replace(parameters=params)
+            plan, options, _, conversions, _ = _command_plan(entry, bridge, sig)
         except ValueError:
             raise error from None
         print(
@@ -1140,6 +1140,48 @@ def _choice_type(annotation):
             return ",".join(_choice_type(t) for t in elements)
         return f"{container}[{_choice_type(elements[0])}]"
     return getattr(annotation, "__name__", "value")
+
+
+def _public_default(param, option, conversion):
+    """Only show declared, literal data. Never stringify application objects."""
+    if (
+        param is None
+        or _hide_default(param.name)
+        or any(
+            _hide_default(flag.replace("-", "_"))
+            for flag in (*option.names, *option.aliases)
+        )
+        or option.hide_input
+        or not option.show_choices
+        or option.default_factory is not None
+    ):
+        return None
+    default = param.default
+    values = default if type(default) in (tuple, list) else (default,)
+    words = []
+    for value in values:
+        if type(value) is str:
+            word = value if value and value.isprintable() else repr(value)
+        elif type(value) in (int, float, bool) or value is None:
+            word = str(value)
+        elif isinstance(conversion, _Collection) and conversion.members:
+            choices = conversion.members
+            word = next(
+                (
+                    w
+                    for w, member in zip(
+                        choices.words, choices.lookup.values(), strict=True
+                    )
+                    if member is value
+                ),
+                None,
+            )
+            if word is None:
+                return None
+        else:
+            return None
+        words.append(word)
+    return ", ".join(words) if words else ("[]" if type(default) is list else "()")
 
 
 def _labels(
@@ -1297,6 +1339,12 @@ def _labels(
             label += f" / --null-{flag}"
         if isinstance(conversion, _Collection) and conversion.count:
             label += f" (exactly {conversion.count} values)"
+        help_text = option.help or (descriptions or {}).get(key, "")
+        # A final, standalone token opts in. No Python formatting or markup
+        # interpretation of the value, even for Rich command descriptions.
+        show_default = help_text == "{default}" or help_text.endswith(" {default}")
+        if show_default:
+            help_text = help_text.removesuffix("{default}").rstrip()
         if isinstance(option, _Positional) and option.passthrough:
             label += " [accepts flags, use -- for literal help flags]"
         elif option.default_factory is not None:
@@ -1305,6 +1353,11 @@ def _labels(
             label += " [required]"
         elif option.default_label is not None:
             label += f" [default: ({option.default_label})]"
+        elif (
+            show_default
+            and (public := _public_default(param, option, conversion)) is not None
+        ):
+            label += f" [default: {public}]"
         elif conversion:
             label += " (default hidden)"
         elif (
@@ -1328,7 +1381,6 @@ def _labels(
             label += " [env var: " + ", ".join(option.sources) + "]"
         if option.show_env and option.env:
             label += f" [env var: {option.env}]"
-        help_text = option.help or (descriptions or {}).get(key, "")
         help_text = _render_help(help_text, markup)
         rows = flags if named else positionals
         if option.panel:
@@ -1393,9 +1445,7 @@ def _help(
         elif not (option and option.metavar):
             word = "{" + word + "}"
         if kind in ("strings", "integers", "floats", "booleans"):
-            collection = conversions.get(key) if conversions else None
-            if not (isinstance(collection, _Collection) and collection.count):
-                word += "..."
+            word += "..."
         usage.append(word)
     _output("Usage:", prog, *(() if standalone else (name,)), "[OPTIONS]", *usage)
     if entry.deprecated:
