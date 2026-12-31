@@ -1562,6 +1562,29 @@ if __name__ == "__main__":
         self.assertEqual(runner.invoke(["admin", "erase"]).exit_code, 0)
         self.assertEqual(events, ["deny", "inspect", "erase"])
 
+    def test_usage_label_and_runner_name_follow_the_nearest_override(self):
+        app = hug.CLI(options_metavar="[options]")
+
+        @app.cli
+        def inherited():
+            self.fail("help must not dispatch")
+
+        @app.cli(options_metavar="[OPTS]")
+        def custom():
+            self.fail("help must not dispatch")
+
+        runner = hug.CliRunner(app, prog_name="tool")
+        first = runner.invoke("inherited --help")
+        self.assertIn("Usage: tool inherited [options]", first.stdout)
+        override = runner.invoke("custom --help", prog_name="alternate")
+        self.assertIn("Usage: alternate custom [OPTS]", override.stdout)
+        self.assertIn(
+            "Usage: tool custom [OPTS]", runner.invoke("custom --help").stdout
+        )
+        for label in (" ", "BAD\nLABEL", "\x1b[31m", 5):
+            with self.assertRaises(ValueError):
+                app.cli(options_metavar=label)
+
     def test_group_summary_and_usage_label(self):
         app = hug.CLI(options_metavar="[GLOBAL]")
         users = hug.CLI(
@@ -1582,6 +1605,8 @@ if __name__ == "__main__":
         self.assertNotIn("Longer explanation.", top.stdout)
         child = hug.test.invoke(app, "users", "--help")
         self.assertIn("users [OPTS] COMMAND", child.stdout)
+        leaf = hug.test.invoke(app, "users", "show", "--help")
+        self.assertIn("users show [OPTS]", leaf.stdout)
         self.assertIn("Longer explanation.", child.stdout)
         self.assertNotIn("Manage accounts", child.stdout)
         with self.assertRaises(ValueError):

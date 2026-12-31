@@ -1103,3 +1103,75 @@ class CompactSwitches(unittest.TestCase):
         for command in (ambiguous, number, required):
             with self.subTest(command=command):
                 self.assertEqual(hug.test.invoke(command, "--accept").exit_code, 2)
+
+
+class OrderedBooleanSwitches(unittest.TestCase):
+    def test_pairs_preserve_order_and_create_fresh_defaults(self):
+        seen = []
+
+        @hug.option("--accept/--reject", "-a/-r", default_factory=list)
+        def main(choices: list[bool]):
+            seen.append(choices)
+
+        for words in (
+            ("--accept", "--reject", "--accept"),
+            ("-ara",),
+            ("-rr",),
+            (),
+            (),
+        ):
+            result = hug.test.invoke(main, *words)
+            self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(
+            seen, [[True, False, True], [True, False, True], [False, False], [], []]
+        )
+        self.assertIsNot(seen[-1], seen[-2])
+        direct = [False]
+        main(direct)
+        self.assertIs(seen[-1], direct)
+        help_text = hug.test.invoke(main, "--help").stdout
+        self.assertIn("--accept, -a / --reject, -r (repeatable)", help_text)
+        self.assertNotIn("--no-choices", help_text)
+
+    def test_invalid_switches_and_omission_do_not_run_setup(self):
+        calls = []
+        app = hug.commands(lambda: calls.append("setup"))
+
+        @app.cli
+        @hug.option("--accept/--reject", "-a/-r")
+        def choose(choices: list[bool]):
+            calls.append(choices)
+
+        for words in (
+            (),
+            ("--choices=true",),
+            ("--no-choices",),
+            ("--accept=false",),
+            ("--reject=yes",),
+            ("-ra=no",),
+        ):
+            result = hug.test.invoke(app, "choose", *words)
+            self.assertEqual(result.exit_code, 2, result)
+            if words == ("--reject=yes",):
+                self.assertIn("--reject takes no value", result.stderr)
+        self.assertEqual(calls, [])
+        result = hug.test.invoke(app, "choose", "-ra")
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(calls, ["setup", [False, True]])
+
+    def test_inverse_cannot_shadow_another_field(self):
+        @hug.option("choices", "--accept/--reject")
+        def main(choices: list[bool], no_choices: bool = False):
+            self.fail("conflict should prevent dispatch")
+
+        result = hug.test.invoke(main, "--accept")
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertIn("Conflicting option --no-choices", result.stderr)
+
+    def test_explicit_boolean_values_remain_supported(self):
+        def main(*, choices: list[bool]):
+            print(choices)
+
+        result = hug.test.invoke(main, "--choices", "true", "--choices=false")
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(result.stdout, "[True, False]\n")

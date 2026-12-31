@@ -1,5 +1,9 @@
 # Implementation status
 
+**Repeated switches.** Paired switches on a boolean list preserve order
+and duplicates, including combined short flags. Scalar pairs still reject
+conflicting choices.
+
 **Command groups.** [Named commands](docs/named-commands.md) support
 invocation-local parent state, public result transformations and optional
 case-insensitive command lookup. Tests can inspect the final public value

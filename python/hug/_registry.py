@@ -88,6 +88,15 @@ def _validate_env_prefix(prefix):
         raise ValueError("Use an environment prefix such as APP.")
 
 
+def _validate_options_metavar(options_metavar):
+    if (
+        not isinstance(options_metavar, str)
+        or not options_metavar.strip()
+        or not options_metavar.isprintable()
+    ):
+        raise ValueError("Use a printable options_metavar.")
+
+
 def _validate_help(description, epilog, markup):
     if any(
         value is not None and not isinstance(value, str)
@@ -188,6 +197,7 @@ class Registration:
     command_panel: str | None = None
     command_help: str | None = None
     command_short_help: str | None = None
+    command_options_metavar: str | None = None
     command_epilog: str | None = None
     command_markup: _Markup | None = None
     command_reflow: bool = False
@@ -564,6 +574,7 @@ def _register(
     command_show_extra=False,
     command_help=None,
     command_short_help=None,
+    command_options_metavar=None,
     command_epilog=None,
     command_markup=None,
     args=None,
@@ -573,6 +584,8 @@ def _register(
     if kind == "cli":
         if type(command_show_extra) is not bool:
             raise TypeError("Use a boolean show_extra setting.")
+        if command_options_metavar is not None:
+            _validate_options_metavar(command_options_metavar)
         _validate_help(command_help, command_epilog, command_markup)
         _validate_env_prefix(command_env_prefix)
         _validate_presentation(
@@ -864,6 +877,7 @@ def _register(
             command_env_prefix=command_env_prefix,
             command_hidden=command_hidden,
             command_show_extra=command_show_extra,
+            command_options_metavar=command_options_metavar,
             command_epilog=command_epilog,
             command_markup=command_markup,
             examples=examples,
@@ -911,6 +925,7 @@ def _register(
                 or command_show_extra
                 or command_help is not None
                 or command_short_help is not None
+                or command_options_metavar
                 or command_epilog
                 or command_markup
                 or deprecated
@@ -964,6 +979,7 @@ def cli(
     panel: str | None = None,
     help: str | None = None,
     short_help: str | None = None,
+    options_metavar: str | None = None,
     epilog: str | None = None,
     markup: _Markup | None = None,
     deprecated: bool = False,
@@ -989,6 +1005,7 @@ def cli(
         command_env_prefix=env_prefix,
         command_hidden=hidden,
         command_show_extra=show_extra,
+        command_options_metavar=options_metavar,
         command_epilog=epilog,
         command_markup=markup,
         deprecated=deprecated,
@@ -1619,6 +1636,8 @@ class Group:
                     command_hidden=entry.command_hidden
                     or bool(section and not name and section.hidden),
                     command_markup=entry.command_markup or self.markup,
+                    command_options_metavar=entry.command_options_metavar
+                    or (self.options_metavar if isinstance(self, CLI) else None),
                     command_reflow=entry.command_reflow or self.reflow,
                     aliases=tuple(map(nested, entry.aliases)),
                     callbacks=self.callbacks + entry.callbacks,
@@ -1738,6 +1757,7 @@ class Group:
         panel: str | None = None,
         help: str | None = None,
         short_help: str | None = None,
+        options_metavar: str | None = None,
         epilog: str | None = None,
         markup: _Markup | None = None,
         deprecated: bool = False,
@@ -1763,6 +1783,7 @@ class Group:
                         help,
                         short_help,
                         epilog,
+                        options_metavar,
                         markup,
                         result,
                         output,
@@ -1810,6 +1831,7 @@ class Group:
             command_env_prefix=env_prefix,
             command_hidden=hidden,
             command_show_extra=show_extra,
+            command_options_metavar=options_metavar,
             command_epilog=epilog,
             command_markup=markup,
             deprecated=deprecated,
@@ -1940,12 +1962,7 @@ class CLI(Group):
             if not inspect.isfunction(default) or inspect.signature(default).parameters:
                 raise TypeError("Use a function without parameters for default=.")
         _validate_presentation(hidden, deprecated, panel, short_help)
-        if (
-            not isinstance(options_metavar, str)
-            or not options_metavar.strip()
-            or not options_metavar.isprintable()
-        ):
-            raise ValueError("Use a printable options_metavar.")
+        _validate_options_metavar(options_metavar)
         _validate_env_prefix(env_prefix)
         self.env_prefix = env_prefix
         self.hidden = hidden

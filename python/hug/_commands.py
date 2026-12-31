@@ -1090,7 +1090,9 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             reserved.add("--null-" + flag[2:])
         if _switch(kind, required, hints.get(key)):
             inverse = "--no-" + flag[2:]
-            if required and any(f[0] == "no_" + key for f in fields):
+            if (required or kind == "booleans") and any(
+                f[0] == "no_" + key for f in fields
+            ):
                 raise _Usage(f"Conflicting option {inverse}.")
             reserved.add(inverse)
     variadic = False
@@ -1322,8 +1324,13 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 )
             if hint.count and (kind not in ("int", "range_int") or nullable):
                 raise _Usage(f"{key}: count needs a non-nullable integer.")
-            if hint.negative is not None and (kind != "bool" or required):
-                raise _Usage(f"{key}: negative requires an optional boolean flag.")
+            if hint.negative is not None and not (
+                (kind == "bool" and not required)
+                or (kind == "booleans" and hint.negative_names)
+            ):
+                raise _Usage(
+                    f"{key}: negative requires an optional boolean flag or paired boolean collection."
+                )
             if isinstance(hint, Option) and hint.prompt:
                 _check_prompt(hint, positional, kind, choices, entry, conversions)
             options[key] = hint
@@ -1665,6 +1672,8 @@ def _labels(
                 label = (label + " / " if option.positive else "") + ", ".join(
                     negatives
                 )
+            if kind == "booleans":
+                label += " (repeatable)"
         elif option.count:
             label += " (repeat to increase)"
             if kind == "range_int":
@@ -1889,7 +1898,10 @@ def _help(
         usage.append(word)
     _output(
         _help_layout.usage(
-            width, prog if standalone else f"{prog} {name}", "[OPTIONS]", *usage
+            width,
+            prog if standalone else f"{prog} {name}",
+            entry.command_options_metavar or "[OPTIONS]",
+            *usage,
         )
     )
     if entry.deprecated:
@@ -1999,6 +2011,8 @@ def _counters(options):
 
 
 def _switch(kind, required, option):
+    if kind == "booleans":
+        return isinstance(option, Option) and bool(option.negative_names)
     return kind == "bool" and (
         not required or (isinstance(option, Option) and bool(option.prompt))
     )
@@ -2132,14 +2146,19 @@ def _arguments(
     supplied = set()
     counters = _counters(options)
     switches = _switches(fields, options) | counters
-    # Required booleans take a value in the native plan. A prompt offers
-    # two switches while keeping omission distinct from an explicit no.
+    # Required prompts and ordered boolean collections take values in the
+    # native plan. Preserve every switch and distinguish omission from no.
     answers = {}
     for key, kind, *_, required in fields:
-        if required and _switch(kind, required, options.get(key)):
+        if (required or kind == "booleans") and _switch(
+            kind, required, options.get(key)
+        ):
             name = key.replace("_", "-")
-            answers["--" + name] = ("--" + name, "true")
-            answers["--no-" + name] = ("--" + name, "false")
+            option = options[key]
+            answers["--" + name] = ("--" + name, "true", _flag(key, option))
+            negatives = _negative_flags(option, name)
+            if negatives:
+                answers["--no-" + name] = ("--" + name, "false", negatives[0])
     no_value = switches | {
         "--null-" + key.replace("_", "-") for key, *_, nullable, _ in fields if nullable
     }
@@ -2148,9 +2167,9 @@ def _arguments(
         for token in _expand(arg, aliases, switches):
             flag, equals, _ = token.partition("=")
             if flag in answers:
+                flag, answer, spelling = answers[flag]
                 if equals:
-                    raise _Usage(f"{_public_flag(flag, options)} takes no value.")
-                flag, answer = answers[flag]
+                    raise _Usage(f"{spelling} takes no value.")
                 token = f"{flag}={answer}"
             supplied.add(flag)
             if flag in counters:
@@ -3612,13 +3631,20 @@ class CliRunner:
     """Run trusted commands serially. Streams, environment and cwd are process-wide."""
 
     def __init__(
-        self, group, *, overrides=None, capture_fds=False, positional_collections=False
+        self,
+        group,
+        *,
+        prog_name=None,
+        overrides=None,
+        capture_fds=False,
+        positional_collections=False,
     ):
         if type(positional_collections) is not bool:
             raise TypeError("Use a boolean positional_collections setting.")
         if positional_collections and not inspect.isfunction(group):
             raise TypeError("Pass a Python function to test hug.run_args.")
         self.positional_collections = positional_collections
+        self.prog_name = prog_name
         self.capture_fds = capture_fds
         self.group = group
         self.overrides = dict(overrides or {})
@@ -3656,6 +3682,8 @@ class CliRunner:
             args = shlex.split(args)
         else:
             args = list(args)
+        if prog_name is None:
+            prog_name = self.prog_name
         if prog_name is None and inspect.isfunction(self.group):
             prog_name = self.group.__name__
         with (

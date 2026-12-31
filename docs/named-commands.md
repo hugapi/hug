@@ -101,7 +101,8 @@ An individual command can do the same with
 The command list and completion descriptions use the short text. The command’s
 own help uses `help=` or its docstring. Set `short_help=""` to omit the summary.
 Set `options_metavar="[OPTS]"` on a CLI to change the options placeholder
-in that group’s usage line.
+in that group’s usage line and its commands. Override it for one command
+with `@app.cli(options_metavar="[FLAGS]")`. Included CLIs retain their own labels.
 
 ### Organize a group in its parent’s help
 
@@ -844,9 +845,30 @@ The left switch sets `True` and the right sets `False`. Use
 `@hug.option("--force")` to offer only a positive switch or
 `@hug.option("/--demo", "/-d")` for two ways to set a default of `True`
 to `False`. Use one form throughout a declaration. Supplying both sides
-at invocation is an error. With `accept: bool | None = None`, omitting
+for a scalar is an error. With `accept: bool | None = None`, omitting
 both switches leaves the value at `None`. Exact boolean names do not add
 a third `--null-accept` switch. Direct Python calls keep their defaults.
+
+For an ordered sequence of decisions, use a boolean list with paired
+switches. Each occurrence adds one value, including duplicates.
+
+```python
+import hug
+
+
+@hug.option("--accept/--reject", "-a/-r", default_factory=list)
+def main(choices: list[bool]):
+    print(choices)
+
+
+if __name__ == "__main__":
+    hug.run(main)
+```
+
+Both `-ara` and `--accept --reject --accept` produce
+`[True, False, True]`. The CLI creates a fresh empty list on omission.
+Direct Python callers pass a list. Without the paired declaration,
+boolean lists still take values such as `--choices true`.
 
 In the usage line, `{name}` identifies a required argument, `[name]` an
 optional one and `...` a repeated one. A custom metavar replaces the
@@ -1428,7 +1450,9 @@ still print the value itself. Check `result.stdout_bytes` and `result.stderr_byt
 exact output. Text results decode UTF-8 with replacement for invalid bytes.
 Pass
 `env={"CI": None}` to remove a variable, `cwd=folder` for an existing
-directory and `prog_name="inventory"` to override the program name in help. A runner
+directory and `prog_name="inventory"` to override the program name in help.
+Set `hug.CliRunner(app, prog_name="inventory")` once to reuse the same name
+across calls. An individual invocation can override it. A runner
 bound to a function uses its Python name by default. Instantiate a
 runner with `overrides={original_provider: test_provider}` to substitute a
 private dependency. `result.output` aliases stdout. `result.exception` can
