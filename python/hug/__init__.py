@@ -105,6 +105,7 @@ __all__ = [
     "preview_image",
     "preview_table",
     "progress",
+    "progressbar",
     "prompt",
     "provider",
     "put",
@@ -388,6 +389,7 @@ if TYPE_CHECKING:
     from .console import config_dir as config_dir
     from .console import confirm as confirm
     from .console import echo as echo
+    from .console import progressbar as progressbar
     from .console import prompt as prompt
     from .directives import directive
     from .extensions import progress as progress
@@ -415,6 +417,7 @@ else:
             "config_dir",
             "confirm",
             "echo",
+            "progressbar",
             "prompt",
         ):
             from importlib import import_module

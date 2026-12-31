@@ -464,7 +464,7 @@ fn input_decorators_match_annotated_metadata_without_executing_code() {
 @argument("source", env=("APP_SOURCE", "SOURCE"))
 @hug.option("user_name", "--name", "-n", check=must_not_run())
 @option(name="count", short="-c", clamp=(1, 10))
-def copy(source:str="private", /, *, user_name:str, count:int=2): raise AssertionError
+def copy(source:str="private", *, user_name:str, count:int=2): raise AssertionError
 "#,
     );
     let annotated = inspect(
@@ -485,6 +485,24 @@ def copy(source:Annotated[str,hug.Argument(env=("APP_SOURCE","SOURCE"))]="privat
     assert_eq!(fields[2]["short"], "-c");
     assert!(!decorated.to_string().contains("private"));
 
+    let demo = inspect(
+        r#"
+@app.cli
+@hug.option("in_prod", "--demo", "-d", positive=False)
+def deploy(in_prod:bool=True): raise AssertionError
+@app.cli
+@option(None, "-s", positive=False)
+def quiet(show:bool=True): raise AssertionError
+"#,
+    );
+    let switches = &demo["commands"][0]["parameters"][0];
+    assert_eq!(switches["negative"], "--demo");
+    assert_eq!(switches["negative_short"], "-d");
+    assert_eq!(demo["commands"][1]["parameters"][0]["negative_short"], "-s");
+    for cmd in demo["commands"].as_array().unwrap() {
+        assert!(cmd["parameters"][0].get("flag").is_none());
+    }
+
     let inferred = inspect(
         r#"
 @hug.option(None, "-n")
@@ -492,7 +510,7 @@ def copy(source:Annotated[str,hug.Argument(env=("APP_SOURCE","SOURCE"))]="privat
 def greet(user_name:str): raise AssertionError
 @hug.argument(env="APP_DAY")
 @hug.cli()
-def visit(day:str="Monday", /): raise AssertionError
+def visit(day:str="Monday"): raise AssertionError
 app.include(visit)
 @option(negative="--reject")
 def answer(accept:bool | None=None): raise AssertionError
@@ -500,7 +518,11 @@ app.cli(answer)
 "#,
     );
     assert_eq!(inferred["commands"][0]["parameters"][0]["flag"], "-n");
-    assert_eq!(inferred["commands"][1]["parameters"][0]["env"], "APP_DAY");
+    let day = &inferred["commands"][1]["parameters"][0];
+    assert_eq!(day["env"], "APP_DAY");
+    assert_eq!(day["positional"], true);
+    assert_eq!(day["default_source"], "python");
+    assert!(day.get("flag").is_none());
     assert_eq!(
         inferred["commands"][2]["parameters"][0]["negative"],
         "--reject"
@@ -522,12 +544,20 @@ fn input_decorators_reject_ambiguous_targets_and_duplicate_declarations() {
         ("@hug.option('a','-n',names=['-s'])", "a:str"),
         ("@hug.option('a','--name',short='-n')", "a:str"),
         ("@hug.option('a','--name','--name')", "a:str"),
+        (
+            "@hug.option('a','-f',positive=False,negative='--off')",
+            "a:bool=True",
+        ),
+        ("@hug.option('a','-f','-d',positive=False)", "a:bool=True"),
+        ("@hug.option('a','-f',positive=False)", "a:str='test'"),
+        ("@hug.option('a','-f',positive=False)", "a:bool | None=None"),
         ("@hug.option('a','-n')\n@hug.argument('a')", "a:str"),
         ("@hug.option('a')", "a:Annotated[str,hug.Option()]"),
         ("@hug.option('a')", "a:Alias"),
         ("@hug.argument('a','help')", "a:str"),
         ("@hug.argument('a',short='-a')", "a:str"),
-        ("@hug.argument('a')", "a:str='private'"),
+        ("", "a:Annotated[str,hug.Argument()]='private'"),
+        ("@hug.argument('a')", "*,a:str='private'"),
         ("@hug.argument('a')", "*,a:str"),
     ] {
         fs::write(dir.path().join(file),format!("import hug\nfrom typing import Annotated\nAlias=Annotated[str,hug.Option()]\napp=hug.CLI()\n@app.cli\n{decorator}\ndef echo({params}): raise AssertionError\n")).unwrap();

@@ -304,11 +304,18 @@ def _input_decorator(name, marker):
 def option(
     name: str | None = None, *flags: str, **settings
 ) -> Callable[[_Function], _Function]:
-    """Declare a named CLI input. Explicit flags replace the generated name."""
+    """Declare exact flags for a named input. With positive=False they set it to false."""
     if flags:
         if "names" in settings:
             raise TypeError("Use positional flags or names, not both.")
-        settings["names"] = flags
+        if settings.get("positive") is False:
+            if "negative" in settings:
+                raise TypeError("Declare negative flags only once.")
+            if not all(isinstance(flag, str) for flag in flags):
+                raise TypeError("Supply each flag as a string.")
+            settings["negative"] = flags[0] if len(flags) == 1 else flags
+        else:
+            settings["names"] = flags
     return _input_decorator(name, Option(**settings))
 
 

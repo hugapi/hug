@@ -681,6 +681,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     if entry:
         env_prefix = entry.command_env_prefix
     hints = dict(entry.command_options) if entry else {}
+    declared_arguments = set()
     for key, marker in _input_markers(function):
         if key is None:
             if len(sig.parameters) != 1:
@@ -691,6 +692,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         if key in hints:
             raise _Usage(f"{key}: declare only one Argument or Option.")
         hints[key] = marker
+        if isinstance(marker, Argument):
+            declared_arguments.add(key)
     paths = set()
     conversions = {}
     files = _Files()
@@ -941,7 +944,11 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         if isinstance(hint, Argument) or (
             (before_slash or (required and fixed)) and not keyword and hint is None
         ):
-            if keyword or kind == "records" or (not required and not before_slash):
+            if (
+                keyword
+                or kind == "records"
+                or (not required and not before_slash and key not in declared_arguments)
+            ):
                 raise _Usage(
                     f"{key}: use Argument on a scalar positional parameter. Put defaults before /."
                 )
@@ -1091,6 +1098,12 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 hint, flag[2:]
             ):
                 aliases[inverse] = None
+            elif inverse in hint.negative_names and inverse != "--no-input":
+                # The binder already recognizes its own inverse. Avoid making
+                # a self-alias, but still reject a second field claiming it.
+                if any(field[0] == "no_" + key for field in fields):
+                    raise _Usage(f"Conflicting option {inverse}.")
+                names.remove(inverse)
             for alias in names:
                 if alias in reserved or alias in aliases or alias == "--no-input":
                     label = "short option" if len(alias) == 2 else "option"

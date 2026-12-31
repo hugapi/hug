@@ -156,6 +156,72 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual((result.exit_code, result.stdout), (0, ""))
         self.assertIn("Choose a listed value", result.stderr)
 
+    def test_progress_is_lazy_even_for_star_import_and_help(self):
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                """
+import sys
+
+class NoClick:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "click":
+            raise AssertionError("unexpected Click import")
+
+sys.meta_path.insert(0, NoClick())
+from hug import *
+assert progressbar is console.progressbar
+
+def process():
+    with progressbar(length=1) as bar:
+        bar.update(1)
+
+for args in (["--help"], ["--completion", "bash"]):
+    result = CliRunner(process).invoke(args)
+    assert result.exit_code == 0, result
+assert "click" not in sys.modules
+""",
+            ],
+            check=True,
+            timeout=15,
+        )
+
+    def test_progress_missing_click_gives_install_hint_before_iteration(self):
+        from unittest.mock import patch
+
+        def process():
+            with hug.progressbar(range(2)) as bar:
+                self.events.extend(bar)
+
+        with patch.dict(sys.modules, {"click": None}):
+            with self.assertRaisesRegex(hug.CommandError, "Install Click"):
+                process()
+            result = hug.CliRunner(process).invoke([])
+        self.assertEqual(self.events, [])
+        self.assertEqual((result.exit_code, result.stdout), (1, ""))
+        self.assertIn('python -m pip install "click>=8,<9"', result.stderr)
+
+    def test_progress_forwards_options_and_preserves_provider_errors(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+
+        provider = Mock()
+        items = iter(["one", "two"])
+        with patch.dict(sys.modules, {"click": SimpleNamespace(progressbar=provider)}):
+            bar = hug.progressbar(items, length=2, label="Work", show_eta=False)
+            self.assertIs(bar, provider.return_value)
+            provider.assert_called_once_with(
+                items, length=2, label="Work", show_eta=False
+            )
+            self.assertEqual(next(items), "one")
+            provider.side_effect = ModuleNotFoundError(
+                "missing renderer", name="renderer"
+            )
+            with self.assertRaisesRegex(ModuleNotFoundError, "missing renderer"):
+                hug.progressbar(length=1)
+
     def test_child_streams_and_restoration(self):
         @self.app.cli()
         def spawn():

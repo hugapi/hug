@@ -307,7 +307,8 @@ impl Reader<'_> {
                 .parameter
                 .annotation()
                 .ok_or("Annotate each command parameter.")?;
-            let mut field = if let Some((positional, call)) = inputs.remove(key) {
+            let decorator = inputs.remove(key);
+            let mut field = if let Some((positional, call)) = decorator {
                 let body = &self.files[path];
                 // Do not silently replace an Annotated alias with decorator metadata.
                 if name(annotation).is_some_and(|label| {
@@ -389,12 +390,18 @@ impl Reader<'_> {
                 .posonlyargs
                 .iter()
                 .any(|p| p.name().as_str() == key);
-            if field["positional"] == true
-                && (keyword || (field.get("default").is_some() && !before_slash))
-            {
-                return Err(format!(
-                    "{key}: put defaulted positional arguments before /."
-                ));
+            if field["positional"] == true {
+                if keyword {
+                    return Err(format!(
+                        "{key}: a keyword-only parameter cannot be a CLI argument."
+                    ));
+                }
+                // @hug.argument selects a positional binding without restricting Python calls.
+                if decorator.is_none() && field.get("default").is_some() && !before_slash {
+                    return Err(format!(
+                        "{key}: put defaulted positional arguments before /."
+                    ));
+                }
             }
             if field.get("positional").is_none() {
                 field["positional"] =
@@ -874,6 +881,18 @@ fn marked_field(
                 return Err(format!("Invalid or duplicate option {flag}."));
             }
         }
+    }
+    if decorated && args.len() > 1 && field["positive"] == false {
+        if field.get("negative").is_some() {
+            return Err("Declare negative flags only once.".into());
+        }
+        // As in @hug.option, positional spellings are all negative in this mode.
+        let mut names = field.as_object_mut().unwrap().remove("names").unwrap();
+        field["negative"] = if args.len() == 2 {
+            names[0].take()
+        } else {
+            names
+        };
     }
     if field["suggest_once"] == true
         && (!matches!(base, Expr::Subscript(s) if name(&s.value)==Some("list") && name(&s.slice)==Some("str"))

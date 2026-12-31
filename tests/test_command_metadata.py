@@ -47,7 +47,7 @@ class CommandMetadata(unittest.TestCase):
         calls = []
 
         @hug.argument(env="VISITOR", metavar="GUEST")
-        def greet(name: str = "World", /):
+        def greet(name: str = "World"):
             calls.append(name)
 
         runner = hug.CliRunner(greet)
@@ -55,8 +55,17 @@ class CommandMetadata(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(runner.invoke([], env={"VISITOR": "Lin"}).exit_code, 0)
         self.assertEqual(runner.invoke(["Ada"], env={"VISITOR": "Lin"}).exit_code, 0)
+        self.assertEqual(runner.invoke(["--name", "Ada"]).exit_code, 2)
+        self.assertEqual(runner.invoke([], env={"VISITOR": None}).exit_code, 0)
         greet()
-        self.assertEqual(calls, ["Lin", "Ada", "World"])
+        greet(name="direct")
+        self.assertEqual(calls, ["Lin", "Ada", "World", "World", "direct"])
+
+        @hug.argument()
+        def invalid(*, name: str = "World"):
+            self.fail()
+
+        self.assertEqual(hug.test.invoke(invalid, "--help").exit_code, 2)
 
         @hug.option(prompt="Who")
         def ask(name: str):

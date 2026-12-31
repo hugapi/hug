@@ -171,7 +171,7 @@ import hug
 
 @hug.argument("name", help="Team member")
 @hug.option("profile", "--profile", "-p", env="TEAM_PROFILE")
-def greet(name: str, profile: str = "guest"):
+def greet(name: str = "World", profile: str = "guest"):
     print(f"{name} ({profile})")
 
 
@@ -190,14 +190,22 @@ These decorators return the original function. They neither register
 a command nor alter its Python defaults. `greet("Ada")` always uses
 `"guest"`. The CLI reads `TEAM_PROFILE` when no option was supplied.
 The decorators accept the settings of `hug.Argument` and `hug.Option`.
-Use one declaration per parameter. Keep a defaulted positional before
-`/`. For a named command, put `@app.cli` above the input decorators.
+Use one declaration per parameter. With `@hug.argument`, the CLI accepts
+a positional value even when the parameter has a default. Python callers
+can still write `greet(name="Ada")`. With `Annotated` metadata alone, put
+a defaulted positional before `/`. For a named command, put `@app.cli` above the input decorators.
 
 For an interactive step inside the handler, `hug.prompt("Label")` and
 `hug.confirm("Continue?")` use the same streams and input rules as
 `hug.console`. Raise `hug.Abort` to stop with status 1 and print
 `Aborted!` on stderr. A declined `hug.confirm("Continue?", abort=True)`
 raises the same exception.
+
+For a terminal progress bar, install Click 8 and use
+`with hug.progressbar(items, label="Processing") as bar:` inside your
+handler. Iterate over `bar` in the block. Hug imports Click on demand.
+Click controls rendering and defaults to stdout. Pass `file=sys.stderr`
+to keep stdout available for data.
 
 ## Use options in a single file
 
@@ -831,6 +839,7 @@ also accepted the unlisted generated spelling when a replacement was set.
 
 For only the negative spellings, omit the generated positive switch
 with `in_prod: Annotated[bool, hug.Option(positive=False, negative=("--demo", "-d"))] = True`.
+The decorator form is `@hug.option("in_prod", "--demo", "-d", positive=False)`.
 The default stays true. Either switch sets it to false. Help, completion
 and parsing omit both `--in-prod` and `--no-in-prod`. This setting needs
 an explicit negative spelling and a defaulted, non-nullable boolean.

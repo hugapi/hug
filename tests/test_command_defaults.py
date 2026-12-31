@@ -447,6 +447,73 @@ class TypedCommandValues(unittest.TestCase):
 
 
 class NegativeOnlySwitches(unittest.TestCase):
+    def test_explicit_generated_inverse_with_short_alias(self):
+        events = []
+
+        @hug.option("force", "--force", "-f", negative=("--no-force", "-F"))
+        def execute(force: bool = True):
+            events.append(force)
+
+        runner = hug.CliRunner(execute)
+        for flag in ("--force", "-f", "--no-force", "-F"):
+            self.assertEqual(runner.invoke([flag]).exit_code, 0)
+        self.assertEqual(events, [True, True, False, False])
+
+        @hug.option("force", negative="--no-force")
+        def conflict(force: bool = True, no_force: bool = False):
+            self.fail()
+
+        self.assertEqual(hug.test.invoke(conflict, "--help").exit_code, 2)
+
+    def test_negative_decorator_flags_are_exact(self):
+        events = []
+
+        @hug.option("in_prod", "--demo", "-d", positive=False)
+        @hug.option("verbose", short="-v")
+        def deploy(in_prod: bool = True, verbose: bool = False):
+            events.append((in_prod, verbose))
+
+        runner = hug.CliRunner(deploy)
+        for args in (["--help"], ["--completion", "bash"]):
+            result = runner.invoke(args, prog_name="deploy")
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertIn("--demo", result.stdout)
+            self.assertIn("-d", result.stdout.replace("--demo", ""))
+            self.assertNotIn("--in-prod", result.stdout)
+            self.assertNotIn("--no-in-prod", result.stdout)
+        for flag in ("--in-prod", "--no-in-prod", "--demo=yes", "--null-in-prod"):
+            self.assertEqual(runner.invoke([flag]).exit_code, 2)
+        self.assertEqual(events, [])
+        for args in ([], ["--demo"], ["-dv"], ["-vd"]):
+            self.assertEqual(runner.invoke(args).exit_code, 0)
+        deploy()
+        deploy(in_prod=False)
+        self.assertEqual(
+            events,
+            [
+                (True, False),
+                (False, False),
+                (False, True),
+                (False, True),
+                (True, False),
+                (False, False),
+            ],
+        )
+
+        @hug.option(None, "-s", positive=False)
+        def show(enabled: bool = True):
+            print(enabled)
+
+        self.assertEqual(hug.test.invoke(show, "-s").stdout, "False\n")
+        self.assertEqual(hug.test.invoke(show, "--enabled").exit_code, 2)
+        with self.assertRaises(TypeError):
+            hug.option("in_prod", "-d", positive=False, negative="--demo")
+        with self.assertRaises(TypeError):
+            hug.option("in_prod", ("-d", "--demo"), positive=False)
+        for flags in (("-d", "-v"), ("--demo", "--dev"), ("--demo", "-d", "-v")):
+            with self.assertRaises(ValueError):
+                hug.option("in_prod", *flags, positive=False)
+
     def test_disable_positive_spellings(self):
         events = []
 

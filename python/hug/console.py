@@ -60,6 +60,24 @@ class Abort(CommandError):
         super().__init__("Aborted!")
 
 
+def progressbar(*args, **kwargs):
+    """Return Click's progress bar, loading optional Click only on use.
+
+    Use ``with progressbar(items, label="Processing") as bar:`` and iterate
+    over ``bar``, or supply ``length=total`` and call ``bar.update(count)``.
+    Click accepts all arguments directly and writes to stdout by default.
+    """
+    try:
+        from click import progressbar as click_progressbar
+    except ModuleNotFoundError as exc:
+        if exc.name != "click":
+            raise
+        raise CommandError(
+            'Install Click for progress bars with python -m pip install "click>=8,<9".'
+        ) from None
+    return click_progressbar(*args, **kwargs)
+
+
 def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=True):
     """Write and flush one message. Bytes use the stream's binary buffer."""
     stream = file if file is not None else sys.stderr if err else sys.stdout
