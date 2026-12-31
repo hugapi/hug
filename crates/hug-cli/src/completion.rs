@@ -86,7 +86,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         if action == "agents" && target.is_none() {
             add("init check update instructions");
         } else if context.last().is_some_and(|s| s == "--target") {
-            add("agents claude skill");
+            add("agents claude skill claude-skill");
         } else if target != Some("instructions") {
             if action == "init" {
                 add("--agents");
