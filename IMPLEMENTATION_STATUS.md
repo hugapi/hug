@@ -1,5 +1,8 @@
 # Implementation status
 
+**Prompt output.** `hug.prompt(err=False)` keeps the question and retries on
+stdout. Both default to stderr. Invalid choices stay out of retry messages.
+
 **CLI help paragraphs.** Groups can opt into `reflow=True` for wrapped
 source paragraphs. Plain descriptions and epilogs reflow before terminal
 wrapping. Rich joins the opening paragraph. Existing line breaks remain

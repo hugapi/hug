@@ -151,7 +151,7 @@ def _read(label, err):
 
 
 def prompt(label: str, *, default: str | None = None, choices=(), err=True) -> str:
-    """Ask for text on stdin. Prompts default to stderr."""
+    """Read stdin. Send the prompt and any retries to stderr unless err=False."""
     choices = tuple(choices)
     if choices and default is not None and default not in choices:
         raise ValueError("Choose a default from the available choices.")
@@ -165,7 +165,12 @@ def prompt(label: str, *, default: str | None = None, choices=(), err=True) -> s
             return default
         if answer and (not choices or answer in choices):
             return answer
-        echo("Choose a listed value." if choices else "Enter a value.", err=True)
+        echo(
+            "That is not one of the listed choices. Try again."
+            if choices
+            else "Enter a value.",
+            err=err,
+        )
 
 
 def confirm(label: str, *, default: bool = False, abort: bool = False) -> bool:

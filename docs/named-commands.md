@@ -247,6 +247,10 @@ For an interactive step inside the handler, `hug.prompt("Label")` and
 `Aborted!` on stderr. A declined `hug.confirm("Continue?", abort=True)`
 raises the same exception.
 
+`hug.prompt("Flavor", choices=("a", "b"))` sends the question and retry
+messages to stderr. Pass `err=False` to put the entire exchange on stdout.
+A retry explains the problem without repeating the rejected answer.
+
 For a terminal progress bar, install Click 8 and use
 `with hug.progressbar(items, label="Processing") as bar:` inside your
 handler. Iterate over `bar` in the block. Hug imports Click on demand.

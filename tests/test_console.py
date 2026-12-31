@@ -154,7 +154,40 @@ class ConsoleTests(unittest.TestCase):
         result = self.runner.invoke(["ask"], input="z\nx\nmaybe\nyes\n")
         self.assertEqual(self.events[-1], ("x", True))
         self.assertEqual((result.exit_code, result.stdout), (0, ""))
-        self.assertIn("Choose a listed value", result.stderr)
+        self.assertIn(
+            "That is not one of the listed choices. Try again.", result.stderr
+        )
+
+    def test_prompt_retries_follow_the_selected_stream(self):
+        def ask():
+            self.events.append(hug.prompt("Pick", choices=choices, err=err))
+
+        runner = hug.CliRunner(ask)
+        for err in (False, True):
+            for choices, label, rejected, message in (
+                (
+                    ("a", "b"),
+                    "Pick (a, b): ",
+                    "private",
+                    "That is not one of the listed choices. Try again.",
+                ),
+                ((), "Pick: ", "", "Enter a value."),
+            ):
+                with self.subTest(err=err, choices=choices):
+                    self.events.clear()
+                    result = runner.invoke([], input=f"{rejected}\n{rejected}\na\n")
+                    transcript = (label + message + "\n") * 2 + label
+                    self.assertEqual(result.exit_code, 0, result)
+                    self.assertEqual(self.events, ["a"])
+                    self.assertEqual(
+                        (result.stdout, result.stderr),
+                        ("", transcript) if err else (transcript, ""),
+                    )
+                    ended = runner.invoke([], input=rejected + "\n")
+                    self.assertEqual(ended.exit_code, 1, ended)
+                    self.assertIn("Input ended", ended.stderr)
+                    self.assertNotIn("private", ended.stdout + ended.stderr)
+                    self.assertEqual(self.events, ["a"])
 
     def test_progress_is_lazy_even_for_star_import_and_help(self):
         subprocess.run(
