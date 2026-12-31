@@ -260,6 +260,9 @@ complete -c @prog@ -f -a '(_hug_@id@)'"#
     param($wordToComplete, $commandAst, $cursorPosition)
     $tokens = @('@data@')
     foreach ($item in ($commandAst.CommandElements | Select-Object -Skip 1)) {
+        # A host replacing just the separator cannot insert a whole --name=value.
+        if ($wordToComplete -eq '=' -and $item.Extent.EndOffset -eq $cursorPosition -and
+            $item.Extent.Text -match '^--[^=]+=$') { return }
         if ($item.Extent.EndOffset -lt $cursorPosition) { $tokens += $item.Extent.Text }
     }
     $tokens += [string]$wordToComplete

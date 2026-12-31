@@ -129,6 +129,58 @@ foreach ($line in @('hug ru','inventory us','inventory users ls -s f','inventory
 """,
         )
 
+    @unittest.skipUnless(shutil.which("pwsh"), "pwsh unavailable")
+    def test_powershell_assignment_replacement_range(self):
+        @hug.option(suggest=["alpine", "alps"])
+        def image(name: str):
+            self.fail("Completion invoked application code")
+
+        export = hug.CliRunner(image).invoke(
+            ["--completion", "powershell"], prog_name="image"
+        )
+        self.assertEqual(export.exit_code, 0, export)
+        script = self.root / "assignment.ps1"
+        script.write_text(
+            r"""
+$ErrorActionPreference = 'Stop'
+function Register-ArgumentCompleter {
+    param([switch]$Native, $CommandName, [scriptblock]$ScriptBlock)
+    $script:adapter = $ScriptBlock
+    Microsoft.PowerShell.Core\Register-ArgumentCompleter @PSBoundParameters
+}
+"""
+            + export.stdout
+            + r"""
+$line = 'image --name='
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($line, [ref]$null, [ref]$null)
+$cmd = $ast.EndBlock.Statements[0].PipelineElements[0]
+if (@(& $adapter '=' $cmd $line.Length).Count) { throw 'Replaced the separator' }
+(TabExpansion2 $line $line.Length).CompletionMatches.CompletionText
+$line = 'image --name=alpi'
+(TabExpansion2 $line $line.Length).CompletionMatches.CompletionText
+# A stand-alone equals sign must still reach the engine as literal data.
+function hug { $input | Select-Object -Last 1 | Write-Host }
+$line = 'image --name ='
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($line, [ref]$null, [ref]$null)
+& $adapter '=' $ast.EndBlock.Statements[0].PipelineElements[0] $line.Length
+""",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script)],
+            check=False,
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual((result.returncode, result.stderr), (0, ""), result)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            ["--name=alpine", "--name=alps", "--name=alpine", "="],
+        )
+
     def test_zsh(self):
         # Supply the completion widget's inputs and record the compadd arguments.
         self.check_shell(
