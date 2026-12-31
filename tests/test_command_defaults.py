@@ -295,6 +295,38 @@ class RunnerDefaults(unittest.TestCase):
             self.assertNotIn("private", result.output)
         self.assertEqual(calls, [])
 
+    def test_single_prompt_settings_are_explicit(self):
+        calls = []
+
+        @hug.prompts(confirmation="Receipt")
+        @hug.prompts("password", "Password", hide_input=True, confirmation=True)
+        def join(confirmation: str, password: str):
+            calls.append((confirmation, password))
+
+        for answer in ("", "yes\nprivate\n", "yes\nprivate\nother\n"):
+            result = hug.test.invoke(join, input=answer, env={"CI": None})
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("private", result.output)
+        self.assertEqual(calls, [])
+        result = hug.test.invoke(
+            join, input="yes\nprivate\nprivate\n", env={"CI": None}
+        )
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertNotIn("private", result.output)
+        self.assertEqual(calls, [("yes", "private")])
+        join("no", "direct")
+        self.assertEqual(calls[-1], ("no", "direct"))
+        for args, settings in (
+            (("password", "Password"), {}),
+            (("password", "Password"), {"hide_input": 1}),
+            (("city", "City"), {"confirmation": "true"}),
+            (("city", "City"), {"extra": True}),
+            (("city", ""), {}),
+            (("city",), {}),
+        ):
+            with self.assertRaises(ValueError):
+                hug.prompts(*args, **settings)
+
     def test_public_prompt_declarations(self):
         for labels in (
             {},

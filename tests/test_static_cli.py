@@ -206,6 +206,50 @@ def invite(name: Annotated[list[str] | None, hug.Option("-n", suggest=["Amy","Ad
             self.cli("inspect", "file.py", "--commands", "--json", status=2).stderr,
         )
 
+    def test_prompt_decorators_are_static_options(self):
+        source = """
+from pathlib import Path
+import hug
+from hug import prompts
+Path("imported").touch()
+app = hug.CLI()
+
+@app.cli
+@prompts(city="City", confirmation="Receipt")
+@hug.prompts("password", "Password", hide_input=True, confirmation=True)
+def join(city: str, confirmation: str, password: str = "private"):
+    raise AssertionError
+"""
+        self.file.write_text(source)
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        self.assertNotIn("private", result.stdout)
+        fields = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertEqual(
+            [(f["flag"], f["prompt"]) for f in fields],
+            [
+                ("--city", "City"),
+                ("--confirmation", "Receipt"),
+                ("--password", "Password"),
+            ],
+        )
+        self.assertTrue(fields[-1]["hide_input"])
+        self.assertTrue(fields[-1]["confirmation"])
+        for change in (
+            'password="Password"',
+            '"password", "Password"',
+            '"password", "Password", hide_input=1',
+            '"password", "Password", hide_input=True, extra=True',
+            'other="Unknown"',
+            'city="Duplicate"',
+            "label=make_label()",
+            "**labels",
+            "",
+        ):
+            with self.subTest(change=change):
+                declaration = source.split("@hug.prompts(")[1].split(")")[0]
+                self.file.write_text(source.replace(declaration, change))
+                self.cli("inspect", "file.py", "--commands", "--json", status=2)
+
     def test_exact_positive_forms_are_static(self):
         self.file.write_text("""
 from pathlib import Path

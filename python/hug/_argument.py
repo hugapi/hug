@@ -543,21 +543,38 @@ def option(
     return _input_decorator({name: Option(**settings)})
 
 
-def prompts(**labels: str) -> Callable[[_Function], _Function]:
-    """Label several public CLI options. Use option for hidden input."""
+@overload
+def prompts(**labels: str) -> Callable[[_Function], _Function]: ...
+
+
+@overload
+def prompts(
+    name: str, label: str, /, *, hide_input: bool = False, confirmation: bool = False
+) -> Callable[[_Function], _Function]: ...
+
+
+def prompts(*args, **labels) -> Callable[[_Function], _Function]:
+    """Label public options, or give one name and label with explicit prompt settings."""
     from ._signatures import _hide_default
 
+    settings = {}
+    if args:
+        if len(args) != 2 or not isinstance(args[0], str):
+            raise ValueError("Supply a parameter name and prompt label.")
+        if labels.keys() - {"hide_input", "confirmation"} or any(
+            type(value) is not bool for value in labels.values()
+        ):
+            raise ValueError("Use booleans for hide_input and confirmation only.")
+        settings, labels = labels, {args[0]: args[1]}
     if not labels:
         raise ValueError("Supply at least one prompt label.")
     for name, label in labels.items():
-        if _hide_default(name):
-            raise ValueError(
-                f"{name}: use option with hide_input=True for sensitive input."
-            )
+        if _hide_default(name) and not settings.get("hide_input"):
+            raise ValueError(f"{name}: use hide_input=True for sensitive input.")
         if type(label) is not str or not label.strip() or not label.isprintable():
             raise ValueError(f"{name}: use a printable, single-line prompt label.")
     return _input_decorator(
-        {name: Option(prompt=label) for name, label in labels.items()}
+        {name: Option(prompt=label, **settings) for name, label in labels.items()}
     )
 
 

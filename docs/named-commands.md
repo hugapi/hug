@@ -1629,10 +1629,21 @@ Python string, integer, float or boolean. A factory, command override
 or display label cannot supply it. `Size (small, large):` lists the text
 choices and still requires an answer. Both suffixes are for public,
 visible options only. Hidden input and confirmation reject them.
-Use `@hug.prompts` for several public labels, or
-`@hug.option("city", prompt="City {default}")` for one. Use a separate
-`@hug.option("password", prompt="Password", hide_input=True, confirmation=True)`
-for masked input. The usual flag, environment and runner overrides still bypass prompts.
+For several public inputs, pass labels by parameter name. For one input
+that needs confirmation or masking, give the parameter name and label
+first. Keep both settings explicit when asking twice for a password.
+
+```python
+@hug.prompts("email", "Email", confirmation=True)
+@hug.prompts("password", "Password", hide_input=True, confirmation=True)
+def register(email: str, password: str):
+    print("Registering", email)
+```
+
+Masking suppresses terminal echo. It cannot protect values passed on the
+command line or printed by the handler. For additional settings such as an
+environment variable, use `@hug.option("city", prompt="City", env="CITY")`.
+The usual flag, environment and runner overrides still bypass prompts.
 
 For a question inside a handler, use
 `hug.console.confirm("Continue?", abort=True)`. The prompt marks the

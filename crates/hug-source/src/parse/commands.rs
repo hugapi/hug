@@ -379,6 +379,37 @@ impl Reader<'_> {
                     }
                     let (field, bounds) = counter(call.ok_or("Supply a count declaration.")?)?;
                     (field, Some(bounds))
+                } else if kind == "prompts" {
+                    let args = &call.ok_or("Supply prompt labels.")?.arguments;
+                    let (mut field, bounds) = marked_field(annotation, body, None, false, true)?;
+                    let label = if let Some(label) = args.args.get(1) {
+                        for kw in &args.keywords {
+                            let Some(setting @ ("hide_input" | "confirmation")) = kw.arg.as_deref()
+                            else {
+                                return Err("Use only hide_input or confirmation.".into());
+                            };
+                            let Expr::BooleanLiteral(flag) = &kw.value else {
+                                return Err("Use literal booleans for prompt settings.".into());
+                            };
+                            field[setting] = json!(flag.value);
+                        }
+                        text(label)?
+                    } else {
+                        text(
+                            &args
+                                .find_keyword(key)
+                                .ok_or("Supply a prompt label.")?
+                                .value,
+                        )?
+                    };
+                    if label.trim().is_empty() || !crate::printable(label) {
+                        return Err(format!("{key}: use a printable, single-line prompt label."));
+                    }
+                    if super::hide_default(key) && field["hide_input"] != true {
+                        return Err(format!("{key}: use hide_input=True for sensitive input."));
+                    }
+                    field["prompt"] = json!(label);
+                    (field, bounds)
                 } else {
                     marked_field(annotation, body, call, kind != "option", true)?
                 };
@@ -1010,7 +1041,7 @@ fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<
         };
         match kind {
             "option" | "argument" | "show_argument_default" => {}
-            "show_in_errors" | "bounds" | "count" | "parse" if call.is_some() => {}
+            "show_in_errors" | "bounds" | "count" | "parse" | "prompts" if call.is_some() => {}
             _ => continue,
         }
         if qualified {
@@ -1043,6 +1074,20 @@ fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<
                 {
                     return Err("Supply distinct public parameter names to show_in_errors.".into());
                 }
+            }
+            continue;
+        }
+        if kind == "prompts" {
+            let marker = Input::Marker(kind, Some(call));
+            match args.args.as_slice() {
+                [] if !args.keywords.is_empty() => {
+                    for kw in &args.keywords {
+                        let key = kw.arg.as_deref().ok_or("Use named prompt labels.")?;
+                        add(key, marker, start)?;
+                    }
+                }
+                [key, _] => add(text(key)?, marker, start)?,
+                _ => return Err("Supply named labels or one parameter name and label.".into()),
             }
             continue;
         }
