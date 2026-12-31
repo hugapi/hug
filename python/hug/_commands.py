@@ -4032,15 +4032,22 @@ def _dispatch(
     if code == 2 and usage.as_exception:
         raise _Usage(text)
     if (
-        root_argument
-        and code == 2
-        and not args
-        and any(
-            required and not _named(kind, keyword, nullable, required, options.get(key))
+        code == 2
+        # Only infer a missing positional from a plain sequence of words.
+        # An unknown switch already carries its own diagnostic.
+        and (
+            (root_argument and not args)
+            or (standalone and all(not word.startswith("-") for word in tokens))
+        )
+        and len(tokens)
+        < sum(
+            1
             for key, kind, _, _, keyword, nullable, required in plan[3]
+            if required
+            and not _named(kind, keyword, nullable, required, options.get(key))
         )
     ):
-        program = console._diagnostic(f"{prog} {entry.name}")
+        program = console._diagnostic(prog if standalone else f"{prog} {entry.name}")
         print(_command_usage(None, program, entry, plan[3], options), file=sys.stderr)
         if entry.command_help_option:
             print(f"Try '{program} --help' for help.", file=sys.stderr)

@@ -1596,7 +1596,14 @@ options for automatic terminal detection.
 | Set `output="json"` | JSON including quoted strings and `null` for `None` |
 | Set a custom formatter | The text it returns for the projected value |
 
-This applies to named group commands, including mounted ones. For module
+This applies to named group commands, including mounted ones. An ordinary
+function with no registration also keeps its own printed lines when run
+as a command with `hug run file.py main`. Returning `None` adds no output.
+Returning the string `"null"` still prints that text. Use the explicit
+function selector `hug run file.py:main` to see the return value as data,
+including `null` for `None`.
+
+For registered module
 commands under `hug run`, annotate a printing function with `-> None` to
 keep its printed lines without a trailing `null`. An unannotated
 `@hug.cli()` command still prints `null` for `None`. Explicit output and

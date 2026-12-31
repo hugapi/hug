@@ -1179,8 +1179,9 @@ def _application(
         if action == "command" and binding and args != ["--help"]:
             code, text = _native.run_command(plan, args, binding.cli_output == "json")
             return _print_command(await_result, code, text)
-        # Only temporary file:function calls use that spelling in usage hints.
         native_action = {"command": "run", "run": "run-file"}.get(action, action)
+        if action == "command" and binding is None:
+            native_action = "run-module"
         return _native.execute(
             native_action,
             plan,

@@ -185,6 +185,80 @@ if __name__ == "__main__":
                 self.assertIn("Unknown option", result.stderr)
                 self.assertNotIn("Try", result.stderr)
 
+    def test_plain_print_and_return_are_distinct(self):
+        (self.root / "greeting.py").write_text(
+            """def main(name: str):
+    print("Hello", name)
+
+def literal():
+    return "null"
+
+def empty():
+    return ""
+"""
+        )
+        for separator in (" ", ":"):
+
+            def launch(name, *words, separator=separator):
+                target = ("greeting.py" + separator + name).split()
+                return subprocess.run(
+                    [HUG, "run", *target, *words],
+                    check=False,
+                    cwd=self.root,
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+
+            for name, words, output in (
+                (
+                    "main",
+                    ["Ada"],
+                    "Hello Ada\n" if separator == " " else "Hello Ada\nnull\n",
+                ),
+                ("literal", [], "null\n"),
+                ("empty", [], "\n"),
+            ):
+                result = launch(name, *words)
+                self.assertEqual(
+                    (result.returncode, result.stdout, result.stderr),
+                    (0, output, ""),
+                    result,
+                )
+            usage = f"Usage: hug run [FILE.py]{separator}main [OPTIONS] {{name}}"
+            result = launch("main", "--help")
+            self.assertEqual((result.returncode, result.stderr), (0, ""))
+            self.assertIn(usage, result.stdout)
+            self.assertIn("--help", result.stdout)
+            result = launch("main")
+            self.assertEqual((result.returncode, result.stdout), (2, ""))
+            self.assertIn(usage, result.stderr)
+            self.assertIn("--help", result.stderr)
+
+    def test_standalone_missing_positional_recovery(self):
+        (self.root / "pair.py").write_text(
+            """import hug
+
+def pair(first: str, second: str):
+    raise AssertionError("unexpected call")
+
+hug.run(pair)
+"""
+        )
+        result = subprocess.run(
+            [sys.executable, "-I", "pair.py", "private-value"],
+            check=False,
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("Usage: pair.py [OPTIONS] {first} {second}", result.stderr)
+        self.assertIn("Try 'pair.py --help'", result.stderr)
+        self.assertNotIn("private-value", result.stderr)
+
     def test_missing_argument(self):
         result = self.launch("main")
         self.assertEqual(result.stdout, "")
