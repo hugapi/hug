@@ -402,11 +402,26 @@ The proposal at HOPE `0bc19f4` remains separate from the accepted inventory. The
 CLI isolation, HTTP and MCP stdio. Chromium, a private Linux Wayland display
 and a terminal PTY returned the one-line greeting. The browser also disabled
 Run while busy, withheld an exception and accepted another submission.
-Linux CPython 3.12 warm-cache median wall time over 20 paired subprocesses
-after three warmups was 13.2 ms for Python and 128.5 ms for hug run on
-the development machine. The extra worker reviews the source, checks
-project policy and supervises a fresh interpreter. These are local
-measurements on a shared host. No Windows, mobile or release qualification.
+
+The local Linux CPython 3.12 build at `5439fd0a1` passed 772 Rust tests,
+formatting, Clippy, Ruff and extension boundaries. Building the wheel
+from the sdist and running `tools/check_wheel.py --forms` verified a
+146-file manual. The installed wheel passed 144 focused checks, 65
+Flutter bridge tests and 24 additional docs, packaging and HOPE checks.
+A broader run selected 244 tests. All seven skips passed separately
+with hug-tasks, mypy or a base-only environment. Counts overlap.
+Running test_first_class immediately before test_console in one interpreter
+reproduces two failures with the base Python sources at `2586d8143` too.
+The reverse order passes. Neither suite was modified.
+
+Script cancellation tests covered HTTP disconnect, MCP cancellation,
+terminal quit and POSIX host signals. The HTTP host stopped before a
+delayed write under SIGINT, SIGTERM, SIGHUP and SIGKILL. On this shared
+machine, 20 paired subprocess runs after three warmups gave median wall
+times of 12.7 ms for Python and 139.5 ms for hug run with warm caches.
+The first batch after installation measured 12.0 and 228.6 ms. The worker
+reviews source and project policy, then launches Python with a POSIX
+process-group watcher. No Windows, mobile or release qualification.
 
 **Local candidate · [One file, six interfaces](docs/six-interfaces.md).**
 File discovery uses independent registrations, an optional explicit pin and
