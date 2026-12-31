@@ -56,6 +56,20 @@ platform vaults remain unqualified. The proposed clarification in
 `docs/terminal-interop.patch` targets HOPE revision 30f647bc0. No proposal
 status or release state changed.
 
+## Reconciled with hug3 7a791034e · 31 December 2026
+
+Component views can now contain version 2 forms and checkboxes. The
+installed wheel passed 847 workspace and 324 Studio Rust tests with
+formatting and clippy clean. Each of 462 Python test files ran in its own
+process with the optional MCP, template, Textual, Rich and Pillow packages.
+Five files failed: constructor evidence, generic evidence, type
+intelligence, HTTP interop and composition interfaces. An unmodified hug3
+wheel fails the same named tests on this workstation, so they are open
+there too. A tmux session on the core-only wheel added two family board
+chores, pasted two lines as text, checked an item and resized from 40×20
+to 80×24. Studio sources are unchanged from the revision whose Flutter
+tests passed. No Flutter window was driven for this merge.
+
 ## Linux development rehearsal · 28 December 2026
 
 The core wheel (SHA-256 prefix `c6eb69ff`) ran the journal without a display

@@ -115,7 +115,7 @@ with `view.click(x, y)` and send named keys with `view.key(name,
 embedded=True)`. True consumes, None bubbles, False requests exit.
 Close the view in a finally block. Use one serialized input loop.
 
-The terminal opens one public [v1 session](ui-composition.md#contract-1)
+The terminal opens one public [component session](ui-composition.md#base-contract)
 per view. It sends a change against the observed revision and session,
 checks each reply and never retries a write. No event is queued against
 a new binding. Clock ticks, layout, focus and palette movement are local.

@@ -787,7 +787,7 @@ class View:
                 tone = "accent"
             elif kind == "checkbox":
                 tone = "focus" if focused else "normal" if node["enabled"] else "muted"
-                align = node["style"].get("align", "start")
+                align = "start"  # Checks line up, as in the graphical clients.
                 left, right = "[]" if node["enabled"] else "()"
                 mark = "x" if props["checked"] else " "
                 label = f"{'>' if focused else ' '} {left}{mark}{right} {label}"
