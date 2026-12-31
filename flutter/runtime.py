@@ -24,7 +24,7 @@ import hug
 from hug import rendering
 from hug.rendering import ProjectionError, bindings
 
-COMPONENT_VERSION = 1
+COMPONENT_VERSION = 2
 ROOT = Path(__file__).resolve().parent
 if __name__ == "__main__" and __package__ == "hug":
     import hug_flutter
@@ -2301,9 +2301,9 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             return
         view = getattr(binding.function, "__hug_view__", None)
         if view is not None and session.widget_host == "flutter":
-            if COMPONENT_VERSION != 1 or not hasattr(hug.ui, "windows"):
+            if COMPONENT_VERSION != 2 or not hasattr(hug.ui, "windows"):
                 raise Unsupported(
-                    "Install matching hug[ui] wheels with component version 1."
+                    "Install matching hug[ui] wheels with component version 2."
                 )
             session.windows = hug.ui.windows(view, state=binding.function.__hug_state__)
             return

@@ -193,6 +193,23 @@ See [UI composition and export](docs/ui-composition.md) and the
 trusted custom hosts and the experimental SDK subset separately gated.
 Verify device lifecycle before any mobile rollout.
 
+## Family apps
+
+Start with [one shared-computer chore board](examples/family_board/README.md).
+A Python author should be able to change its appearance, add a field,
+recover from bad input and reopen saved chores in an afternoon. Reuse page
+forms, the store and the existing Flutter client. Test this with an author
+before claiming the time target. Compare a traditional page with the styled
+board using the same functions. Try quantities in a shopping list, saved
+activities in a household timer, expenses and recipes before adding more
+controls.
+
+Keep private delivery separate. Require explicit membership, denial,
+revocation and reconnect tests on a real phone before recommending a
+shared link. For offline installations require stable app identity,
+signed updates and preserved data. Local app creation grants no network
+access.
+
 ## hug studio
 
 Build hug studio in parallel as a first-class optional visual development

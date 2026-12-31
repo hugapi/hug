@@ -28,6 +28,11 @@ class ApplicationSources(build_py):
         target.mkdir(parents=True, exist_ok=True)
         for name in (
             "lib/components.dart",
+            "lib/controls.dart",
+            "lib/appearance.dart",
+            "lib/image_proof.dart",
+            "lib/record_views.dart",
+            "lib/record_clock.dart",
             "lib/browser.dart",
             "lib/pipe.dart",
             "web/index.html",

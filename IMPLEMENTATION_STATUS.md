@@ -1,5 +1,22 @@
 # Implementation status
 
+**Family apps, first local trial.** The [chore board](examples/family_board/README.md)
+uses the existing native form planner, Flutter draft editor and SQLite store.
+Component trees with scalar forms or checkboxes use version 2. On Linux
+the installed wheels passed 179 selected Python tests with nine skips.
+After integration review, 100 selected installed tests passed with three
+skips. Flutter analysis and 351 tests passed with one skip, including
+390 logical pixels at double text scale, draft retention across row and
+grid moves, and recovery after a denied submission. A version 1 client
+was refused before opening a component page. A generated Flutter host passed analysis and its
+smoke test. The Linux client accepted keyboard input and a checkbox edit.
+Chromium at 390 pixels read those records, changed a checkbox, saved a
+new item and reopened through the private launch link. A reload alone
+requests that link again. Tests cover two-window conflict recovery, a
+failed refresh after a write and backup verification. The optional owner
+field exercise ran in a fresh folder. No newcomer timing, physical device,
+remote sharing or release claim.
+
 **Component views and Flutter interoperability.** The
 [authoring guide](docs/ui-composition.md) covers the local Linux and web
 clients, public session contract, Studio label edits, extension wheel

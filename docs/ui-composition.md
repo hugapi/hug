@@ -45,6 +45,42 @@ A factory must produce fresh state. Keep reads, permissions, effects and
 validation in application code. Never put a secret into display text, a
 key, a fallback or a prop. Treat every such value as visible to the client.
 
+## A styled page with real inputs
+
+Try the [family chore board](../examples/family_board/README.md) first.
+The same `hug.form(add_chore)` used on a traditional page can live inside
+a `ui.column`. Use the existing scalar field annotations and a synchronous
+module-level function. The Flutter editor owns the draft. Successful
+submission re-renders the view, clears only named fields and shows a
+confirmation. The component form does not include the writer's return
+value in the reply. Project the result explicitly in the view if needed.
+
+Use `ui.checkbox(label, done, mark, entry, revision, key=key)` to call
+`mark(entry, revision, checked=True)` when checking an item. Stable keys
+identify the row. Keep the observed revision in the bound arguments so
+a second window cannot silently overwrite a change. Have the writer check
+that revision in the store. Raise `hug.InputError` with a public field
+and safe message **before** writing. A form highlights the field and keeps
+the draft. A button or checkbox displays the correction and redraws.
+Exceptions do not roll back side effects. Check the saved state after an
+uncertain outcome. The client never automatically resubmits.
+
+Trees containing a form or checkbox use version 2 of the same contract.
+Other trees stay at version 1. The runtime requires a client supporting
+version 2 at launch because a later action can add a form to a version 1
+tree. Install a fresh pair of wheels or regenerate
+the exported client for version 2. The form node carries the page field
+descriptions. Its change payload contains only public draft fields, using
+the page editor's text, boolean and nullable representations. The ordinary
+native binder performs conversion and validation. A reply may include
+field errors, a correction, or a completion flag if projection failed
+after the action returned. Unrelated edits preserve the form's draft while
+its key, definition and writer stay stable.
+
+For now, leave file uploads, references, repeated records, navigation,
+sign-in and actor injection on traditional pages. The desktop and browser
+views are local. Studio should leave embedded forms in source.
+
 ## Examples
 
 Run from the indicated directory with the matched wheels installed.
@@ -62,7 +98,7 @@ The calculator uses 16 significant digits for keypad operations. The
 arithmetic functions use the caller's decimal context. The clock is a
 window-local timer, with no household accounts or persistence.
 
-## Contract 1
+## Base contract
 
 An existing native pipe or origin-checked loopback client requests
 `{"action":"open"}`. A component root contains `kind=components`, version 1,
@@ -98,6 +134,8 @@ Dispose with `{"action":"dispose","session":...}`. Supply a synchronous
 `dispose()` on the model for cleanup. At most 64 windows per pool are
 open at once. A browser leaving the document attempts retirement. Idle
 sessions expire after an hour on server sweeps or subsequent requests.
+Typing is local. A definite denial leaves drafts visible so you can copy
+them before reopening. An interrupted request can have an unknown outcome.
 The local backend must remain running. A process crash cannot guarantee
 cleanup. Do not depend on disposal to commit work.
 

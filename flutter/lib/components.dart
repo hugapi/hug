@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'controls.dart' show HugForm;
+
 typedef Projection = Map<String, dynamic>;
 typedef ComponentFactory = Widget Function(
   Projection values,
@@ -29,21 +31,35 @@ class HugView extends StatefulWidget {
 class _HugViewState extends State<HugView> {
   late Projection root = widget.root;
   Future<void> tail = Future.value();
-  bool failed = false;
+  String? failure;
+  String? correction;
+
+  bool supported(Projection view) =>
+      view['version'] == 1 || view['version'] == 2;
+  // Forms can move between different parents when a grid reflows.
+  final formKeys = <(String, int), GlobalKey>{};
+  static const denied = 'Change rejected. Copy your draft and reopen the app.';
   final shortcuts = <String, String>{};
   final buttons = <String, (Projection, Widget)>{};
   final enabled = <String, int>{};
   int epoch = 0;
 
-  void change(String id, int? binding, [Projection payload = const {}]) {
+  Future<Projection> change(
+    String id,
+    int? binding, [
+    Projection payload = const {},
+  ]) {
     final current = epoch;
-    tail = tail.then((_) async {
+    const stale = <String, dynamic>{
+      'error': 'The form changed. Check before submitting again.',
+    };
+    final reply = tail.then<Projection>((_) async {
       if (!mounted ||
           current != epoch ||
-          failed ||
+          failure != null ||
           binding == null ||
           enabled[id] != binding) {
-        return;
+        return stale;
       }
       try {
         final result = await widget.request({
@@ -53,22 +69,42 @@ class _HugViewState extends State<HugView> {
           'session': root['session'],
           'payload': payload,
         });
-        if (!mounted || current != epoch) return;
+        if (!mounted || current != epoch) return stale;
+        if (result['denied'] == true) {
+          setState(() => correction = denied);
+          return {'error': denied};
+        }
+        if (result['completed'] == true) {
+          setState(
+            () => failure = 'Action completed, but the view could not refresh. Reopen to check.',
+          );
+          return stale;
+        }
         final next = result['root'] as Projection;
-        if (next['version'] != 1 ||
+        if (!supported(next) ||
             next['session'] != root['session'] ||
             next['revision'] != root['revision'] + 1) {
           throw StateError('Stale reply');
         }
         setState(() {
+          correction = result['correction'];
           root = next;
           index(root['tree']);
           buttons.removeWhere((id, _) => !enabled.containsKey(id));
         });
+        return result['form'] ?? <String, dynamic>{};
       } catch (_) {
-        if (mounted && current == epoch) setState(() => failed = true);
+        if (mounted && current == epoch) {
+          setState(
+            () => failure =
+                'Update unconfirmed. Check the outcome before reopening.',
+          );
+        }
+        return stale;
       }
     });
+    tail = reply.then<void>((_) {});
+    return reply;
   }
 
   void index(Projection node) {
@@ -85,12 +121,15 @@ class _HugViewState extends State<HugView> {
     for (final child in node['children']) {
       index(child);
     }
+    if (identical(node, root['tree'])) {
+      formKeys.removeWhere((key, _) => enabled[key.$1] != key.$2);
+    }
   }
 
   @override
   void initState() {
     super.initState();
-    if (root['version'] == 1) index(root['tree']);
+    if (supported(root)) index(root['tree']);
   }
 
   @override
@@ -98,24 +137,26 @@ class _HugViewState extends State<HugView> {
     super.didUpdateWidget(oldWidget);
     if (identical(widget.root, oldWidget.root)) return;
     if (widget.root['session'] == root['session']) {
-      if (widget.root['version'] == 1 &&
-          root['version'] == 1 &&
+      if (supported(widget.root) &&
+          supported(root) &&
           widget.root['revision'] <= root['revision']) {
         return;
       }
     } else {
+      formKeys.clear();
       retire(oldWidget);
     }
     epoch++;
     tail = Future.value();
-    failed = false;
+    failure = null;
+    correction = null;
     buttons.clear();
     root = widget.root;
-    if (root['version'] == 1) index(root['tree']);
+    if (supported(root)) index(root['tree']);
   }
 
   void retire(HugView owner) {
-    if (root['version'] == 1) {
+    if (supported(root)) {
       unawaited(
         owner
             .request({'action': 'dispose', 'session': root['session']})
@@ -132,14 +173,10 @@ class _HugViewState extends State<HugView> {
 
   @override
   Widget build(BuildContext context) {
-    if (root['version'] != 1) {
+    if (!supported(root)) {
       return const Text('Install matching Hug component clients.');
     }
-    if (failed) {
-      return const Text(
-        'Update unconfirmed. Check the outcome before reopening.',
-      );
-    }
+    if (failure != null) return Text(failure!);
     return Focus(
       autofocus: true,
       onKeyEvent: (node, event) {
@@ -176,7 +213,19 @@ class _HugViewState extends State<HugView> {
       child: KeyedSubtree(
         key: ValueKey(root['session']),
         child: Center(
-          child: SingleChildScrollView(child: render(root['tree'])),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (correction != null)
+                  Semantics(liveRegion: true, child: Text(correction!)),
+                KeyedSubtree(
+                  key: const ValueKey('view'),
+                  child: render(root['tree']),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -228,6 +277,24 @@ class _HugViewState extends State<HugView> {
             for (int i = 0; i < children.length; i += count)
               row(children.skip(i).take(count).toList()),
           ],
+        );
+      case 'checkbox':
+        child = CheckboxListTile(
+          value: p['checked'],
+          controlAffinity: ListTileControlAffinity.leading,
+          title: Text(label, style: text),
+          onChanged: node['enabled']
+              ? (checked) => change(id!, node['binding'], {'checked': checked})
+              : null,
+        );
+      case 'form':
+        child = HugForm(
+          key: formKeys.putIfAbsent((
+            id!,
+            node['binding'] as int,
+          ), () => GlobalKey()),
+          form: p,
+          submit: (values) => change(id, node['binding'], values),
         );
       case 'button':
         final old = buttons[id];
