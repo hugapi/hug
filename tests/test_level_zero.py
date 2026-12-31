@@ -183,6 +183,29 @@ class Scripts(unittest.TestCase):
         ):
             _scripts.file_plan(self.script, "run").script.execute()
 
+    @unittest.skipUnless(os.name == "posix", "POSIX supervision")
+    def test_supervisor_without_waitid(self):
+        from hug import _script_host
+
+        with (
+            patch.object(_script_host, "os", spec=[]),
+            patch.object(_script_host, "select") as events,
+        ):
+            queue = events.kqueue.return_value.__enter__.return_value
+            queue.control.side_effect = [[object()], ProcessLookupError()]
+            for _ in range(2):
+                _script_host._watch(123)
+            events.kevent.assert_any_call(
+                0, filter=events.KQ_FILTER_READ, flags=events.KQ_EV_ADD
+            )
+            events.kevent.assert_any_call(
+                123,
+                filter=events.KQ_FILTER_PROC,
+                flags=events.KQ_EV_ADD,
+                fflags=events.KQ_NOTE_EXIT,
+            )
+            self.assertEqual(queue.control.call_count, 2)
+
     @unittest.skipUnless(os.name == "posix", "controlling terminal")
     def test_getpass_cannot_read_the_controlling_terminal(self):
         self.script.write_text(

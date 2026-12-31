@@ -7,6 +7,33 @@ import subprocess
 import sys
 
 
+def _watch(pid):
+    # Keep the leader unreaped until after killpg to prevent PID reuse.
+    if hasattr(os, "waitid"):
+        while not select.select([0], [], [], 0.01)[0]:
+            if os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                return
+        return
+
+    # Older macOS Python builds expose kqueue but lack waitid. Watch
+    # both child exit and host disconnect without consuming either.
+    with select.kqueue() as queue:
+        events = [
+            select.kevent(0, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD),
+            select.kevent(
+                pid,
+                filter=select.KQ_FILTER_PROC,
+                flags=select.KQ_EV_ADD,
+                fflags=select.KQ_NOTE_EXIT,
+            ),
+        ]
+        try:
+            queue.control(events, 1)
+        except ProcessLookupError:
+            # A fast child may have exited before registration.
+            pass
+
+
 def main(argument):
     # Only the host holds the writer. A closed pipe means cancellation or
     # host death, including during startup. The script cannot read this pipe.
@@ -18,11 +45,7 @@ def main(argument):
         start_new_session=True,
     )
     try:
-        while not select.select([0], [], [], 0.01)[0]:
-            # Keep the group leader unreaped until after the group kill so
-            # its process ID cannot be reused for an unrelated process.
-            if os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
-                break
+        _watch(child.pid)
     finally:
         try:
             os.killpg(child.pid, signal.SIGKILL)

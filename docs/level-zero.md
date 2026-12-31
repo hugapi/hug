@@ -92,7 +92,7 @@ a running host after editing the source.
 The child can access the same files, environment and network. Everything
 printed to stdout can be shared. Closing a client cannot undo an effect.
 Closing a Flutter web tab does not cancel an accepted run. It may continue
-until completion or the 30-second limit. On POSIX a separate supervisor
+until completion or the 30-second limit. On POSIX a separate supervisor (verified on Linux)
 detaches the script from the terminal and stops its group if the host exits.
 Background jobs in the same group stop when the script finishes. Processes
 that detach themselves are outside that group. Windows limits cleanup to
