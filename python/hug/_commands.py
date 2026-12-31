@@ -49,8 +49,33 @@ class _Positional(Option):
     passthrough: bool = False
 
 
+class ParameterConflict(ValueError):
+    """Incompatible CLI declarations. Only store names and public marker types."""
+
+    def __init__(
+        self, parameter: str, code: str, markers: tuple[type, ...], message: str
+    ):
+        super().__init__(message)
+        self.parameter = parameter
+        self.code = code
+        self.markers = markers
+
+
 class _Usage(ValueError):
-    detail: console.MissingParameter | None = None
+    detail: console.MissingParameter | ParameterConflict | None = None
+
+
+def _conflict(parameter, code, message, *markers):
+    # The public error is never raised. Keep the plan and private defaults
+    # out of the traceback returned to the caller.
+    kinds = tuple(
+        Argument if isinstance(marker, Argument) else Option
+        for marker in markers
+        if isinstance(marker, (Argument, Option))
+    )
+    failure = _Usage(f"{parameter}: {message}")
+    failure.detail = ParameterConflict(parameter, code, kinds, str(failure))
+    return failure
 
 
 def _named(kind, keyword, nullable, required, option):
@@ -771,7 +796,13 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         if key.startswith("_") or key not in sig.parameters:
             raise _Usage(f"{key}: use a public command parameter.")
         if key in hints:
-            raise _Usage(f"{key}: declare only one CLI input marker.")
+            raise _conflict(
+                key,
+                "duplicate_marker",
+                "declare only one CLI input marker.",
+                hints[key],
+                marker,
+            )
         if isinstance(marker, _Parser):
             param = sig.parameters[key]
             if get_origin(param.annotation) is Annotated:
@@ -841,8 +872,12 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                     files[param.name] = item.mode
                 elif isinstance(item, (Option, Argument)):
                     if param.name in hints:
-                        raise _Usage(
-                            f"{param.name}: declare only one Argument or Option."
+                        raise _conflict(
+                            param.name,
+                            "duplicate_marker",
+                            "declare only one Argument or Option.",
+                            hints[param.name],
+                            item,
                         )
                     hints[param.name] = item
                 else:
@@ -851,6 +886,14 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 annotation=Annotated[base, *others] if others else base
             )
         hint = hints.get(param.name)
+        if hint and isinstance(param.default, (Argument, Option)):
+            raise _conflict(
+                param.name,
+                "marker_default",
+                "put the CLI marker in one place and use a Python value as the default.",
+                hint,
+                param.default,
+            )
         if (
             isinstance(hint, Argument)
             and hint.passthrough
@@ -881,7 +924,12 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 or param.name in entry.defaults
                 or getattr(hint, "default", UNSET) is not UNSET
             ):
-                raise _Usage(f"{param.name}: choose a factory or a default.")
+                raise _conflict(
+                    param.name,
+                    "factory_default",
+                    "choose a factory or a default.",
+                    hint,
+                )
         if (
             hint
             and not hint.case_sensitive
@@ -1307,7 +1355,10 @@ def _command_plan(entry, bridge, sig=None):
     try:
         return _plan(entry.function, bridge, entry, sig)
     except (TypeError, ValueError, _native.PlanError) as error:
-        raise _Usage(f"{entry.name}: {error}") from None
+        failure = _Usage(f"{entry.name}: {error}")
+        if isinstance(error, _Usage):
+            failure.detail = error.detail
+        raise failure from None
 
 
 def _command_help(entry, bridge, sig, prog, standalone):
@@ -1320,6 +1371,8 @@ def _command_help(entry, bridge, sig, prog, standalone):
     try:
         plan, options, _, conversions, _ = _command_plan(entry, bridge, sig)
     except _Usage as error:
+        if error.detail is not None:
+            raise
         # Some commands supply a string placeholder for a non-text input.
         # Only explicitly declared CLI inputs can be described without it.
         params = []
@@ -2998,6 +3051,8 @@ def _dispatch(
             from ._surfaces import check_policy
 
             check_policy(group, entry.function, entry)
+        except _Usage:
+            raise
         except (TypeError, ValueError) as error:
             raise _Usage(str(error)) from None
         if args in (["--help"], ["-h"]):

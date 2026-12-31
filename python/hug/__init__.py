@@ -33,6 +33,7 @@ __all__ = [
     "NonEmpty",
     "Option",
     "Page",
+    "ParameterConflict",
     "Post",
     "PydanticDatetime",
     "Range",
@@ -311,6 +312,7 @@ if TYPE_CHECKING:
         TextOutput,
     )
     from ._commands import CliRunner as CliRunner
+    from ._commands import ParameterConflict as ParameterConflict
     from ._commands import debug as debug
     from ._commands import run as run
     from ._commands import run_args as run_args
@@ -461,7 +463,7 @@ else:
             from ._providers import provider
 
             return provider
-        if name in ("CliRunner", "debug", "run", "run_args"):
+        if name in ("CliRunner", "ParameterConflict", "debug", "run", "run_args"):
             from . import _commands
 
             return getattr(_commands, name)

@@ -1,5 +1,10 @@
 # Implementation status
 
+**CLI declaration conflicts.** The runner reports conflicting input
+markers and factories through `ParameterConflict`. Tests can inspect
+the parameter, code and marker classes without parsing stderr or retaining
+a private default or a traceback. These declarations still exit with 2.
+
 **Typed CLI arguments.** A positional list can precede a required fixed
 tuple without changing the Python signature. The parser reserves trailing
 words after processing switches. Environment fallbacks for collections

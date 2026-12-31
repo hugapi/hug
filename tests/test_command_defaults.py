@@ -14,6 +14,82 @@ import hug
 
 
 class RunnerDefaults(unittest.TestCase):
+    def test_conflict_details_precede_setup_and_keep_private_values_out(self):
+        calls = []
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        def default():
+            calls.append("factory")
+            return "private"
+
+        @app.cli
+        def duplicate(value: Annotated[str, hug.Argument(), hug.Option()]):
+            calls.append(value)
+
+        @app.cli
+        def mixed(value: Annotated[str, hug.Option()] = hug.Argument(help="private")):
+            calls.append(value)
+
+        @app.cli
+        def both(
+            value: Annotated[str, hug.Option(default_factory=default)] = "private",
+        ):
+            calls.append(value)
+
+        @app.cli
+        @hug.argument(default_factory=default)
+        def decorated(value: str = "private"):
+            calls.append(value)
+
+        runner = hug.CliRunner(app)
+        for name, code, markers in (
+            ("duplicate", "duplicate_marker", (hug.Argument, hug.Option)),
+            ("mixed", "marker_default", (hug.Option, hug.Argument)),
+            ("both", "factory_default", (hug.Option,)),
+            ("decorated", "factory_default", (hug.Argument,)),
+        ):
+            for tail in ([], ["--help"], ["explicit"]):
+                with self.subTest(name=name, tail=tail):
+                    result = runner.invoke([name, *tail])
+                    self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+                    self.assertIn(f"{name}: value:", result.stderr)
+                    error = result.exception
+                    self.assertIsInstance(error, hug.ParameterConflict)
+                    self.assertEqual(
+                        (error.parameter, error.code, error.markers),
+                        ("value", code, markers),
+                    )
+                    self.assertIsNone(error.__traceback__)
+                    self.assertNotIn(
+                        "private", result.stderr + repr(error) + repr(vars(error))
+                    )
+        self.assertEqual(calls, [])
+        both()
+        self.assertEqual(calls, ["private"])
+
+    def test_root_conflict_and_ordinary_usage_errors_are_distinct(self):
+        def prepare(*, count: Annotated[int, hug.Option(), hug.Option()] = 2):
+            self.fail()
+
+        app = hug.CLI(callback=prepare)
+
+        @app.cli
+        def launch():
+            self.fail()
+
+        result = hug.test.invoke(app, "launch")
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertIsInstance(result.exception, hug.ParameterConflict)
+        self.assertEqual(result.exception.parameter, "count")
+        self.assertEqual(result.exception.code, "duplicate_marker")
+
+        def show(count: int):
+            self.fail()
+
+        result = hug.test.invoke(show, "wrong")
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertNotIsInstance(result.exception, hug.ParameterConflict)
+
     def test_one_numeric_list_item_uses_the_normal_validators(self):
         events = []
 

@@ -857,6 +857,33 @@ runner defaults and prompts precede the factory. Choose a factory or a
 Python default for each parameter. A text default on a parameter with
 a custom parser is parsed on CLI invocation.
 
+A conflicting declaration stops before the factory, setup or handler runs.
+For example, this command supplies two defaults.
+
+```python
+import hug
+
+
+@hug.option(default_factory=list)
+def greet(names: list[str] | None = None):
+    print(names)
+
+
+result = hug.test.invoke(greet)
+assert result.exit_code == 2
+error = result.exception
+assert isinstance(error, hug.ParameterConflict)
+assert error.parameter == "names"
+assert error.code == "factory_default"
+assert error.markers == (hug.Option,)
+```
+
+Remove `= None` and use `names: list[str]` for a new list on each CLI call.
+The runner reports `duplicate_marker` when an input has multiple declarations
+and `marker_default` when another marker occupies the Python default slot.
+The error includes the public argument and option classes in declaration
+order. It contains no default values or factory objects.
+
 Keep both hooks synchronous and free of effects. Input processing precedes
 authorization and can run even if a later field fails validation. Help,
 completion and source inspection skip both hooks. A plain Python call
