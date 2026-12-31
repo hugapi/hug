@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 __all__ = [
     "CLI",
+    "MCP",
     "UNSET",
     "Abort",
     "Argument",
@@ -28,6 +29,7 @@ __all__ = [
     "Group",
     "InputError",
     "Length",
+    "MCPClient",
     "MissingParameter",
     "NonEmpty",
     "Option",
@@ -147,6 +149,8 @@ __all__ = [
 
 # Keep optional adapters off the ordinary worker import path.
 _LAZY = {
+    "MCP": ("_mcp_app", "MCP"),
+    "MCPClient": ("_mcp_app", "MCPClient"),
     "launch": ("_viewer", "launch"),
     **{
         name: ("_command_files", name)
@@ -368,6 +372,8 @@ if TYPE_CHECKING:
     )
     from ._lifespan import lifespan, startup
     from ._local import call, context_factory, delete_context, local
+    from ._mcp_app import MCP as MCP
+    from ._mcp_app import MCPClient as MCPClient
     from ._openapi import openapi as openapi
     from ._openapi import openapi_for_python_client as openapi_for_python_client
     from ._openapi import version_diff as version_diff

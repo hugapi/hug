@@ -1,5 +1,9 @@
 # Use a Python function from an MCP client
 
+This guide exposes functions from a file with the `hug mcp` command. To group
+tools, resources and prompts in one server, or to connect to one from Python,
+see [Build an MCP application](mcp-apps.md).
+
 See the [Linux alpha scope and shipping walkthrough](alpha.md) for the staged build and platform limits.
 
 Install the local candidate wheel with its optional MCP SDK in a fresh
@@ -105,6 +109,8 @@ annotation resolution or SDK availability.
   Public `@hug.example` inputs except expected failures appear in the input
   schema. Use `hug test NAME` to run assertions. Output schemas describe
   supported declared types. An unknown result shape leaves `result` open.
+- A tool annotated `-> datetime` may return a value without a time zone, as an
+  HTTP route may. Hug sends it unchanged and adds no zone.
 - Calls run serially. A tool can write to disk or contact other services.
   No read-only guarantee is inferred. A rejected argument returns a field
   correction. An application exception returns a tool error without the

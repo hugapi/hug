@@ -1098,6 +1098,23 @@ to exercise the installed editor. Windows atomic replacement remains open.
 
 ## Evidence log
 
+### 31 December 2026 · MCP applications and client
+
+`hug.MCP` groups tools, resources and prompts in one server. `hug.MCPClient`
+connects in memory, to a local command or over HTTP. The [guide](docs/mcp-apps.md)
+covers use, a FastMCP mapping and what is left out. [Its test](tests/test_mcp_docs.py)
+runs every Python example. [Hosting tests](tests/test_mcp_hosting.py) use a real
+loopback server for credentials, caller identity and the application lifespan.
+
+[Twelve paired programs](research/fastmcp/compare.py) print the same output with
+FastMCP 4.2.12 and Hug. Hug uses the same number of lines or fewer in eleven and
+one more for elicitation. Two pairs need FastMCP's legacy protocol mode. This is
+a sample of common tasks, not full compatibility.
+
+Checked on Linux with Python 3.12 only. Hug uses MCP SDK 1, handles calls
+one at a time and keeps no session over HTTP. Remote identity providers,
+other clients over HTTP and load were not tested.
+
 ### 26 December 2026 · Offline artwork and studio
 
 Core `9ab7782c` and studio `c04b15d5` use protocol 28 with Flutter

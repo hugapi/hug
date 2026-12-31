@@ -5,7 +5,7 @@ import json
 import os
 import re
 import sys
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
@@ -41,6 +41,14 @@ def _selection(target, tools, explicit=False, forced=False):
         raise ValueError("Use --tool with a file or directory.")
     if not path.is_file() or path.is_symlink():
         raise ValueError("Select a Python source file or a directory with tools.py.")
+    from ._mcp_catalog import review_app
+
+    names = [name] if name is not None else tools
+    app = review_app(path.resolve(), names)
+    if app:
+        if forced:
+            raise ValueError("Use the MCP application without --script.")
+        return path.resolve(), app
     if target.endswith(".py") and name is None:
         from ._scripts import file_plan
 
@@ -50,7 +58,7 @@ def _selection(target, tools, explicit=False, forced=False):
             raise ValueError("Use --script with one .py file.")
         plan = review(path.resolve(), "mcp", explicit)
     path = path.resolve()
-    return path, plan.narrow([name] if name is not None else tools)
+    return path, plan.narrow(names)
 
 
 class _RegistrationError(ValueError):
@@ -100,9 +108,25 @@ class ExtensionTools:
         return project, selected
 
 
-def _plan(fn, bridge, *, root=None):
+def _plan(
+    fn,
+    bridge,
+    *,
+    root=None,
+    inputs=None,
+    resource=False,
+    prompt=False,
+    dispatch=None,
+):
     try:
-        return _describe(fn, bridge)
+        return _describe(
+            fn,
+            bridge,
+            inputs=inputs,
+            resource=resource,
+            prompt=prompt,
+            dispatch=dispatch,
+        )
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - withhold application exceptions
         # An annotation or default can run application code during planning.
         # Only relay diagnostics raised at known framework sites.
@@ -150,7 +174,89 @@ def _plan(fn, bridge, *, root=None):
         raise _RegistrationError(f"{location}:{fn.__name__}: {reason}") from None
 
 
-def _describe(fn, bridge):
+def _json_schema(schema, refs=None):
+    """Project generated OpenAPI annotations into MCP JSON Schema."""
+    if not isinstance(schema, dict):
+        return schema
+    result = schema.copy()
+    if refs and result.get("$ref") in refs:
+        result["$ref"] = refs[result["$ref"]]
+    if result.get("format") in ("int64", "double"):
+        del result["format"]
+    if result.get("required") == []:
+        del result["required"]
+    for key in ("items", "additionalProperties"):
+        if key in result:
+            result[key] = _json_schema(result[key], refs)
+    for key in ("anyOf", "oneOf", "prefixItems"):
+        if key in result:
+            result[key] = [_json_schema(item, refs) for item in result[key]]
+    if "properties" in result:
+        result["properties"] = {
+            k: _json_schema(v, refs) for k, v in result["properties"].items()
+        }
+    return result
+
+
+def _mapping_result(fn, record):
+    """Project a declared TypedDict without publishing arbitrary dictionary keys."""
+    import inspect
+    from functools import wraps
+    from types import SimpleNamespace
+    from typing import NotRequired, Required, get_args, get_origin, get_type_hints
+
+    from ._projection import ProjectionError, compile_result
+
+    fields = {
+        name: hint
+        for name, hint in record.__annotations__.items()
+        if not name.startswith("_")
+    }
+    hints = get_type_hints(
+        SimpleNamespace(__annotations__=fields),
+        vars(sys.modules[record.__module__]),
+        include_extras=True,
+    )
+    required = []
+    checks = {}
+    properties = {}
+    for name, hint in hints.items():
+        origin = get_origin(hint)
+        if origin is Required or (
+            origin is not NotRequired and name in record.__required_keys__
+        ):
+            required.append(name)
+        if origin in (Required, NotRequired):
+            hint = get_args(hint)[0]
+        checks[name] = compile_result(hint, declared_local_datetime=True)
+        _, _, properties[name] = _shape(
+            hint, None, choices=True, for_openapi=True, mcp=True
+        )
+
+    def project(value):
+        if type(value) is not dict or any(type(key) is not str for key in value):
+            raise ProjectionError("Expected a dictionary with string keys")
+        if any(name not in value for name in required):
+            raise ProjectionError("Missing a required result field")
+        return {
+            name: check(value[name]) for name, check in checks.items() if name in value
+        }
+
+    if inspect.iscoroutinefunction(fn):
+
+        @wraps(fn)
+        async def render(*args, **kwargs):
+            return project(await fn(*args, **kwargs))
+    else:
+
+        @wraps(fn)
+        def render(*args, **kwargs):
+            return project(fn(*args, **kwargs))
+
+    return render, {"type": "object", "properties": properties, "required": required}
+
+
+def _describe(fn, bridge, *, inputs=None, resource=False, prompt=False, dispatch=None):
     name = fn.__name__
     # A group in another module may own the protected binding. Its
     # providers and output restrictions are absent from the tool plan.
@@ -161,14 +267,96 @@ def _describe(fn, bridge):
             f"{name}: cannot preserve binding policy. Register separate wrappers around a plain core."
         )
     sig = signature(fn)
+    if dispatch is not None:
+        from ._mcp_app import _dispatch
+
+        fn, sig = _dispatch(fn, sig, dispatch)
+    if inputs is not None and not resource and not prompt:
+        for param in sig.parameters.values():
+            if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
+                variadic = "*args" if param.kind == param.VAR_POSITIONAL else "**kwargs"
+                raise ValueError(
+                    f"Functions with {variadic} are not supported as tools. Use functools.wraps on a forwarding decorator or declare named parameters."
+                )
+    if inputs is not None:
+        from ._mcp_inputs import parameters
+
+        sig, docs, options = parameters(sig, resource=resource)
+        inputs.update(options)
+    if resource:
+        from ._mcp_resources import ResourceContent, ResourceResult, _project_resource
+
+        if sig.return_annotation in (
+            bytes,
+            ResourceResult,
+            ResourceContent,
+            list[ResourceContent],
+        ):
+            fn = _project_resource(fn, sig.return_annotation)
+            sig = sig.replace(return_annotation=dict)
+    if prompt:
+        from .mcp_protocol import _project_prompt
+
+        fn = _project_prompt(fn)
+        sig = sig.replace(return_annotation=dict)
+    if inputs is not None and not resource and not prompt:
+        from mcp.types import ResourceLink
+
+        if sig.return_annotation is ResourceLink:
+            from ._mcp_app import MCP
+            from ._mcp_resources import _project_link
+
+            fn = _project_link(fn)
+            sig = sig.replace(return_annotation=MCP.Result)
+    output = sig.return_annotation
+    mapping = None
+    if inputs is not None and not resource and not prompt:
+        from collections.abc import Sequence
+        from typing import get_args, get_origin
+
+        from typing_extensions import is_typeddict
+
+        if is_typeddict(output):
+            fn, mapping = _mapping_result(fn, output)
+            output = dict
+            sig = sig.replace(return_annotation=output)
+        if (get_origin(output) or output) is Sequence:
+            # A JSON array has one schema. Accept concrete lists and tuples
+            # without traversing arbitrary iterable or string return values.
+            args = get_args(output)
+            if len(args) > 1:
+                raise ValueError("Use Sequence[T] with one item type")
+            output = list[args[0]] if args else list
+            alternative = tuple[args[0], ...] if args else tuple
+            sig = sig.replace(return_annotation=output | alternative)
     with _worker.planning():
         plan = _worker._handler(fn, sig, "mcp", None, bridge)
-        _, _, result = _shape(sig.return_annotation, None, choices=True)
+        _, _, result = _shape(
+            output, None, choices=True, for_openapi=True, mcp=inputs is not None
+        )
+    if output is dict:
+        result = mapping or {"type": "object"}
+    elif inputs is not None:
+        from typing import get_args, get_origin
+
+        if get_origin(output) is list and get_args(output) == (dict,):
+            result = {"type": "array", "items": {"type": "object"}}
     if any(_hide_default(field[0]) for field in plan[3]):
         raise ValueError(f"{name}: use a custom interface for sensitive fields.")
     operation = json.loads(_native.openapi_operation(plan, "post", "/", "{}", None))
     schema = operation["requestBody"]["content"]["application/json"]["schema"]
     _worker.describe_formats(plan[3], schema.get("properties", {}))
+    if inputs is not None:
+        for key, default in inputs["defaults"].items():
+            if key in schema.get("required", ()):
+                schema["required"].remove(key)
+                if key in inputs["omitted"]:
+                    schema["properties"][key]["type"] = inputs["omitted"][key]
+                else:
+                    schema["properties"][key]["default"] = default
+        for key, metadata in docs.items():
+            if key in schema.get("properties", {}):
+                schema["properties"][key].update(metadata)
     samples = [
         {k: wire_value(v) for k, v in case.inputs.items()}
         for case in examples(fn)
@@ -178,19 +366,43 @@ def _describe(fn, bridge):
         schema["examples"] = samples
     if managed := describe(fn):
         schema["x-hug-effects"] = managed
+    if inputs is not None:
+        return plan, _json_schema(schema), _json_schema(result)
     return plan, schema, result
 
 
-def _invoke(types, plan, arguments, script=False):
-    def error(message):
+def _invoke(
+    types,
+    plan,
+    arguments,
+    script=False,
+    convert=None,
+    input_schema=None,
+    *,
+    rendering=False,
+):
+    def error(message, *, invalid=False):
         return types.CallToolResult(
-            isError=True, content=[types.TextContent(type="text", text=message)]
+            isError=True,
+            _meta={"hug/error": "invalid_arguments"} if invalid else None,
+            content=[types.TextContent(type="text", text=message)],
         )
 
     if script and arguments:
         return error("Scripts accept no arguments.")
     if plan is None:
         return error("Unknown tool. List tools to see the selected names.")
+    if convert:
+        from ._mcp_inputs import _PrimitiveError
+
+        try:
+            arguments = convert(arguments)
+        except _PrimitiveError as exc:
+            return error(str(exc), invalid=True)
+        except (TypeError, ValueError):
+            return error(
+                "Invalid tool arguments. Check required fields and types.", invalid=True
+            )
     try:
         reply = json.loads(
             _native.invoke_json(plan, json.dumps(arguments, allow_nan=False))
@@ -214,7 +426,12 @@ def _invoke(types, plan, arguments, script=False):
             )
         if reply["status"] == "busy":
             return error("The tool is busy and declined this call.")
-        result = error(
+        if input_schema and reply["status"] == "invalid":
+            from ._mcp_inputs import invalid_message
+
+            for issue in reply["errors"]:
+                issue["message"] = invalid_message(issue, input_schema, arguments)
+        detail = (
             " ".join(
                 f"{item['field']}: {item['message']}"
                 if reply["status"] == "correction" and len(reply["errors"]) > 1
@@ -223,47 +440,201 @@ def _invoke(types, plan, arguments, script=False):
             )
             or "Invalid arguments."
         )
+        if convert and reply["status"] != "correction":
+            detail = f"Input validation failed. {detail}"
+        result = error(detail, invalid=reply["status"] == "invalid")
         if reply["status"] == "correction":
             result.structuredContent = {"errors": reply["errors"]}
         return result
-    except (Exception, SystemExit):  # noqa: BLE001 - withhold application exception text
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - withhold application exception text
+        from ._errors import _safe_message
+        from ._mcp_app import MCP
+        from ._projection import _NonFinite
+
+        if type(exc) is _NonFinite:
+            return error(
+                "The tool returned a non-finite float. Check the outcome before trying again."
+            )
+        if type(exc) is MCP.Error and len(exc.args) == 1 and _safe_message(exc.args[0]):
+            return MCP.Error(exc.args[0]) if rendering else error(exc.args[0])
         return error("Tool failed. Check the outcome before trying again.")
 
 
-def _server(entries, *, progress=True, script=False):
+def _tool_title(name, metadata):
+    if "title" in metadata:
+        return metadata
+    hints = metadata.get("annotations")
+    title = (
+        hints.get("title") if isinstance(hints, dict) else getattr(hints, "title", None)
+    )
+    return {
+        **metadata,
+        "title": title or name.replace("_", " ").replace("-", " ").title(),
+    }
+
+
+def _server(
+    entries,
+    *,
+    progress=True,
+    stateful=True,
+    script=False,
+    app=None,
+    bridge=None,
+    catalog=None,
+):
     """Share the SDK tool catalog and serialized, checked execution across transports."""
     import anyio
     from mcp import types
     from mcp.server import Server
 
-    server = Server("hug", version=_native.version())
+    server = Server(
+        app.name if app else "hug",
+        version=app.version if app and app.version is not None else _native.version(),
+        icons=app.icons if app else None,
+        website_url=app.website_url if app else None,
+        instructions=app.instructions if app else None,
+    )
+    if app and (app._lifespan or app._children):
+        server.lifespan = app._lifecycle(bridge)
     lock = anyio.Lock()
     plans = {}
+    objects = set()
+    images = set()
+    custom = set()
+    schemaless = {}
     tools = []
-    for name, (plan, schema, result) in entries:
-        plans[name] = plan
+    for name, entry in entries:
+        plan, schema, result, *extra = entry
+        plans[name] = plan, extra[0] if extra else None, schema if extra else None
+        annotation = signature(app._tools[name]).return_annotation if app else None
+        if app and (annotation is app.Result or annotation is types.ResourceLink):
+            custom.add(name)
+            if app._tools[name] not in app._owners.get(("tool", name), app)._operations:
+                result = None
+        elif app and annotation is app.Image:
+            images.add(name)
+        elif app and result.get("type") == "object":
+            objects.add(name)
+        metadata = {"description": plan[2] or name.replace("_", " ").capitalize()}
+        if app:
+            tool_description = plan[2] or None
+            if tool_description and "\n" in tool_description:
+                from docstring_parser import parse
+
+                parsed = parse(tool_description)
+                if parsed.params:
+                    tool_description = (
+                        "\n\n".join(
+                            filter(
+                                None,
+                                (parsed.short_description, parsed.long_description),
+                            )
+                        )
+                        or None
+                    )
+                    properties = schema.get("properties", {})
+                    for param in parsed.params:
+                        if param.arg_name in properties and param.description:
+                            properties[param.arg_name].setdefault(
+                                "description", param.description
+                            )
+            metadata = {
+                "description": tool_description,
+                **app._component_meta("tool", name),
+            }
+            if catalog is None:
+                metadata = _tool_title(name, metadata)
+        if app and name in app._outputs:
+            if name in images:
+                raise ValueError("Use output_schema with ordinary tool results")
+            validator = app._outputs[name]
+            if validator is not None and validator is not False:
+                objects.add(name)
+                result = validator.schema
+        if app:
+            unconstrained = (
+                not result
+                or result.get("type") == "null"
+                or (
+                    result.get("type") == "array"
+                    and result.get("items") == {}
+                    and "prefixItems" not in result
+                )
+            )
+            output = app._outputs.get(name, ...)
+            if output is None or output is False or (output is ... and unconstrained):
+                schemaless[name] = output is not None
+        # Generated recursive models use OpenAPI components. Their definitions
+        # belong at the JSON Schema document root, even for a wrapped list.
+        definitions = {}
+        if (
+            app
+            and name not in app._outputs
+            and result
+            and "x-hug-definitions" in result
+        ):
+            result = result.copy()
+            models = result.pop("x-hug-definitions")
+            refs = {f"#/components/schemas/{key}": f"#/$defs/{key}" for key in models}
+            result = _json_schema(result, refs)
+            definitions = {
+                key: _json_schema(model, refs) for key, model in models.items()
+            }
+            if name in objects:
+                result["$defs"] = definitions
+        if app and app.dereference_schemas:
+            from ._mcp_openapi import inline_schema
+
+            schema = inline_schema(schema)
+            if result and not definitions:
+                result = inline_schema(result)
         tools.append(
             types.Tool(
                 name=name,
-                description=plan[2] or name.replace("_", " ").capitalize(),
+                **metadata,
                 inputSchema=schema,
-                outputSchema={
+                outputSchema=result
+                if name in custom
+                else None
+                if name in images or name in schemaless
+                else result
+                if name in objects
+                else {
+                    **({"$defs": definitions} if definitions else {}),
+                    **({"x-fastmcp-wrap-result": True} if app else {}),
                     "type": "object",
                     "properties": {"result": result},
                     "required": ["result"],
-                    "additionalProperties": False,
+                    **({} if app else {"additionalProperties": False}),
                 },
             )
         )
 
+    if app:
+        from ._mcp_visibility import Visibility
+
+        visibility = Visibility(app, tools)
+
     @server.list_tools()
-    async def list_tools():
+    async def list_tools(request: types.ListToolsRequest):
+        # SDK 1 supplies None for an internal tool-cache refresh before a direct call.
+        if app and request is not None:
+            return app._page(
+                request,
+                visibility.listed(server.request_context.session),
+                types.ListToolsResult,
+                "tools",
+            )
         return tools
 
     @server.call_tool(validate_input=False)
     async def call_tool(name, arguments):
-        # Keep synchronous application code off the protocol event loop.
-        async with lock:
+        from contextlib import nullcontext
+
+        # The resource or prompt acquires the dispatch lock itself.
+        adapter = app is not None and app._tools.get(name) in app._adapters
+        async with nullcontext() if adapter else lock:
             from concurrent.futures import CancelledError
             from threading import Event
 
@@ -271,7 +642,13 @@ def _server(entries, *, progress=True, script=False):
 
             context = server.request_context
             token = getattr(context.meta, "progressToken", None)
-            args = (_invoke, types, plans.get(name), arguments, script)
+            selected = (
+                plans.get(name)
+                if not app or visibility.allows(context.session, name)
+                else None
+            )
+            plan, convert, input_schema = selected or (None, None, None)
+            args = (_invoke, types, plan, arguments, script, convert, input_schema)
 
             async def invoke(report):
                 stopped = Event()
@@ -297,9 +674,94 @@ def _server(entries, *, progress=True, script=False):
                         group.cancel_scope.cancel()
                 # The SDK already replied to a cancelled request.
                 await anyio.lowlevel.checkpoint_if_cancelled()
+                if app and not result.isError:
+                    value = result.structuredContent["result"]
+                    if name in custom:
+                        structured = value["structured_content"]
+                        content = value["content"]
+                        validator = app._outputs.get(name) or None
+                        if isinstance(content, str):
+                            content = [types.TextContent(type="text", text=content)]
+                        try:
+                            if "hug/error" in (value["meta"] or {}):
+                                raise ValueError("Reserved tool error metadata")
+                            if content is None:
+                                content = []
+                            if not isinstance(content, list) or (
+                                not content and structured is None
+                            ):
+                                raise ValueError("Missing content")
+                            if (
+                                not value["is_error"]
+                                and validator is not None
+                                and not validator.is_valid(structured)
+                            ):
+                                raise ValueError("Invalid structured content")
+                            reply = types.CallToolResult(
+                                content=content,
+                                structuredContent=structured,
+                                _meta=value["meta"],
+                                isError=value["is_error"],
+                            )
+                            return reply
+                        except ValueError:
+                            return types.CallToolResult(
+                                isError=True,
+                                content=[
+                                    types.TextContent(
+                                        type="text", text="Invalid tool result"
+                                    )
+                                ],
+                            )
+                    if name in images:
+                        return types.CallToolResult(
+                            content=[
+                                types.ImageContent(
+                                    type="image",
+                                    data=value["data"],
+                                    mimeType=value["mime"],
+                                )
+                            ]
+                        )
+                    if name in schemaless:
+                        # Text-only is explicit. Without a schema, projected
+                        # objects can still travel without an artificial wrapper.
+                        result.structuredContent = (
+                            value if type(value) is dict and schemaless[name] else None
+                        )
+                        if value is None:
+                            result.content = []
+                            return result
+                    elif name in objects:
+                        validator = app._outputs.get(name)
+                        structured = (
+                            {"result": value}
+                            if validator is not None
+                            and validator.schema.get("x-fastmcp-wrap-result") is True
+                            else value
+                        )
+                        if validator is not None and not validator.is_valid(structured):
+                            return types.CallToolResult(
+                                isError=True,
+                                content=[
+                                    types.TextContent(
+                                        type="text", text="Invalid structured content"
+                                    )
+                                ],
+                            )
+                        result.structuredContent = structured
+                    else:
+                        result.meta = {"fastmcp": {"wrap_result": True}}
+                    result.content[0].text = (
+                        value
+                        if isinstance(value, str)
+                        else json.dumps(
+                            value, ensure_ascii=False, separators=(",", ":")
+                        )
+                    )
                 return result
 
-            if not progress or token is None:
+            if not app and (not progress or token is None):
                 return await invoke(lambda progress: None)
 
             # Async handlers use a separate application loop. Route both
@@ -325,7 +787,11 @@ def _server(entries, *, progress=True, script=False):
             async with anyio.from_thread.BlockingPortal() as portal:
 
                 def report(progress):
-                    if active and int(progress.fraction * 100) > last:
+                    if (
+                        active
+                        and token is not None
+                        and int(progress.fraction * 100) > last
+                    ):
                         # An inherited background context can outlive the
                         # request. A closed portal has no observer.
                         try:
@@ -334,16 +800,58 @@ def _server(entries, *, progress=True, script=False):
                             return
 
                 try:
+                    if app:
+                        with app._owners.get(("tool", name), app)._request(
+                            portal, context, routes
+                        ):
+                            return await invoke(report)
                     return await invoke(report)
                 finally:
                     active = False
 
+    if app:
+        routes = {}
+        app._attach(server, lock, bridge, catalog, visibility, routes)
+        routes["log_level"] = lambda session: app.client_log_level
+        routes["visible_tools"] = visibility.tools_for
+        if stateful:
+            from weakref import WeakKeyDictionary
+
+            levels = WeakKeyDictionary()
+
+            @server.set_logging_level()
+            async def set_level(level):
+                levels[server.request_context.session] = level
+
+            routes["log_level"] = lambda session: levels.get(
+                session, app.client_log_level
+            )
+            routes["session_components"] = visibility.change
+    if catalog is not None:
+        catalog["tools"] = tools
     return server
 
 
-def _serve(path, selected, *, library=None, project=None):
+@contextmanager
+def _isolate(reader, writer, empty, restore):
+    sys.stdout.flush()
+    try:
+        os.dup2(empty.fileno(), 0)
+        os.dup2(2, 1)
+        yield
+    finally:
+        try:
+            sys.stdout.flush()
+        finally:
+            if restore:
+                os.dup2(reader.fileno(), 0)
+                os.dup2(writer.fileno(), 1)
+
+
+def _serve(path, selected, *, library=None, project=None, app=None):
     try:
         import anyio
+        from mcp.server import NotificationOptions
         from mcp.server.stdio import stdio_server
     except ImportError:
         raise ValueError(
@@ -355,17 +863,22 @@ def _serve(path, selected, *, library=None, project=None):
         os.fdopen(os.dup(0), encoding="utf-8") as reader,
         os.fdopen(os.dup(1), "w", encoding="utf-8") as writer,
         open(os.devnull) as empty,
+        _isolate(reader, writer, empty, app is not None),
         AsyncBridge() as bridge,
     ):
-        os.dup2(empty.fileno(), 0)
-        os.dup2(2, 1)
         try:
-            if project is not None:
+            if app is not None:
+                module = None
+            elif project is not None:
                 module, tools_selected = project.bind("mcp")
-            elif selected and selected.script:
+            elif getattr(selected, "script", None):
                 module = selected.script.module()
             else:
                 module = _worker._load(path) if library is None else None
+                from ._mcp_catalog import Catalog
+
+                if isinstance(selected, Catalog):
+                    app = selected.bind(module)
         except _RegistrationError:
             raise
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - import exceptions may include application data
@@ -378,7 +891,10 @@ def _serve(path, selected, *, library=None, project=None):
             raise ValueError(
                 f"Cannot import {path.name} ({type(exc).__name__}). Check the project interpreter and imports."
             ) from None
-        if project is not None:
+        if app is not None:
+            app = app._published()
+            entries = app._entries(bridge)
+        elif project is not None:
             entries = [
                 (name, _plan(fn, bridge, root=path)) for name, fn in tools_selected
             ]
@@ -396,13 +912,23 @@ def _serve(path, selected, *, library=None, project=None):
                 (entry.name if entry else fn.__name__, _plan(fn, bridge))
                 for fn, entry in resolve(module, selected)
             ]
-        server = _server(entries, script=bool(selected and selected.script))
+        server = _server(
+            entries,
+            script=bool(getattr(selected, "script", None)),
+            app=app,
+            bridge=bridge,
+        )
 
         async def run():
             async with stdio_server(
                 anyio.wrap_file(reader), anyio.wrap_file(writer)
             ) as streams:
-                await server.run(*streams, server.create_initialization_options())
+                await server.run(
+                    *streams,
+                    server.create_initialization_options(
+                        NotificationOptions(tools_changed=app is not None)
+                    ),
+                )
 
         with _worker.resources(
             _worker.registered(module, http=False) if module else (), bridge
@@ -445,6 +971,14 @@ def main():
                 _serve(Path(args.extension), None, project=project)
             return 0
         path, selected = _selection(args.target, args.tool, args.explicit, args.script)
+        from ._mcp_catalog import Catalog
+
+        if isinstance(selected, Catalog):
+            if args.preview:
+                selected.show()
+            else:
+                _serve(path, selected)
+            return 0
         if args.preview and not selected.entries:
             with redirect_stdout(sys.stderr):
                 selected.show()
