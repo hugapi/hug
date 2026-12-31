@@ -241,6 +241,22 @@ def mixed():
             return count
 
         assert right.Command(echo).invoke(["-n5"]) == 5
+
+        def greet(name: Annotated[str, left.Argument(help="Who")]):
+            return name
+
+        assert right.Command(greet).invoke(["Ada"]) == "Ada"
+
+        def misuse(name: Annotated[str, left.Argument(default="private")]):
+            return name
+
+        try:
+            right.Command(misuse)
+        except TypeError as exc:
+            assert "cannot declare a default" in str(exc)
+            assert "private" not in str(exc)
+        else:
+            raise AssertionError("Argument default lost")
     for left, right in [(hug, hug_tui), (hug_tui, hug)]:
         from hug.tui import View
 
@@ -287,12 +303,33 @@ def mixed():
         if status == 200:
             assert response.data == 42
 
+    from functools import partial
     from types import FunctionType
 
     def tool(path, **options):
         return hug.MCP("tools").tool(name="external", timeout=1)
 
-    for register in (hug.post, hug.Group().post, tool):
+    def frozen(path, **options):
+        return lambda function: hug.MCP("frozen").tool(partial(function), name="fixed")
+
+    def resource(path, **options):
+        return hug.MCP("resources").resource("data://items/{value}")
+
+    def prompt(path, **options):
+        return hug.MCP("prompts").prompt(name="external")
+
+    def direct(path, **options):
+        return hug.mcp("external")
+
+    for register in (
+        hug.post,
+        hug.Group().post,
+        tool,
+        frozen,
+        resource,
+        prompt,
+        direct,
+    ):
         external = FunctionType(twice.__code__, {"__name__": "other_application"})
         external.__annotations__ = {"value": int, "return": int}
         prior = Binding(external)

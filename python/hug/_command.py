@@ -71,13 +71,14 @@ def _local_marker(marker):
     fields = dataclass_fields(marker)
     if [f.name for f in fields] != [f.name for f in dataclass_fields(local)]:
         raise TypeError("Install matching Hug and hug-cli declarations.")
-    return local(
-        **{
-            f.name: getattr(marker, f.name)
-            for f in fields
-            if getattr(marker, f.name) is not module.UNSET
-        }
-    )
+    values = {
+        f.name: getattr(marker, f.name)
+        for f in fields
+        if f.init and getattr(marker, f.name) is not module.UNSET
+    }
+    if getattr(marker, "_has_default", False):
+        values["default"] = None  # Keep the misuse, never the supplied value.
+    return local(**values)
 
 
 def _plain(handler):

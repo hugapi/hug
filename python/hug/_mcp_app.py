@@ -4,7 +4,7 @@ import re
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from functools import lru_cache, partialmethod
+from functools import lru_cache, partial, partialmethod
 from inspect import isfunction
 from typing import Any
 
@@ -921,10 +921,11 @@ class MCP:
                 from mcp.shared.tool_name_validation import validate_and_warn_tool_name
 
                 validate_and_warn_tool_name(name)
-        if isfunction(original):
+        target = original.func if isinstance(original, partial) else original
+        if isfunction(target):
             from ._registry import _registered_network
 
-            _registered_network[id(original)] = original
+            _registered_network[id(target)] = target
         if hidden:
             self._hidden.add((kind, name, version))
         if version is not None:
