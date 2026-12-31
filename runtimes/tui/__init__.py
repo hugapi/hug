@@ -40,7 +40,7 @@ def run(view, *, state=None, options=None):
     """Run a component page, or a session supplied by another host."""
     host = _host()
     if options is None:
-        options = getattr(view, "__hug_terminal__", None)
+        options = getattr(getattr(view, "view", view), "__hug_terminal__", None)
     session = ui.session(view, state=state) if callable(view) else view
 
     def display(window):

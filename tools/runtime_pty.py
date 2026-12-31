@@ -82,3 +82,13 @@ def exercise(python, directory):
             app + f"\nfrom hug_tui import run\nraise SystemExit(run({view}))\n"
         )
         interact([python, "app.py"], directory, expected, keys, outcome)
+    configured = """from hug_tui import Options, configure, run, ui
+@configure(Options(title="Configured"))
+@ui.page("/", state=list)
+def page(items):
+    return ui.column(ui.display("Changed" if items else "Start"),ui.button("Go",items.append,1,key="go"))
+run(ui.session(page))
+"""
+    interact(
+        [python, "-I", "-c", configured], directory, b"Configured", b"\n", b"Changed"
+    )

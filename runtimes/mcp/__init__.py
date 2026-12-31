@@ -16,7 +16,8 @@ __all__ = ["Busy", "InputError", "serve"]
 @contextmanager
 def _stdio():
     """Reserve both descriptors so child processes cannot consume or corrupt frames."""
-    sys.stdout.flush()
+    original = sys.stdout
+    original.flush()
     with (
         os.fdopen(os.dup(0), "rb") as source,
         os.fdopen(os.dup(1), "wb") as sink,
@@ -28,8 +29,13 @@ def _stdio():
             with redirect_stdout(sys.stderr):
                 yield source, sink
         finally:
-            os.dup2(source.fileno(), 0)
-            os.dup2(sink.fileno(), 1)
+            try:
+                original.flush()
+                if sys.__stdout__ is not None and sys.__stdout__ is not original:
+                    sys.__stdout__.flush()
+            finally:
+                os.dup2(source.fileno(), 0)
+                os.dup2(sink.fileno(), 1)
 
 
 def serve(function, *, authorize, fast=False):

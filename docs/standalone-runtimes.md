@@ -141,9 +141,8 @@ int and bool parameters and an explicit scalar return annotation.
 Use plain functions from a module without framework hooks. Unsupported
 metadata, sensitive parameter names, unknown fields and bool-as-int are
 rejected. Make authority and public output explicit. A full registration
-must run in its original host. A standalone adapter cannot recover
-cross-module registration policy or authorize a call from a visible
-button. Protect domain operations independently of presentation.
+must run in its original host. Matching builds track HTTP registrations across modules and reject
+their use as scalar bindings. A visible control never authorizes a call. Protect domain operations independently of presentation.
 
 The optional `fast` extra for HTTP and MCP installs orjson 3.10 through
 3.x. Pass `fast=True` to enable Rust output encoding. A missing encoder

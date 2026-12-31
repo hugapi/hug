@@ -17,7 +17,7 @@ from typing import (
     get_args,
     get_origin,
 )
-from weakref import ref
+from weakref import WeakValueDictionary, ref
 
 from ._argument import Argument, Option, _declared_cli, _grouped_cli
 from ._unset import UNSET
@@ -1364,6 +1364,11 @@ def _word(name):
     return name
 
 
+# Registrations can live outside the handler's module. Standalone bindings
+# must refuse to detach a function from its route, even after late registration.
+_registered_http = WeakValueDictionary()
+
+
 def _extend(namespace, additions):
     """Check the whole inclusion before publishing any entry."""
     entries = list(namespace.get("__hug_bindings__", ()))
@@ -1423,6 +1428,9 @@ def _extend(namespace, additions):
                     )
         entries.append(entry)
     namespace.setdefault("__hug_bindings__", []).extend(additions)
+    for entry in additions:
+        if entry.http and inspect.isfunction(entry.function):
+            _registered_http[id(entry.function)] = entry.function
 
 
 class Group:

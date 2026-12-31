@@ -1,4 +1,4 @@
-"""Optional SDK client comparison. The standalone server needs only hug-mcp."""
+"""Optional mcp>=1.30,<2 SDK client comparison. The standalone server needs only hug-mcp."""
 
 import argparse
 import asyncio

@@ -11,6 +11,7 @@ def twice(value: int) -> int:
     if value == -3:
         raise SystemExit
     if value == 21 and sys.argv[1] == "server":
+        print("saved output", file=sys.__stdout__)
         subprocess.run(
             [
                 sys.executable,
@@ -273,6 +274,24 @@ def mixed():
         assert response.status_code == status
         if status == 200:
             assert response.data == 42
+
+    from types import FunctionType
+
+    for register in (hug.post, hug.Group().post):
+        external = FunctionType(twice.__code__, {"__name__": "other_application"})
+        external.__annotations__ = {"value": int, "return": int}
+        prior = Binding(external)
+        register("/external", max_body_size=4)(external)
+        for check in (
+            lambda external=external: Binding(external),
+            lambda prior=prior: prior.call({"value": 21}),
+        ):
+            try:
+                check()
+            except TypeError:
+                pass
+            else:
+                raise AssertionError("Cross-module policy lost")
 
     def deploy():
         raise AssertionError
