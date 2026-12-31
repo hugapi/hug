@@ -216,6 +216,53 @@ class PublicChoiceErrors(unittest.TestCase):
         train(Network.simple)
         self.assertEqual(calls, [Network.conv, Network.simple])
 
+    def test_runner_names_public_choices_without_changing_the_function(self):
+        calls = []
+
+        def train(
+            network: Network = Network.conv, style: Literal["day", "night"] = "day"
+        ):
+            calls.append((network, style))
+
+        runner = hug.CliRunner(train, public_choices="network")
+        result = runner.invoke(["--network", "unlisted"])
+        self.assertEqual((result.exit_code, result.stdout), (2, ""))
+        self.assertIn("'unlisted'", result.stderr)
+        self.assertEqual(
+            result.stderr,
+            hug.test.invoke(
+                train, "--network", "unlisted", public_choices="network"
+            ).stderr,
+        )
+        for private in (
+            hug.test.invoke(train, "--network", "unlisted"),
+            runner.invoke(["--style", "unlisted"]),
+            runner.invoke([], default_map={"network": "unlisted"}),
+        ):
+            self.assertEqual(private.exit_code, 2, private)
+            self.assertNotIn("unlisted", private.stderr + private.stdout)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["--network", "simple"]).exit_code, 0)
+        train()
+        self.assertEqual(calls, [(Network.simple, "day"), (Network.conv, "day")])
+
+    def test_runner_rejects_ambiguous_public_choices(self):
+        @hug.option(hidden=True)
+        def train(network: Network = Network.conv):
+            self.fail("invalid declaration reached the handler")
+
+        for fields in (True, "", " ", ["network"]):
+            with self.assertRaises(TypeError):
+                hug.CliRunner(train, public_choices=fields)
+        with self.assertRaises(TypeError):
+            hug.CliRunner(hug.CLI(), public_choices="network")
+        for fields in ("network", "missing", "network network"):
+            result = hug.test.invoke(
+                train, "--network", "unlisted", public_choices=fields
+            )
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("unlisted", result.stdout + result.stderr)
+
     def test_more_inputs_require_explicit_public_names(self):
         def train(network: Network, style: Literal["dark", "light"]):
             self.fail("bad input reached command")

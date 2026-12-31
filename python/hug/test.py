@@ -61,6 +61,7 @@ def invoke(
     capture_fds=False,
     positional_collections=False,
     rich_help=False,
+    public_choices: str | None = None,
 ):
     """Run a trusted function or group once, passing each CLI word separately.
 
@@ -80,6 +81,7 @@ def invoke(
         capture_fds=capture_fds,
         positional_collections=positional_collections,
         rich_help=rich_help,
+        public_choices=public_choices,
     ).invoke(
         args,
         input=input,

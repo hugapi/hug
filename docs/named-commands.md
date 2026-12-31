@@ -753,6 +753,12 @@ just one scalar enum or literal, `hug.run_public_choices(train)` can infer
 the name. If you add another parameter, Hug requires explicit names before
 running the command. Use `hug.run` to keep rejected values private.
 
+To test that script, name the same public inputs on the runner. For example,
+`hug.test.invoke(train, "--network", "other", public_choices="network")`
+can quote the rejected network. Use `hug.CliRunner(order, public_choices="scoops toppings")`
+to share that setting across calls. Tests always name the inputs explicitly.
+Other runners and direct calls are unaffected.
+
 For a fixed group of values use a tuple. Each occurrence of a repeated
 option supplies one complete row.
 

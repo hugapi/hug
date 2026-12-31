@@ -4250,6 +4250,12 @@ def run_args(command, /) -> Never:
     raise SystemExit(main(command, positional_collections=True))
 
 
+def _public_choice_names(fields):
+    if type(fields) is not str or not fields.strip():
+        raise TypeError("Supply space-separated public choice parameter names.")
+    return tuple(fields.split())
+
+
 def run_public_choices(command, fields=None, /) -> Never:
     """Run a script and quote rejected choices for the named public inputs.
 
@@ -4258,9 +4264,7 @@ def run_public_choices(command, fields=None, /) -> Never:
     """
     if not inspect.isfunction(command):
         raise TypeError("Pass a Python function to hug.run_public_choices.")
-    if fields is not None and (type(fields) is not str or not fields.strip()):
-        raise TypeError("Supply space-separated public choice parameter names.")
-    names = () if fields is None else tuple(fields.split())
+    names = () if fields is None else _public_choice_names(fields)
     raise SystemExit(main(command, public_choices=names))
 
 
@@ -4357,7 +4361,13 @@ class CliRunner:
         capture_fds=False,
         positional_collections=False,
         rich_help=False,
+        public_choices: str | None = None,
     ):
+        if public_choices is not None and not inspect.isfunction(group):
+            raise TypeError("Pass a Python function to test hug.run_public_choices.")
+        self.public_choices = (
+            None if public_choices is None else _public_choice_names(public_choices)
+        )
         if type(rich_help) is not bool:
             raise TypeError("Use a boolean rich_help setting.")
         if rich_help and not inspect.isfunction(group):
@@ -4452,6 +4462,7 @@ class CliRunner:
                 color=color,
                 positional_collections=self.positional_collections,
                 rich_help=self.rich_help,
+                public_choices=self.public_choices,
                 capture=captured,
                 usage_errors=usage_errors,
             )
