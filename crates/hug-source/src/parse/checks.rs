@@ -119,7 +119,8 @@ impl<'a> Checks<'a> {
                 for case in catalog.cases {
                     let example = &case.example;
                     if matches!(example.source, "decorator" | "companion")
-                        && matches!(example.expectation, crate::ExampleExpectation::Returns(_))
+                        && (matches!(example.expectation, crate::ExampleExpectation::Returns(_))
+                            || example.correction.is_some())
                     {
                         self.binding_notes(target, range, example);
                     }
@@ -154,6 +155,22 @@ impl<'a> Checks<'a> {
         example: &crate::Example,
     ) {
         for field in &target.fields {
+            if !field.choices.is_empty()
+                && !field
+                    .annotation
+                    .as_deref()
+                    .unwrap_or_default()
+                    .starts_with("Literal[")
+                && matches!(
+                    example.inputs.get(&field.name),
+                    Some(crate::ExampleValue::Text(_))
+                )
+                && !example.typed.contains_key(&field.name)
+            {
+                self.report("HUG-EXAMPLE-004", "note", range, None,
+                    format!("Example for {}.{} passes a str to direct Python calls. Typed adapters bind an enum member.", target.name, field.name),
+                    "Use an explicit enum member in the decorator when identity matters.");
+            }
             if matches!(field.annotation.as_deref(), Some("float" | "float | None"))
                 && matches!(
                     example.inputs.get(&field.name),
@@ -221,35 +238,38 @@ impl<'a> Checks<'a> {
             return;
         }
         let (_, fields) = super::signature_with_aliases(function, &self.hints);
+        let mut issues = Vec::new();
         crate::examples::scan(
             function,
             &fields,
             doc,
             self.source,
             trusted_hug,
-            |line, correction, unresolved| {
-                let start = self.lines[line - 1];
-                let raw = self.source[start..].lines().next().unwrap_or_default();
-                let end = start + raw.len();
-                let range = TextRange::new(
-                    (end - raw.trim_start().len()).try_into().unwrap(),
-                    end.try_into().unwrap(),
-                );
-                let (code, severity) = if unresolved {
-                    ("HUG-EXAMPLE-002", "unresolved")
-                } else {
-                    ("HUG-EXAMPLE-001", "error")
-                };
-                self.report(
-                    code,
-                    severity,
-                    range,
-                    Some(function.name.range()),
-                    "This example cannot be reused from source.",
-                    correction,
-                );
-            },
+            &self.hints,
+            |line, correction, unresolved| issues.push((line, correction, unresolved)),
         );
+        for (line, correction, unresolved) in issues {
+            let start = self.lines[line - 1];
+            let raw = self.source[start..].lines().next().unwrap_or_default();
+            let end = start + raw.len();
+            let range = TextRange::new(
+                (end - raw.trim_start().len()).try_into().unwrap(),
+                end.try_into().unwrap(),
+            );
+            let (code, severity) = if unresolved {
+                ("HUG-EXAMPLE-002", "unresolved")
+            } else {
+                ("HUG-EXAMPLE-001", "error")
+            };
+            self.report(
+                code,
+                severity,
+                range,
+                Some(function.name.range()),
+                "This example cannot be reused from source.",
+                correction,
+            );
+        }
     }
 
     fn route(&mut self, call: &'a ExprCall, range: TextRange, target: Option<&StmtFunctionDef>) {

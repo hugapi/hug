@@ -14,7 +14,7 @@ from . import _native, _worker
 from ._async import AsyncBridge
 from ._composition import _InjectionError, _reject_injection
 from ._effects import describe
-from ._examples import examples
+from ._examples import examples, wire_value
 from ._execution import source
 from ._signatures import _hide_default, signature
 from ._snapshot import _shape
@@ -169,7 +169,11 @@ def _describe(fn, bridge):
     operation = json.loads(_native.openapi_operation(plan, "post", "/", "{}", None))
     schema = operation["requestBody"]["content"]["application/json"]["schema"]
     _worker.describe_formats(plan[3], schema.get("properties", {}))
-    samples = [dict(case.inputs) for case in examples(fn) if case.kind != "raises"]
+    samples = [
+        {k: wire_value(v) for k, v in case.inputs.items()}
+        for case in examples(fn)
+        if case.kind != "raises"
+    ]
     if samples:
         schema["examples"] = samples
     if managed := describe(fn):
@@ -210,7 +214,7 @@ def _invoke(types, plan, arguments, script=False):
             )
         if reply["status"] == "busy":
             return error("The tool is busy and declined this call.")
-        return error(
+        result = error(
             " ".join(
                 f"{item['field']}: {item['message']}"
                 if reply["status"] == "correction" and len(reply["errors"]) > 1
@@ -219,6 +223,9 @@ def _invoke(types, plan, arguments, script=False):
             )
             or "Invalid arguments."
         )
+        if reply["status"] == "correction":
+            result.structuredContent = {"errors": reply["errors"]}
+        return result
     except (Exception, SystemExit):  # noqa: BLE001 - withhold application exception text
         return error("Tool failed. Check the outcome before trying again.")
 

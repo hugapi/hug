@@ -109,7 +109,14 @@ def _prepare(cases, cli, path, source, name, stub=None):
 
 
 def _validate_inputs(case, fields, *, inline=False):
+    # Only expansion from the checked catalog may supply typed metadata.
+    metadata = case.pop("_example", None) if fields is not None and not inline else None
     _validate(case, named=fields is not None, inline=inline)
+    if metadata:
+        case["_example"] = metadata
+        if "correction" in metadata:
+            case.pop("expect")
+            case["error"] = {"code": "input_error", **metadata["correction"]}
     # Only trusted expansion can add this private shape. Explicit Python
     # cases retain their original keyword-only call semantics.
     if fields is not None and "python" in case:
@@ -230,9 +237,10 @@ def _expand(case, description):
     return _expand_example(matches[0], description["fields"], adapters)
 
 
-def _expand_example(example, fields, adapters):
+def _expand_example(example, fields, adapters, *, failures=False):
     expected = example["expectation"]
-    if expected["kind"] != "returns" or "value" not in expected:
+    failure = failures and "correction" in example
+    if not failure and (expected["kind"] != "returns" or "value" not in expected):
         raise ValueError("Select an example with an independent returns expectation.")
     inputs = example["inputs"]
     if any(
@@ -245,7 +253,35 @@ def _expand_example(example, fields, adapters):
         raise UnsupportedFixture(
             "Use a supported scalar signature or specify explicit wire cases."
         )
-    return _wire(fields, inputs, expected["value"], adapters)
+    metadata = {
+        key: example[key]
+        for key in ("typed", "typed_return", "correction")
+        if key in example
+    }
+    result = None if failure else expected["value"]
+    if metadata.get("typed_return") == "decimal":
+        from decimal import Decimal
+
+        result = str(Decimal(result))
+    case, notes = _wire(fields, inputs, result, adapters)
+    if metadata:
+        if failure:
+            if "browser" in adapters or "native" in adapters:
+                raise UnsupportedFixture(
+                    "Choose supported example adapters for failures."
+                )
+            metadata["fields"] = [field["name"] for field in fields]
+        case["_example"] = metadata
+    for position, field in enumerate(fields, 1):
+        key = field["name"]
+        if (
+            field["choices"]
+            and not (field["type"] or "").startswith("Literal[")
+            and type(inputs.get(key)) is str
+            and key not in metadata.get("typed", {})
+        ):
+            notes.append((position, "enum"))
+    return case, notes
 
 
 def _wire(fields, inputs, expected, adapters):
@@ -265,7 +301,7 @@ def _wire(fields, inputs, expected, adapters):
     # Use the resolved signature and original literal kinds before wire
     # conversion. Only ordinals leave this scope, never names or values.
     integer_inputs = [
-        position
+        (position, "float")
         for position, field in enumerate(fields, 1)
         if field["type"] in ("float", "float | None")
         and type(inputs.get(field["name"])) is int
@@ -411,16 +447,33 @@ def _exercise(adapter, name, case):
         return _native_fixture.run(runtime, function, case, Path("case.py"))
     if adapter == "python":
         inputs = case["python"]
+        metadata = case.get("_example", {})
+        from ._examples import matches_correction, matches_result, typed_inputs
+
+        typed_inputs(function, inputs, metadata.get("typed"))
         positional = ()
         if "_parameters" in case:
             from ._signatures import shape
 
             positional = _assertion_args(shape(function), case["_parameters"], inputs)
-        value = function(*positional, **inputs)
-        if inspect.isawaitable(value):
-            import asyncio
+        from ._errors import InputError
 
-            value = asyncio.run(value)
+        try:
+            value = function(*positional, **inputs)
+            if inspect.isawaitable(value):
+                import asyncio
+
+                value = asyncio.run(value)
+        except InputError as exc:
+            return "correction" in metadata and matches_correction(
+                exc, case["error"], metadata["fields"]
+            )
+        if "error" in case:
+            return False
+        if "typed_return" in metadata:
+            return matches_result(
+                function, value, case["expect"], metadata["typed_return"]
+            )
         if type(value) is tuple and type(case["expect"]) is list:
             # Keep Python type equality strict. Only send a fixed marker out
             # of the child, never its data, type names or exception messages.
@@ -433,12 +486,31 @@ def _exercise(adapter, name, case):
     result = _json(text)
     if "error" not in case:
         return status == 200 and _equal(result, case["expect"])
+    if "_example" in case:
+        return status == 400 and matches_errors(case, result.get("errors", []))
     expected = case["error"]
     return status == 400 and any(
         error.get("field") == expected["field"]
         and error.get("code") == expected["code"]
         and error.get("message")
         for error in result["errors"]
+    )
+
+
+def matches_errors(case, errors):
+    if len(errors) != 1:
+        return False
+    item = errors[0]
+    expected = case["error"]
+    field, message = item.get("field"), item.get("message")
+    from ._errors import _safe_message
+
+    return (
+        field in case["_example"]["fields"]
+        and item.get("code") == "input_error"
+        and _safe_message(message)
+        and expected["field"] in (None, field)
+        and expected["message"] in (None, message)
     )
 
 
@@ -457,6 +529,13 @@ def _cli_matches(proc, case, name):
         if not stderr.startswith(header):
             return False
         diagnostics = stderr[len(header) :]
+        if "_example" in case:
+            field, marker, message = diagnostics.removesuffix("\n").partition(
+                " (input_error): "
+            )
+            return bool(marker) and matches_errors(
+                case, [{"field": field, "code": "input_error", "message": message}]
+            )
         if error["code"] == "input_error":
             correction = f"{header}{error['field']} (input_error): "
             return any(line.startswith(correction) for line in stderr.splitlines())

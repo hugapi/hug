@@ -7,11 +7,12 @@ use ruff_text_size::{Ranged, TextSize};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
-pub(super) struct Aliases<'a> {
+pub(crate) struct Aliases<'a> {
     pub(super) enums: super::enums::Enums<'a>,
     pub(super) outputs: super::outputs::Outputs,
     pub(super) records: super::records::Records<'a>,
     pub(super) values: BTreeMap<&'a str, &'a Expr>,
+    constructors: BTreeMap<&'a str, TextSize>,
     literal: Option<TextSize>,
     typing: Option<TextSize>,
     pub(super) hug: Option<TextSize>,
@@ -24,6 +25,20 @@ pub(super) struct Aliases<'a> {
 }
 
 impl Aliases<'_> {
+    pub(crate) fn constructor(&self, expr: &Expr, name: &str) -> bool {
+        matches!(expr, Expr::Name(n) if n.id == name && self.constructors.get(name).is_some_and(|at| *at < expr.start()))
+    }
+
+    pub(crate) fn enum_result(&self, hint: &Expr, value: &Expr) -> Option<String> {
+        let index = self.enums.member(hint, value)?;
+        let text = self.enums.get(hint)?.choices.get(index)?;
+        (text.len() <= 4096).then(|| text.clone())
+    }
+
+    pub(crate) fn choice(&self, ty: &str, expr: &Expr) -> Option<usize> {
+        self.enums.example(ty, expr)
+    }
+
     /// Only recognize names imported once and before use. Do not import a
     /// package or resolve attributes dynamically during source inspection.
     pub(super) fn pydantic_member<'a>(&'a self, expr: &'a Expr) -> Option<&'a str> {
@@ -94,6 +109,24 @@ pub(super) fn collect<'a>(
 ) -> Aliases<'a> {
     let mut aliases = Aliases::default();
     for stmt in body {
+        match stmt {
+            Stmt::ImportFrom(i) if i.level == 0 => {
+                for a in &i.names {
+                    if a.asname.is_none()
+                        && matches!(
+                            (i.module.as_deref(), a.name.as_str()),
+                            (Some("decimal"), "Decimal") | (Some("datetime"), "date")
+                        )
+                    {
+                        let names = bindings.get_or_insert_with(|| Names::collect(body));
+                        if !names.dynamic && names.unique(&a.name) {
+                            aliases.constructors.insert(a.name.as_str(), i.end());
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
         match stmt {
             Stmt::ImportFrom(i)
                 if i.level == 0 && i.module.as_ref().is_some_and(|m| m == "pydantic") =>

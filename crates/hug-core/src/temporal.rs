@@ -8,7 +8,7 @@ fn number(text: &str, width: usize) -> Option<u16> {
     text.parse().ok()
 }
 
-pub(super) fn date(text: &str) -> bool {
+pub fn date(text: &str) -> bool {
     let mut parts = text.split('-');
     let (Some(year), Some(month), Some(day), None) = (
         parts.next().and_then(|s| number(s, 4)),

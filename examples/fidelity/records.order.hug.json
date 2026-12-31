@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "Order",
+      "adapters": ["python", "cli", "http", "tui", "flutter", "flutter_web", "mcp"],
+      "inputs": {"tags": ["B", "A", "B"], "count": 3},
+      "expect": "3 B|A|B"
+    }
+  ]
+}

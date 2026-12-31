@@ -197,7 +197,7 @@ No reload. Stop with Ctrl+C for remaining samples."
             "Usage: hug test TARGET [--interfaces [--json | --plan [--json]] | --example NAME_OR_ID [--json [--show-result]]]
        hug test FUNCTION [ARG ...] --replay FILE.json
 Replay executes trusted Python and substitutes recorded managed results.
-Use --interfaces --examples all (or cli,http) [--plan | --json] to replay public return assertions without a fixture file.
+Use --interfaces --examples all (or cli,http) [--include-failures] [--plan | --json] to replay public returns and optionally hug.InputError assertions.
 Use --interfaces --json for a redacted report across declared adapters.
 Adapters include python, cli, tui, flutter, flutter_web, http, mcp, browser and native.
 Use --interfaces --plan to review checks and reset behavior as JSON without importing the app.
