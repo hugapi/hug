@@ -26,14 +26,19 @@ use std::{
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const HELP: &str = "Hug · turn a Python function into a tool
+static HELP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let commands = help::commands(COMMANDS, io::stdout().is_terminal());
+    format!("{INTRO}\n\n{commands}\n\n{EXAMPLE}")
+});
+
+const INTRO: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name | directory>
 
 Review a directory with hug inspect . --discovery [--json].
-Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recursive.
+Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recursive.";
 
-  --build-id Identify the installed core and launcher by content
+const COMMANDS: &str = "  --build-id Identify the installed core and launcher by content
   extensions List, inspect, check or scaffold extension wheels
   build      Package a local Python application for sharing
   install    Inspect or unpack a local .hug application without executing it
@@ -66,9 +71,9 @@ Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recurs
   mcp        Offer selected trusted functions to a local MCP client over stdio
   tui        Open an interactive terminal form or page app
   ui         Open a native desktop form or page app
-  web        Open a local browser form or page app (--preview for sample data, --no-open for URL only)
+  web        Open a local browser form or page app (--preview for sample data, --no-open for URL only)";
 
-Try this in file.py:
+const EXAMPLE: &str = "Try this in file.py:
 
   def double(number: int):
       return number * 2
@@ -631,7 +636,7 @@ fn dispatch() -> Result<u8, String> {
     }
     match action.as_str() {
         "" | "--help" | "-h" | "help" => {
-            println!("{HELP}");
+            println!("{}", *HELP);
             return Ok(0);
         }
         "--protocol" => {

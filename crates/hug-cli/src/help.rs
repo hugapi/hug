@@ -1,4 +1,64 @@
 //! Local command help stays available outside a project and without Python.
+use std::{env, fmt::Write};
+
+/// Frame only the launcher's static command list. Piped help stays plain
+/// by default. Never interpret user input as markup or read project files.
+pub fn commands(rows: &str, terminal: bool) -> String {
+    let panels = env::var("HUG_HELP_PANELS").map_or(terminal, |value| {
+        !matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "" | "0" | "no" | "false" | "off" | "n" | "f"
+        )
+    });
+    let width = env::var("COLUMNS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(80);
+    #[cfg(unix)]
+    let width = if terminal {
+        rustix::termios::tcgetwinsize(std::io::stdout())
+            .ok()
+            .map(|size| usize::from(size.ws_col))
+            .filter(|&columns| columns > 0)
+            .unwrap_or(width)
+    } else {
+        width
+    };
+    if !panels || !rows.is_ascii() || width < 60 || env::var("TERM").as_deref() == Ok("dumb") {
+        return rows.to_owned();
+    }
+    command_panel(rows, width.min(106))
+}
+
+fn command_panel(rows: &str, width: usize) -> String {
+    // The built-in rows are ASCII. Keep the command column aligned on
+    // continuation lines and never split a flag or an example word.
+    let mut out = format!("╭─ Commands {}╮", "─".repeat(width - 13));
+    let inner = width - 4;
+    for row in rows.lines() {
+        let mut rest = row;
+        let mut indent = 0;
+        while rest.len() + indent > inner {
+            let Some(split) = rest
+                .get(..=inner - indent)
+                .and_then(|s| s.rfind(' '))
+                .filter(|i| *i > 0)
+            else {
+                return rows.to_owned();
+            };
+            let line = &rest[..split];
+            let available = inner - indent;
+            write!(out, "\n│ {:indent$}{line:<available$} │", "").unwrap();
+            rest = rest[split..].trim_start();
+            indent = 13;
+        }
+        let available = inner - indent;
+        write!(out, "\n│ {:indent$}{rest:<available$} │", "").unwrap();
+    }
+    write!(out, "\n╰{}╯", "─".repeat(width - 2)).unwrap();
+    out
+}
+
 pub fn command(name: &str) -> &'static str {
     match name {
         "--build-id" => "Usage: hug --build-id (no arguments)
@@ -265,6 +325,22 @@ FILE.py --preview lists the selected tools. --explicit requires registered tools
 For a single function --preview shows a source-only HTML sample without importing or submitting.
 Use hug design . to edit your project or hug library TARGET to inspect a library."
         }
-        _ => super::HELP,
+        _ => &super::HELP,
+    }
+}
+
+#[test]
+fn framed_commands_preserve_every_word_at_all_widths() {
+    for width in 60..=106 {
+        let panel = command_panel(super::COMMANDS, width);
+        let lines: Vec<_> = panel.lines().collect();
+        assert!(lines.iter().all(|line| line.chars().count() == width));
+        let text = lines[1..lines.len() - 1]
+            .iter()
+            .map(|line| line.trim_matches('│'))
+            .collect::<String>();
+        assert!(text
+            .split_whitespace()
+            .eq(super::COMMANDS.split_whitespace()));
     }
 }

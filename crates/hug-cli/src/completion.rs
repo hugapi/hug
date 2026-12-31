@@ -75,10 +75,8 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
     let mut out = BTreeSet::new();
     let mut add = |words: &str| out.extend(words.split_whitespace().map(String::from));
     let Some(command) = context.first() else {
-        return super::HELP
+        return super::COMMANDS
             .lines()
-            .take_while(|line| !line.starts_with("Try this"))
-            .filter(|line| line.starts_with("  "))
             .filter_map(|line| line.split_whitespace().next().map(String::from))
             .collect();
     };

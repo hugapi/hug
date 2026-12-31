@@ -1314,6 +1314,17 @@ back to the home directory. Both preserve the name `My App`. Pass
 `force_posix=True` to select `~/.my-app` instead. Only use environment
 values from a trusted user when deciding where to read configuration.
 
+## Launcher help
+
+Use `hug --help` to list built-in commands without Python. The launcher
+frames the command list in a terminal. Set `HUG_HELP_PANELS=0` for plain
+output or `HUG_HELP_PANELS=1` to keep the frame when redirecting output.
+An empty value, `false`, `no`, `off`, `n` and `f` also disable the frame
+regardless of case. Other values enable it. The launcher uses plain text
+when `TERM=dumb` or the width is below 60 columns. It reads the terminal
+width on Unix and falls back to `COLUMNS` or 80. This setting leaves
+application help and command output alone.
+
 ## Completion without imports on Tab
 
 Generate scripts once from trusted code. Replace `inventory --completion`

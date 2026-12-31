@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import unittest
+from unittest.mock import patch
 
 import test_static_cli
 
@@ -28,6 +29,17 @@ class LaunchCompletion(unittest.TestCase):
 
     def complete(self, *words):
         return self.cli("completion", "--", *words).stdout.splitlines()
+
+    def test_command_names_are_independent_of_help_formatting(self):
+        with patch.dict(os.environ, HUG_HELP_PANELS="0"):
+            plain = self.complete("")
+        with patch.dict(os.environ, HUG_HELP_PANELS="1", COLUMNS="60"):
+            self.assertEqual(self.complete(""), plain)
+        self.assertIn("web", plain)
+        self.assertIn("execution", plain)
+        self.assertNotIn("def", plain)
+        self.assertNotIn("hug", plain)
+        self.assertFalse((self.root / "imported").exists())
 
     def test_extension_review_options(self):
         self.assertIn("docs", self.complete("extensions", ""))

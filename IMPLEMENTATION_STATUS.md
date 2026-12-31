@@ -100,6 +100,11 @@ description opts into displaying the declared Python default. Runtime
 overrides, masked input and sensitive names stay out of that label.
 Fixed positional tuples show a repeated slot and the exact count.
 
+**Launcher help.** Native `hug --help` frames the command list in a
+terminal. `HUG_HELP_PANELS` controls the presentation independently of
+Python, project discovery and application markup. Redirected output stays
+plain by default.
+
 **Typed CLI help.** Command help describes collections, streams and date
 formats. Boolean `show_choices` controls choice labels and automatic
 suggestions. Explicit help can warn and describe inputs with incompatible
