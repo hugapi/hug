@@ -45,6 +45,94 @@ Widget host(Projection model, Future<Projection> Function(Projection) call) =>
     );
 
 void main() {
+  testWidgets('narrow form preserves drafts, corrects and clears on save', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(390, 840);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final events = <Projection>[];
+    Projection tree(int revision) {
+      final form = node('form', '')
+        ..addAll({
+          'key': 'add',
+          'enabled': true,
+          'props': <String, dynamic>{
+            'id': 'add',
+            'title': 'Add',
+            'button': 'Save',
+            'fields': [
+              <String, dynamic>{
+                'name': 'task',
+                'label': 'Task',
+                'kind': 'str',
+                'required': true,
+              },
+            ],
+            'clear_on_success': ['task'],
+            'focus_on_success': 'task',
+          },
+        });
+      final box = node('checkbox', 'Cat')
+        ..addAll({
+          'key': 'cat',
+          'enabled': true,
+          'props': <String, dynamic>{'checked': revision > 0},
+        });
+      return root('home', node('column', '', children: [form, box]), revision)
+        ..['version'] = 2;
+    }
+
+    Future<Projection> request(Projection event) async {
+      if (event['action'] == 'dispose') return {};
+      events.add(event);
+      return {
+        'root': tree(events.length),
+        if (event['id'] == 'add')
+          'form': events.length == 2
+              ? <String, dynamic>{
+                  'errors': {'task': 'Try again'},
+                }
+              : <String, dynamic>{'result': 'Saved'},
+      };
+    }
+
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(390, 840),
+              textScaler: TextScaler.linear(2),
+            ),
+            child: HugView(root: tree(0), request: request),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'Walk dog');
+    expect(events, isEmpty);
+    await t.ensureVisible(find.text('Cat'));
+    await t.tap(find.text('Cat'));
+    await t.pumpAndSettle();
+    expect(events.single['payload'], {'checked': true});
+    expect(find.text('Walk dog'), findsOneWidget);
+    await t.ensureVisible(find.text('Save'));
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Walk dog'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'Walk dogs');
+    await t.ensureVisible(find.text('Save'));
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(events.last['payload'], {'task': 'Walk dogs'});
+    expect(find.text('Walk dogs'), findsNothing);
+    expect(find.text('Saved'), findsOneWidget);
+  });
+
   for (final replace in [true, false]) {
     testWidgets('queue requires unchanged binding, replace=$replace', (
       t,
