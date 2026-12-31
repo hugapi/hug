@@ -11,7 +11,7 @@ class ShowArgumentDefault(unittest.TestCase):
         for decorate, flag, shown in (
             (hug.argument, [], False),
             (hug.option, ["--name"], False),
-            (hug.show_argument_default, [], True),
+            (hug.argument(help="{default}"), [], True),
         ):
             with self.subTest(decorate=decorate):
                 calls.clear()
@@ -35,11 +35,11 @@ class ShowArgumentDefault(unittest.TestCase):
                 self.assertEqual(calls, ["World", "CLI", "Python"])
 
     def test_bare_default_redaction_and_ambiguity(self):
-        @hug.show_argument_default
+        @hug.argument(help="{default}")
         def secret_input(secret: str = "private-value"):
             self.fail("discovery must not dispatch")
 
-        @hug.show_argument_default
+        @hug.argument
         def ambiguous(left: str, right: str):
             self.fail("ambiguous marker must not dispatch")
 
@@ -63,8 +63,10 @@ class ShowArgumentDefault(unittest.TestCase):
         def greet(name: str = "World"):
             return name
 
-        decorated = hug.show_argument_default(
-            env=("FIRST_NAME", "SECOND_NAME"), show_env=False, help="Who to greet"
+        decorated = hug.argument(
+            env=("FIRST_NAME", "SECOND_NAME"),
+            show_env=False,
+            help="Who to greet {default}",
         )(greet)
         self.assertIs(decorated, greet)
         self.assertEqual(greet(), "World")
@@ -81,9 +83,9 @@ class ShowArgumentDefault(unittest.TestCase):
         self.assertEqual(runner.invoke(["CLI"], env=env).stdout, "CLI\n")
 
     def test_required_sensitive_hidden_and_unmarked(self):
-        @hug.show_argument_default("target")
-        @hug.show_argument_default("secret")
-        @hug.show_argument_default("extra", hidden=True, help="Hidden description")
+        @hug.argument("target", help="{default}")
+        @hug.argument("secret", help="{default}")
+        @hug.argument("extra", hidden=True, help="Hidden description {default}")
         @hug.argument("other")
         def send(
             target: str,
@@ -109,7 +111,7 @@ class ShowArgumentDefault(unittest.TestCase):
             calls.append("factory")
             return "generated"
 
-        @hug.show_argument_default(default_factory=generate)
+        @hug.argument(default_factory=generate, help="{default}")
         def greet(name: str):
             return name
 
@@ -119,11 +121,3 @@ class ShowArgumentDefault(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(runner.invoke([]).stdout, "generated\n")
         self.assertEqual(calls, ["factory"])
-
-    def test_invalid_help(self):
-        for value in (None, True, 0):
-            with self.assertRaises(TypeError):
-                hug.show_argument_default(help=value)
-        for value in ("{default}", "Name {default}"):
-            with self.assertRaises(ValueError):
-                hug.show_argument_default(help=value)

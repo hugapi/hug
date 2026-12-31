@@ -25,7 +25,6 @@ __all__ = [
     "Exit",
     "File",
     "FileResponse",
-    "Flag",
     "Group",
     "InputError",
     "Length",
@@ -69,7 +68,6 @@ __all__ = [
     "context_factory",
     "count",
     "debug",
-    "debug_with_context",
     "default_input_format",
     "default_output_format",
     "delete",
@@ -132,11 +130,6 @@ __all__ = [
     "route",
     "row",
     "run",
-    "run_args",
-    "run_public_choices",
-    "run_rich",
-    "show_argument_default",
-    "show_in_errors",
     "sink",
     "site",
     "startup",
@@ -167,11 +160,8 @@ _LAZY = {
         )
     },
     "Command": ("_command", "Command"),
-    "Flag": ("_command", "Flag"),
     "Option": ("_argument", "Option"),
     "argument": ("_argument", "argument"),
-    "show_argument_default": ("_argument", "show_argument_default"),
-    "show_in_errors": ("_argument", "show_in_errors"),
     "bounds": ("_argument", "bounds"),
     "count": ("_argument", "count"),
     "option": ("_argument", "option"),
@@ -307,11 +297,8 @@ if TYPE_CHECKING:
     from ._argument import option as option
     from ._argument import parse as parse
     from ._argument import prompts as prompts
-    from ._argument import show_argument_default as show_argument_default
-    from ._argument import show_in_errors as show_in_errors
     from ._client import TestClient as TestClient
     from ._command import Command as Command
-    from ._command import Flag as Flag
     from ._command_files import (
         BinaryInput,
         BinaryOutput,
@@ -325,11 +312,7 @@ if TYPE_CHECKING:
     from ._commands import UnknownOption as UnknownOption
     from ._commands import UsageError as UsageError
     from ._commands import debug as debug
-    from ._commands import debug_with_context as debug_with_context
     from ._commands import run as run
-    from ._commands import run_args as run_args
-    from ._commands import run_public_choices as run_public_choices
-    from ._commands import run_rich as run_rich
     from ._compat import (
         add_middleware,
         default_input_format,
@@ -485,11 +468,7 @@ else:
             "UnknownOption",
             "UsageError",
             "debug",
-            "debug_with_context",
             "run",
-            "run_args",
-            "run_public_choices",
-            "run_rich",
         ):
             from . import _commands
 

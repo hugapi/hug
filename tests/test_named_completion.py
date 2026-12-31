@@ -598,7 +598,7 @@ printf '%s\n' "${COMPREPLY[@]}"
 class CompletionQueryTests(unittest.TestCase):
     def test_diagnostic_is_opt_in_and_only_receives_public_matches(self):
         calls = []
-        app = hug.commands(lambda: calls.append("setup"))
+        app = hug.commands(callback=lambda: calls.append("setup"))
 
         def report(args, incomplete, ctx, *, param):
             calls.append(
@@ -739,7 +739,7 @@ class CompletionQueryTests(unittest.TestCase):
         def operation():
             seen.append("unexpected")
 
-        for app in (hug.commands(operation), hug.CLI(default=operation)):
+        for app in (hug.commands(callback=operation), hug.CLI(default=operation)):
 
             @app.cli
             @hug.argument(suggest=["Ada"], on_suggest=operation)
@@ -793,7 +793,7 @@ class CompletionQueryTests(unittest.TestCase):
 
     def test_stem_aliases_prefix_filtering_and_ambiguous_inputs(self):
         calls = []
-        app = hug.commands(lambda: calls.append("setup"))
+        app = hug.commands(callback=lambda: calls.append("setup"))
 
         @app.cli
         def save(

@@ -216,10 +216,11 @@ impl Reader<'_> {
         selection: Selection,
         parent: Option<&Prose>,
     ) -> Result<Value> {
-        let Inputs {
-            mut markers,
-            mut public_choices,
-        } = input_decorators(function, &self.files[path])?;
+        let Inputs { mut markers } = input_decorators(function, &self.files[path])?;
+        let mut public_choices: BTreeSet<String> = match &selection.registration {
+            Registration::Script { public_choices, .. } => public_choices.iter().cloned().collect(),
+            _ => BTreeSet::new(),
+        };
         let mut declarations = function
             .decorator_list
             .iter()
@@ -237,7 +238,6 @@ impl Reader<'_> {
                     !markers
                         .values()
                         .map(|(_, start)| *start)
-                        .chain(public_choices.values().copied())
                         .any(|start| start == d.expression.start())
                         && d.expression
                             .as_call_expr()
@@ -254,15 +254,21 @@ impl Reader<'_> {
         {
             return Err(format!("Expected one @hug.cli on {}.", function.name));
         }
-        let rich_script = matches!(selection.registration, Registration::Script { rich: true });
+        let (script_markup, script_positional_collections) = match &selection.registration {
+            Registration::Script {
+                markup,
+                positional_collections,
+                ..
+            } => (*markup, *positional_collections),
+            _ => (None, false),
+        };
         if matches!(selection.registration, Registration::Script { .. })
-            && (rich_script || original.is_none())
+            && (script_markup.is_some() || original.is_none())
             && function.decorator_list.iter().any(|decorator| {
                 !original
                     .into_iter()
                     .map(Ranged::start)
                     .chain(markers.values().map(|(_, start)| *start))
-                    .chain(public_choices.values().copied())
                     .any(|start| start == decorator.expression.start())
             })
         {
@@ -338,6 +344,7 @@ impl Reader<'_> {
         }
         let mut fields = Vec::new();
         let mut explicit_switches = 0;
+        let mut variadic_positional = false;
         for param in function.parameters.iter_non_variadic_params() {
             let key = param.name().as_str();
             if key.starts_with('_') {
@@ -348,7 +355,7 @@ impl Reader<'_> {
                 .annotation()
                 .ok_or("Annotate each command parameter.");
             let decorator = markers.remove(key);
-            let public_choice = public_choices.remove(key).is_some();
+            let public_choice = public_choices.remove(key);
             let mut rule = None;
             let mut field = if self.view == View::Launcher
                 && annotation.is_err()
@@ -372,7 +379,7 @@ impl Reader<'_> {
                 {
                     return Err(format!("{key}: use one command marker on a direct type."));
                 }
-                let (mut field, bounds) = if kind == "count" {
+                let (field, bounds) = if kind == "count" {
                     if name(annotation) != Some("int")
                         || !Names::module_bindings(body).unbound("int")
                     {
@@ -415,20 +422,6 @@ impl Reader<'_> {
                     marked_field(annotation, body, call, kind != "option", true)?
                 };
                 rule = bounds;
-                if kind == "show_argument_default" {
-                    let help = match field.get("help") {
-                        None => "",
-                        Some(value) => value.as_str().ok_or("Use literal help text.")?,
-                    };
-                    if help == "{default}" || help.ends_with(" {default}") {
-                        return Err("Declare the default display only once.".into());
-                    }
-                    field["help"] = if help.is_empty() {
-                        json!("{default}")
-                    } else {
-                        json!(format!("{help} {{default}}"))
-                    };
-                }
                 field
             } else if let Some((Input::Parser, _)) = decorator {
                 if defaults.contains_key(key) {
@@ -452,10 +445,32 @@ impl Reader<'_> {
                 }
                 .ok_or("Use a direct choice annotation.")?;
                 let mut field = json!({"type":kind, "nullable":false});
-                if matches!(kind, "list" | "set" | "frozenset") || variable_tuple(base) {
+                if !script_positional_collections
+                    && (matches!(kind, "list" | "set" | "frozenset") || variable_tuple(base))
+                {
                     field["positional"] = json!(false);
                 }
                 field
+            } else if script_positional_collections
+                && decorator.is_none()
+                && !matches!(annotation?,Expr::Subscript(s) if name(&s.value)==Some("Annotated"))
+                && !function
+                    .parameters
+                    .kwonlyargs
+                    .iter()
+                    .any(|p| p.name().as_str() == key)
+                && param.default().is_none()
+                && positional_collection_kind(annotation?, &self.files[path]).is_some()
+            {
+                let kind = positional_collection_kind(annotation?, &self.files[path]).unwrap();
+                if variadic_positional {
+                    return Err(
+                        "Only required scalars or fixed tuples may follow a variadic argument."
+                            .into(),
+                    );
+                }
+                variadic_positional = true;
+                json!({"type":kind, "nullable":false})
             } else {
                 let (field, bounds) = self.field(path, annotation?)?;
                 rule = bounds;
@@ -690,7 +705,10 @@ impl Reader<'_> {
                 "Use passthrough alone or with explicit defaulted boolean switches.".into(),
             );
         }
-        if let Some(key) = markers.keys().chain(public_choices.keys()).next() {
+        if let Some(key) = markers.keys().next() {
+            return Err(format!("Unknown CLI parameter {key}."));
+        }
+        if let Some(key) = public_choices.iter().next() {
             return Err(format!("Unknown CLI parameter {key}."));
         }
         if !defaults.is_empty() {
@@ -701,8 +719,8 @@ impl Reader<'_> {
             report["help_option"] = json!(false);
         }
         if let Some(mut prose) = prose {
-            if rich_script {
-                prose.rich_script()?;
+            if let Some(markup) = script_markup {
+                prose.script_markup(markup)?;
             }
             prose.describe(&mut report)?;
         }
@@ -1000,7 +1018,6 @@ enum Input<'a> {
 #[derive(Default)]
 struct Inputs<'a> {
     markers: BTreeMap<&'a str, (Input<'a>, TextSize)>,
-    public_choices: BTreeMap<&'a str, TextSize>,
 }
 
 /// Read only direct Hug declarations, without evaluating a decorator or its arguments.
@@ -1033,8 +1050,8 @@ fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<
             _ => continue,
         };
         match kind {
-            "option" | "argument" | "show_argument_default" => {}
-            "show_in_errors" | "bounds" | "count" | "parse" | "prompts" if call.is_some() => {}
+            "option" | "argument" => {}
+            "bounds" | "count" | "parse" | "prompts" if call.is_some() => {}
             _ => continue,
         }
         if qualified {
@@ -1047,28 +1064,13 @@ fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<
             add(single()?, Input::Marker(kind, None), start)?;
             continue;
         };
-        let positional = matches!(kind, "argument" | "show_argument_default");
+        let positional = kind == "argument";
         let args = &call.arguments;
         if positional && args.args.len() > 1 {
             return Err("Use keyword arguments for positional input settings.".into());
         }
         if args.args.iter().any(|a| matches!(a, Expr::Starred(_))) {
             return Err("Use literal command metadata.".into());
-        }
-        if kind == "show_in_errors" {
-            if args.args.is_empty() || !args.keywords.is_empty() {
-                return Err("Supply explicit parameter names to show_in_errors.".into());
-            }
-            for arg in &args.args {
-                let key = text(arg)?;
-                if key.starts_with('_')
-                    || key.is_empty()
-                    || inputs.public_choices.insert(key, start).is_some()
-                {
-                    return Err("Supply distinct public parameter names to show_in_errors.".into());
-                }
-            }
-            continue;
         }
         if kind == "prompts" {
             let marker = Input::Marker(kind, Some(call));
@@ -1289,6 +1291,37 @@ fn variable_tuple(base: &Expr) -> bool {
     };
     name(&s.value) == Some("tuple")
         && matches!(s.slice.as_ref(), Expr::Tuple(items) if matches!(items.elts.last(), Some(Expr::EllipsisLiteral(_))))
+}
+
+fn positional_collection_kind<'a>(base: &'a Expr, body: &[Stmt]) -> Option<&'a str> {
+    let Expr::Subscript(s) = base else {
+        return None;
+    };
+    let bindings = Names::module_bindings(body);
+    let (kind, item) = match name(&s.value)? {
+        kind @ ("list" | "set" | "frozenset") if bindings.unbound(kind) => {
+            (kind, s.slice.as_ref())
+        }
+        "tuple" if bindings.unbound("tuple") && variable_tuple(base) => {
+            let Expr::Tuple(items) = s.slice.as_ref() else {
+                return None;
+            };
+            if items.elts.len() != 2 {
+                return None;
+            }
+            ("tuple", &items.elts[0])
+        }
+        _ => return None,
+    };
+    let scalar = name(item).is_some_and(|label| {
+        (matches!(label, "str" | "int" | "float" | "bool") && bindings.unbound(label))
+            || (label == "Path" && imported(body, "pathlib", "Path"))
+    });
+    if scalar || has_choice(item, body) {
+        Some(kind)
+    } else {
+        None
+    }
 }
 
 // Check the declaration only. Do not evaluate class bodies or expose choice values.
@@ -1840,7 +1873,11 @@ fn policy(expr: &Expr) -> Result<&str> {
 
 enum Registration {
     Include,
-    Script { rich: bool },
+    Script {
+        markup: Option<&'static str>,
+        positional_collections: bool,
+        public_choices: Vec<String>,
+    },
     Plain,
     Explicit(Box<ExprCall>),
 }
@@ -2038,9 +2075,16 @@ fn selections(body: &[Stmt], view: View) -> Result<Group> {
                 let args = &call.arguments;
                 if args.args.len() > 1
                     || args.args.iter().any(|a| matches!(a, Expr::Starred(_)))
-                    || (!args.args.is_empty() && args.find_keyword("callback").is_some())
+                    || (!args.args.is_empty() && args.find_keyword("name").is_some())
                 {
-                    return Err("Supply at most one commands callback.".into());
+                    return Err("Supply at most one group name to commands().".into());
+                }
+                if let Some(first) = args.args.first() {
+                    if !matches!(first, Expr::NoneLiteral(_)) {
+                        text(first).map_err(|_| {
+                            "Pass callback= for setup or a literal group name to commands()."
+                        })?;
+                    }
                 }
                 if args.find_keyword("require_command").is_some() {
                     return Err("Use CLI() to change require_command.".into());
@@ -2184,6 +2228,7 @@ fn selections(body: &[Stmt], view: View) -> Result<Group> {
             add(group, call.start(), key, registration);
         }
     }
+    docs::check_group_runs(body, &groups)?;
     if view == View::Launcher {
         if !direct.commands.is_empty() {
             if !groups.is_empty() || mounted.is_some() {

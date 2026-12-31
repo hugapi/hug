@@ -379,7 +379,7 @@ def report(name: str, other: str = "private"):
     """
     raise RuntimeError("do not run")
 if __name__ == "__main__":
-    hug.run_rich(report)
+    hug.run(report, markup="rich")
 "#;
     let private = source.replace("[bold]Report[/bold]", r"\fPrivate notes");
     fs::write(root.join(file), private).unwrap();
@@ -408,14 +408,70 @@ if __name__ == "__main__":
     for invalid in [
         source.replace(marker, "@wrapper"),
         source.replace(marker, r#"@hug.cli(markup="markdown")"#),
-        source.replace("run_rich(report)", "run_rich(factory())"),
-        source.replace("run_rich(report)", "run_rich(report, debug=True)"),
-        source.replace("run_rich(report)", "run_rich(report)\n    hug.run(report)"),
-        source.replace("run_rich(report)", "run_rich(other)"),
+        source.replace("run(report, markup=\"rich\")", "run(factory(), markup=\"rich\")"),
+        source.replace("run(report, markup=\"rich\")", "run(report, debug=True)"),
+        source.replace("run(report, markup=\"rich\")", "run(report, markup=\"rich\")\n    hug.run(report)"),
+        source.replace("run(report, markup=\"rich\")", "run(other, markup=\"rich\")"),
+        source.replace("run(report, markup=\"rich\")", "run_rich(report)"),
         source.replace("import hug", "import hug\nhug = other"),
     ] {
         fs::write(root.join(file), &invalid).unwrap();
         assert!(command_docs(root, file).is_err(), "{invalid}");
+    }
+
+    // Composed hug.run with explicit argv, public_choices, positional_collections and markup.
+    let composed = r#"
+import hug
+from pathlib import Path
+from typing import Literal
+raise AssertionError("do not import")
+def order(items: list[Path], flavor: Literal["vanilla", "chocolate"] = "vanilla"):
+    """Order [bold]gelato[/bold]."""
+    raise AssertionError("do not run")
+if __name__ == "__main__":
+    hug.run(
+        order,
+        argv=["a.txt"],
+        positional_collections=True,
+        public_choices=("flavor",),
+        markup="rich",
+    )
+"#;
+    fs::write(root.join(file), composed).unwrap();
+    let report = command_docs(root, file).unwrap();
+    assert_eq!(report["standalone"], true);
+    let command = &report["commands"][0];
+    assert_eq!(command["markup"], "rich");
+    assert_eq!(command["parameters"][0]["positional"], true);
+    assert_eq!(command["parameters"][1]["show_in_errors"], true);
+
+    // Unicode public_choices parameter name and set[str] positional collection succeed statically.
+    let unicode_and_set = r#"
+import hug
+from typing import Literal
+def order(tags: set[str], café: Literal["latte", "mocha"] = "latte"):
+    pass
+if __name__ == "__main__":
+    hug.run(order, positional_collections=True, public_choices=("café",))
+"#;
+    fs::write(root.join(file), unicode_and_set).unwrap();
+    let report = command_docs(root, file).unwrap();
+    let fields = &report["commands"][0]["parameters"];
+    assert_eq!(fields[0]["positional"], true);
+    assert_eq!(fields[1]["show_in_errors"], true);
+
+    // Runtime-rejected positional_collections shapes and shadowed list are refused statically.
+    for invalid_pc in [
+        "import hug\ndef f(a: list[str], b: list[str]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\ndef f(items: list[tuple[str, int]]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\ndef f(items: list[dict]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\ndef f(items: list[str] = []): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\ndef f(items: list[str] = None): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\nfrom other import list\ndef f(items: list[str]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\napp = hug.CLI()\n@app.cli\ndef greet(name: str): pass\nif __name__ == '__main__':\n    hug.run(app, markup='rich')\n",
+    ] {
+        fs::write(root.join(file), invalid_pc).unwrap();
+        assert!(command_docs(root, file).is_err(), "{invalid_pc}");
     }
 }
 

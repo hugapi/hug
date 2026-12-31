@@ -341,7 +341,7 @@ class DiagnosticTests(unittest.TestCase):
         def setup(verbose: bool = False):
             calls.append(verbose)
 
-        app = hug.commands(setup)
+        app = hug.commands(callback=setup)
 
         @app.cli
         def delete(user: str):

@@ -90,8 +90,9 @@ stay data and only fill omitted inputs. Missing required choices use their
 public spellings. In tests, `CliRunner.invoke` accepts a POSIX-quoted string
 or an exact argument list.
 
-**Grouped CLI declarations.** `hug.commands(prepare)` requires a command
-unless a default action is given. `@hug.bounds` applies inclusive CLI limits
+**Grouped CLI declarations.** `hug.commands(callback=prepare)` requires a
+command unless a default action is given; the optional positional argument is
+the group name, matching `hug.CLI("name")` and `hug.Group("name")`. `@hug.bounds` applies inclusive CLI limits
 to named numeric parameters. `@hug.parse` shares a synchronous converter
 across parameters. Static inspection reads these declarations without
 executing the converter or setup. Direct calls keep Python defaults.
@@ -179,11 +180,12 @@ spellings on a defaulted boolean. Named and standalone commands preserve
 the Python default and reject the generated positive switch. Static
 inspection lists only the selected spellings.
 
-**Positional collections.** Standalone scripts can use `hug.run_args`
-for one unmarked required variable-length collection without restricting
-Python keyword calls. Explicit options and keyword-only inputs stay named.
+**Positional collections and composable launcher.** Standalone scripts compose
+explicit `argv=`, `positional_collections=True`, `public_choices=...` and
+`markup="rich"|"markdown"` through `hug.run`, matching `CliRunner` and
+`hug.test.invoke`. Explicit options and keyword-only inputs stay named.
 
-**Public defaults.** `@hug.show_argument_default(env="AWESOME_NAME")`
+**Public defaults.** `@hug.argument(env="AWESOME_NAME", help="{default}")`
 requests a positional default label under the same redaction rules.
 A final `{default}` in parameter help or an Args
 description opts into displaying the declared Python default. Runtime

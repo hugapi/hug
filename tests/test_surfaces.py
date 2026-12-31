@@ -92,8 +92,8 @@ def web_sum(): pass
         for declaration in (
             "app = hug.CLI()\n@app.callback\n" + setup,
             setup + "app = hug.CLI()\nprepare = setup\napp.callback(prepare)\n",
-            setup + "app = hug.commands(setup, name='team')\n",
-            setup + "from hug import commands as group\napp = group(setup)\n",
+            setup + "app = hug.commands(callback=setup, name='team')\n",
+            setup + "from hug import commands as group\napp = group(callback=setup)\n",
         ):
             with self.subTest(declaration=declaration):
                 self.table(

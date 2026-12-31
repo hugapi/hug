@@ -1,6 +1,8 @@
 """One-shot HTTP requests and command tests."""
 
+from collections.abc import Sequence
 from functools import partial
+from typing import Literal
 
 from ._client import TestClient
 
@@ -60,8 +62,8 @@ def invoke(
     overrides=None,
     capture_fds=False,
     positional_collections=False,
-    rich_help=False,
-    public_choices: str | None = None,
+    markup: Literal["rich", "markdown"] | None = None,
+    public_choices: str | Sequence[str] | None = None,
 ):
     """Run a trusted function or group once, passing each CLI word separately.
 
@@ -80,7 +82,7 @@ def invoke(
         overrides=overrides,
         capture_fds=capture_fds,
         positional_collections=positional_collections,
-        rich_help=rich_help,
+        markup=markup,
         public_choices=public_choices,
     ).invoke(
         args,
@@ -151,7 +153,3 @@ def cli(method, *args, api=None, module=None, collect_output=True, **arguments):
         return json.loads(result.stdout)
     except ValueError:
         return result.stdout.removesuffix("\n")
-
-
-head = partial(call, "HEAD")
-options = partial(call, "OPTIONS")

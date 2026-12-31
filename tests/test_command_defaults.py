@@ -1361,7 +1361,7 @@ class CompactSwitches(unittest.TestCase):
         def setup(profile: str = "default"):
             seen.append(profile)
 
-        app = hug.commands(setup)
+        app = hug.commands(callback=setup)
 
         @app.cli
         def read(path: str):
@@ -1491,7 +1491,7 @@ class OrderedBooleanSwitches(unittest.TestCase):
 
     def test_invalid_switches_and_omission_do_not_run_setup(self):
         calls = []
-        app = hug.commands(lambda: calls.append("setup"))
+        app = hug.commands(callback=lambda: calls.append("setup"))
 
         @app.cli
         @hug.option("--accept/--reject", "-a/-r")

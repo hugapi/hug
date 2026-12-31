@@ -12,7 +12,7 @@ import hug
 
 
 class RunArgs(unittest.TestCase):
-    def invoke(self, command, *args, run=hug.run_args, status=0):
+    def invoke(self, command, *args, positional_collections=True, status=0):
         out, err = io.StringIO(), io.StringIO()
         with (
             patch.object(sys, "argv", ["sample.py", *args]),
@@ -20,7 +20,7 @@ class RunArgs(unittest.TestCase):
             redirect_stderr(err),
             self.assertRaises(SystemExit) as exit_status,
         ):
-            run(command)
+            hug.run(command, positional_collections=positional_collections)
         self.assertEqual(exit_status.exception.code, status, err.getvalue())
         return out.getvalue(), err.getvalue()
 
@@ -44,7 +44,7 @@ class RunArgs(unittest.TestCase):
         self.assertEqual(inspect.signature(show), original)
         self.assertEqual(vars(show), metadata)
         show(files=[Path("c")], caption="direct")
-        self.invoke(show, "--files", "d", "normal", run=hug.run)
+        self.invoke(show, "--files", "d", "normal", positional_collections=False)
         self.assertEqual(calls[1:], [([Path("c")], "direct"), ([Path("d")], "normal")])
 
     def test_runner_uses_the_script_binding_only_when_requested(self):
@@ -108,4 +108,4 @@ class RunArgs(unittest.TestCase):
         _, err = self.invoke(protected, "1", status=2)
         self.assertIn("Group", err)
         with self.assertRaises(TypeError):
-            hug.run_args(app)
+            hug.run(app, positional_collections=True)

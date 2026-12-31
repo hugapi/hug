@@ -614,7 +614,7 @@ fn input_decorators_reject_ambiguous_targets_and_duplicate_declarations() {
 }
 
 #[test]
-fn commands_uses_only_the_keyword_label_without_loading_callbacks() {
+fn commands_uses_group_name_and_keyword_callback_without_loading_callbacks() {
     let dir = tempfile::tempdir().unwrap();
     let file = Path::new("app.py");
     fs::write(
@@ -622,8 +622,8 @@ fn commands_uses_only_the_keyword_label_without_loading_callbacks() {
         r#"import hug
 raise AssertionError
 def setup(): raise AssertionError
-app=hug.commands(setup)
-sub=hug.commands(setup, name="repo", default=setup)
+app=hug.commands(callback=setup)
+sub=hug.commands("repo", callback=setup, default=setup)
 @sub.cli
 def sync(): raise AssertionError
 app.include(sub)
@@ -640,8 +640,9 @@ app.include(sub)
         ["cli"]
     );
     for args in [
+        "setup",
         "setup, other",
-        "setup, callback=other",
+        "\"repo\", name=\"other\"",
         "require_command=False",
         "**settings",
         "*callbacks",
@@ -911,24 +912,17 @@ fn exact_switches_reject_ambiguous_targets_and_conflicting_spellings() {
 }
 
 #[test]
-fn show_argument_default_preserves_literal_metadata_and_private_defaults() {
+fn bare_argument_and_option_preserve_literal_metadata_and_private_defaults() {
     let dir = tempfile::tempdir().unwrap();
     let file = Path::new("app.py");
     let inspect = |decorators: &str, params: &str| {
-        fs::write(dir.path().join(file), format!("import hug\nfrom hug import show_argument_default\napp=hug.CLI()\nraise AssertionError\n@app.cli\n{decorators}\ndef send({params}): raise AssertionError\n")).unwrap();
+        fs::write(dir.path().join(file), format!("import hug\napp=hug.CLI()\nraise AssertionError\n@app.cli\n{decorators}\ndef send({params}): raise AssertionError\n")).unwrap();
         commands(dir.path(), file)
     };
     let args = "target:str, secret:str='private'";
     let explicit = inspect("@hug.argument('target', help='{default}')\n@hug.argument('secret', help='Destination {default}', env='MY_NAME')",args).unwrap();
-    let compact = inspect("@hug.show_argument_default('target')\n@show_argument_default('secret', help='Destination', env='MY_NAME')",args).unwrap();
-    assert_eq!(compact, explicit);
-    assert!(!compact.to_string().contains("private"));
-    for marker in [
-        "@hug.argument",
-        "@hug.option",
-        "@hug.show_argument_default",
-        "@show_argument_default",
-    ] {
+    assert!(!explicit.to_string().contains("private"));
+    for marker in ["@hug.argument", "@hug.option"] {
         let bare = inspect(marker, "name:str='owner'").unwrap();
         assert_eq!(
             bare,
@@ -941,31 +935,6 @@ fn show_argument_default_preserves_literal_metadata_and_private_defaults() {
             .to_string()
             .contains("private"));
     }
-    let inferred = inspect("@hug.show_argument_default()", "name:str='owner'").unwrap();
-    assert_eq!(
-        inferred["commands"][0]["parameters"][0]["help"],
-        "{default}"
-    );
-    for settings in [
-        "help='{default}'",
-        "help='Name {default}'",
-        "help=compute()",
-        "help=None",
-        "help=True",
-        "short='-n'",
-        "'name','extra'",
-    ] {
-        assert!(
-            inspect(
-                &format!("@hug.show_argument_default({settings})"),
-                "name:str"
-            )
-            .is_err(),
-            "{settings}"
-        );
-    }
-    assert!(inspect("@show_argument_default()", args).is_err());
-    assert!(inspect("@hug.show_argument_default()\n@hug.argument()", "name:str").is_err());
 }
 
 #[test]
@@ -981,7 +950,7 @@ fn mounted_group_help_is_scoped_to_the_named_prefix() {
 raise AssertionError
 root = hug.CLI(panel="No parent", deprecated=True)
 admin = hug.CLI("admin", panel="Operations")
-users = hug.commands(prepare, name="users", panel="Utils and Configs", deprecated=True)
+users = hug.commands(callback=prepare, name="users", panel="Utils and Configs", deprecated=True)
 @users.cli
 def create(): raise AssertionError
 @users.cli
@@ -1017,8 +986,8 @@ root.include(admin)
     .unwrap();
     assert_eq!(defaults, plain);
     let hidden = inspect(&source.replace(
-        "hug.commands(prepare,",
-        "hug.commands(prepare, hidden=True,",
+        "hug.commands(callback=prepare,",
+        "hug.commands(callback=prepare, hidden=True,",
     ))
     .unwrap();
     assert_eq!(hidden, report);
@@ -1387,24 +1356,29 @@ def main(scoops: tuple[int, Literal["vanilla", "chocolate"]], toppings: list[Lit
 }
 
 #[test]
-fn public_choice_decorator_preserves_bindings_and_checks_every_target() {
+fn public_choice_launcher_preserves_bindings_and_checks_every_target() {
     let dir = tempfile::tempdir().unwrap();
     let file = Path::new("app.py");
-    let inspect = |decorators: &str| {
-        fs::write(dir.path().join(file), format!(r#"import hug
+    let run_with = |choices: &str, decorators: &str| {
+        fs::write(
+            dir.path().join(file),
+            format!(
+                r#"import hug
 from typing import Literal
 raise AssertionError
-app = hug.CLI()
-@app.cli
 {decorators}
 def main(scoops: tuple[int, Literal["vanilla", "chocolate"]], toppings: list[Literal["nuts", "fudge"]], count: int): pass
-"#)).unwrap();
-        commands(dir.path(), file)
+if __name__ == "__main__":
+    hug.run(main, public_choices={choices})
+"#
+            ),
+        )
+        .unwrap();
+        hug_source::command_docs(dir.path(), file)
     };
-    let reveal = "@hug.show_in_errors('scoops', 'toppings')";
     let flag = "@hug.option('toppings', '--topping')";
-    for decorators in [format!("{reveal}\n{flag}"), format!("{flag}\n{reveal}")] {
-        let report = inspect(&decorators).unwrap();
+    for choices in ["'scoops toppings'", "('scoops', 'toppings')"] {
+        let report = run_with(choices, flag).unwrap();
         let fields = &report["commands"][0]["parameters"];
         assert_eq!(fields[0]["show_in_errors"], true);
         assert_eq!(fields[0]["positional"], true);
@@ -1412,27 +1386,19 @@ def main(scoops: tuple[int, Literal["vanilla", "chocolate"]], toppings: list[Lit
         assert_eq!(fields[1]["flag"], "--topping");
         assert!(fields[2].get("show_in_errors").is_none());
     }
-    for decorators in [
-        "@hug.show_in_errors()",
-        "@hug.show_in_errors('scoops', 'unknown')",
-        "@hug.show_in_errors('scoops', 'scoops')",
-        "@hug.show_in_errors('count')",
-        "@hug.show_in_errors('scoops')\n@hug.show_in_errors('scoops')",
-        "@hug.show_in_errors('scoops')\n@hug.argument('scoops', show_in_errors=True)",
-        "@hug.show_in_errors('toppings')\n@hug.option('toppings', hidden=True)",
-        "@hug.show_in_errors('toppings')\n@hug.option('toppings', parser=parse)",
-        "@hug.show_in_errors('toppings')\n@hug.option('toppings', env='SWEET')",
-        "@hug.show_in_errors(key='scoops')",
-        "@hug.show_in_errors(compute())",
+    for (choices, extra) in [
+        ("''", flag),
+        ("'scoops unknown'", flag),
+        ("'scoops scoops'", flag),
+        ("'count'", flag),
+        ("'scoops'", "@hug.argument('scoops', show_in_errors=True)"),
+        ("'toppings'", "@hug.option('toppings', hidden=True)"),
+        ("'toppings'", "@hug.option('toppings', parser=parse)"),
+        ("'toppings'", "@hug.option('toppings', env='SWEET')"),
+        ("True", flag),
+        ("compute()", flag),
     ] {
-        let mut complete = decorators.to_string();
-        if !decorators.contains("@hug.argument(") {
-            complete.push_str("\n@hug.argument('scoops')");
-        }
-        if !decorators.contains("@hug.option(") {
-            complete.push_str("\n@hug.option('toppings')");
-        }
-        assert!(inspect(&complete).is_err(), "{decorators}");
+        assert!(run_with(choices, extra).is_err(), "{choices} {extra}");
     }
 }
 
@@ -1490,7 +1456,7 @@ fn initial_commands_use_plain_registration_and_require_a_mount_for_launchers() {
     .unwrap();
     for constructor in [
         "hug.CLI(commands=[hello, lambda: None, send])",
-        "hug.commands(setup, commands=(hello, lambda: None, send))",
+        "hug.commands(callback=setup, commands=(hello, lambda: None, send))",
     ] {
         let source = format!(
             r#"import hug

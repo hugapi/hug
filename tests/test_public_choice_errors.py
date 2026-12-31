@@ -143,8 +143,8 @@ class PublicChoiceErrors(unittest.TestCase):
     def test_named_choices_preserve_binding_and_public_default_help(self):
         calls = []
 
-        @hug.show_in_errors("network", "modes")
-        @hug.option("modes", "--mode")
+        @hug.option("modes", "--mode", show_in_errors=True)
+        @hug.option("network", show_in_errors=True)
         def train(
             modes: list[Literal["cpu", "gpu"]], network: Network = Network.simple
         ):
@@ -161,36 +161,40 @@ class PublicChoiceErrors(unittest.TestCase):
         self.assertEqual(calls, [(["cpu"], Network.simple)])
 
     def test_named_choices_reject_ambiguous_and_sensitive_declarations(self):
-        for names in ((), ("mode", "mode"), ("_mode",), (None,)):
+        def select(mode: Network = Network.simple):
+            self.fail("invalid declaration")
+
+        for names in (True, "", " ", (), []):
+            with self.assertRaises(TypeError):
+                hug.run(select, public_choices=names)
+        for names in ("_mode", "mode mode", ("mode", "mode")):
             with self.assertRaises(ValueError):
-                hug.show_in_errors(*names)
+                hug.run(select, public_choices=names)
 
         for marker in (
             hug.option("mode", env="MODE"),
             hug.option("mode", hidden=True),
             hug.option("mode", show_in_errors=True),
-            hug.show_in_errors("mode"),
-            hug.show_in_errors("missing"),
         ):
 
             @marker
-            @hug.show_in_errors("mode")
-            def select(mode: Network = Network.simple):
+            def guarded(mode: Network = Network.simple):
                 self.fail("invalid declaration")
 
-            result = hug.CliRunner(select).invoke(["--mode", "private"])
+            result = hug.CliRunner(guarded, public_choices="mode").invoke(
+                ["--mode", "private"]
+            )
             self.assertEqual(result.exit_code, 2, result)
             self.assertNotIn("private", result.stderr)
 
-        @hug.show_in_errors("item")
         def parse(item: int):
             self.fail("not a choice")
 
-        result = hug.CliRunner(parse).invoke(["private"])
-        self.assertIn("show_in_errors", result.stderr)
+        result = hug.CliRunner(parse, public_choices="item").invoke(["private"])
+        self.assertIn("public_choices", result.stderr)
         self.assertNotIn("private", result.stderr)
 
-    def run_script(self, command, *argv, fields=None, code=2):
+    def run_script(self, command, *argv, fields, code=2):
         from contextlib import redirect_stderr
         from io import StringIO
         from unittest.mock import patch
@@ -200,7 +204,7 @@ class PublicChoiceErrors(unittest.TestCase):
             redirect_stderr(StringIO()) as errors,
             self.assertRaises(SystemExit) as result,
         ):
-            hug.run_public_choices(command, fields)
+            hug.run(command, public_choices=fields)
         self.assertEqual(result.exception.code, code, errors.getvalue())
         return errors.getvalue()
 
@@ -210,9 +214,11 @@ class PublicChoiceErrors(unittest.TestCase):
         def train(network: Network):
             calls.append(network)
 
-        self.assertIn("'missing'", self.run_script(train, "missing"))
+        self.assertIn("'missing'", self.run_script(train, "missing", fields="network"))
         self.assertNotIn("missing", hug.CliRunner(train).invoke(["missing"]).stderr)
-        self.assertEqual(self.run_script(train, "conv", code=0), "")
+        self.assertEqual(
+            self.run_script(train, "conv", fields=("network",), code=0), ""
+        )
         train(Network.simple)
         self.assertEqual(calls, [Network.conv, Network.simple])
 
@@ -251,12 +257,15 @@ class PublicChoiceErrors(unittest.TestCase):
         def train(network: Network = Network.conv):
             self.fail("invalid declaration reached the handler")
 
-        for fields in (True, "", " ", ["network"]):
+        for fields in (True, "", " ", (), []):
             with self.assertRaises(TypeError):
+                hug.CliRunner(train, public_choices=fields)
+        for fields in ("_secret", "network network"):
+            with self.assertRaises(ValueError):
                 hug.CliRunner(train, public_choices=fields)
         with self.assertRaises(TypeError):
             hug.CliRunner(hug.CLI(), public_choices="network")
-        for fields in ("network", "missing", "network network"):
+        for fields in ("network", "missing"):
             result = hug.test.invoke(
                 train, "--network", "unlisted", public_choices=fields
             )
@@ -267,10 +276,9 @@ class PublicChoiceErrors(unittest.TestCase):
         def train(network: Network, style: Literal["dark", "light"]):
             self.fail("bad input reached command")
 
-        for fields in (None, "unknown", "network network"):
-            error = self.run_script(train, "unlisted", "dark", fields=fields)
-            self.assertNotIn("unlisted", error)
-            self.assertIn("Name ", error)
+        error = self.run_script(train, "unlisted", "dark", fields="unknown")
+        self.assertNotIn("unlisted", error)
+        self.assertIn("Unknown public choice parameter unknown.", error)
         self.assertIn(
             "'unlisted'",
             self.run_script(train, "unlisted", "dark", fields="network style"),
@@ -278,9 +286,11 @@ class PublicChoiceErrors(unittest.TestCase):
         self.assertNotIn(
             "unlisted", self.run_script(train, "conv", "unlisted", fields="network")
         )
-        for fields in (" ", ["network"]):
+        for fields in (" ", [], ()):
             with self.assertRaises(TypeError):
-                hug.run_public_choices(train, fields)
+                hug.run(train, public_choices=fields)
+        with self.assertRaises(ValueError):
+            hug.run(train, public_choices="network network")
 
     def test_public_script_rejects_hidden_and_non_choice_inputs(self):
         @hug.option(hidden=True)
@@ -290,10 +300,9 @@ class PublicChoiceErrors(unittest.TestCase):
         def parse(network: str):
             self.fail("not a choice")
 
-        for fields in (None, "network"):
-            self.assertNotIn(
-                "unlisted", self.run_script(train, "--network=unlisted", fields=fields)
-            )
-            self.assertNotIn(
-                "unlisted", self.run_script(parse, "unlisted", fields=fields)
-            )
+        self.assertNotIn(
+            "unlisted", self.run_script(train, "--network=unlisted", fields="network")
+        )
+        self.assertNotIn(
+            "unlisted", self.run_script(parse, "unlisted", fields="network")
+        )

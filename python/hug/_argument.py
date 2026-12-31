@@ -4,7 +4,8 @@ import inspect
 import math
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import InitVar, dataclass, field
+from dataclasses import InitVar, dataclass, field, replace
+from dataclasses import fields as dataclass_fields
 from datetime import datetime
 from typing import Annotated, Literal, Never, TypeVar, overload
 from weakref import WeakValueDictionary
@@ -25,6 +26,58 @@ _grouped_cli = WeakValueDictionary()
 
 
 _Limits = tuple[int | float | None, int | float | None]
+
+# Shared capability boundaries between standalone hug.Command and Group/hug.run.
+SHARED_OPTION_FIELDS = frozenset(
+    {"names", "short", "aliases", "negative", "positive", "help", "panel"}
+)
+STANDALONE_ONLY_OPTION_FIELDS = frozenset({"group", "exclusive", "implicit", "choices"})
+STANDALONE_OPTION_FIELDS = SHARED_OPTION_FIELDS | STANDALONE_ONLY_OPTION_FIELDS
+SHARED_ARGUMENT_FIELDS = frozenset({"help", "panel"})
+
+
+def _check_standalone_fields(marker, key, supported):
+    for setting in dataclass_fields(type(marker)):
+        if (
+            setting.name not in supported
+            and getattr(marker, setting.name) != setting.default
+        ):
+            raise TypeError(
+                f"{key}: {setting.name} requires hug.run or hug.CLI/hug.Group "
+                "(not supported by standalone hug.Command)."
+            )
+
+
+def resolve_option_names(
+    name: str,
+    marker: "Option",
+    *,
+    is_bool: bool,
+    required: bool,
+    default_true: bool,
+) -> "Option":
+    """Validate and expand option spellings consistently for standalone commands."""
+    names = marker.names or tuple(
+        filter(None, (marker.short, "--" + name.replace("_", "-"), *marker.aliases))
+    )
+    if is_bool and (marker.choices or marker.implicit is not None):
+        raise ValueError(f"{name}: boolean switches take no values.")
+    if marker.negative is not None and (not is_bool or required):
+        raise ValueError(f"{name}: negative requires an optional boolean.")
+    if is_bool and default_true and marker.negative is None:
+        marker = replace(marker, negative="--no-" + name.replace("_", "-"))
+    names = (
+        (*names, *marker.negative_names) if marker.positive else marker.negative_names
+    )
+    if not marker.names or marker.negative_names:
+        marker = replace(
+            marker,
+            names=names,
+            positive=True,  # names now contains every accepted spelling
+            short=None,
+            aliases=(),
+        )
+    return marker
 
 
 def _env_names(env):
@@ -293,10 +346,17 @@ class Option(_Endpoints):
         return (self.negative,)
 
     def check_group(self, key):
-        if self.group or self.exclusive or self.implicit is not None or self.choices:
-            raise ValueError(
-                f"{key}: standalone option settings cannot be used in a group. Use short, aliases or Literal."
-            )
+        for setting in STANDALONE_ONLY_OPTION_FIELDS:
+            value = getattr(self, setting)
+            if (setting == "implicit" and value is not None) or (
+                setting != "implicit" and value
+            ):
+                raise ValueError(
+                    f"{key}: standalone option settings cannot be used in a group. Use short, aliases or Literal."
+                )
+
+    def check_standalone(self, key):
+        _check_standalone_fields(self, key, STANDALONE_OPTION_FIELDS)
 
     def __post_init__(self, minimum, maximum):
         if type(self.check_before_version) is not bool:
@@ -429,6 +489,11 @@ class Argument(_Endpoints):
     # Annotated's cache nor a public error should retain the supplied value.
     default: InitVar[Never] = field(default=UNSET, kw_only=True)
     _has_default: bool = field(default=False, init=False, repr=False)
+
+    def check_standalone(self, key):
+        if self._has_default:
+            raise TypeError(f"{key}: Argument cannot declare a default.")
+        _check_standalone_fields(self, key, SHARED_ARGUMENT_FIELDS)
 
     def __post_init__(self, minimum, maximum, default):
         object.__setattr__(self, "_has_default", default is not UNSET)
@@ -595,43 +660,6 @@ def argument(
     if inspect.isfunction(name) and not settings:
         return argument()(name)
     return _input_decorator({name: Argument(**settings)})
-
-
-_PUBLIC_CHOICE = object()
-
-
-def show_in_errors(*names: str) -> Callable[[_Function], _Function]:
-    """Include rejected command-line choices for these public parameters only."""
-    if (
-        not names
-        or any(type(name) is not str for name in names)
-        or len(set(names)) != len(names)
-    ):
-        raise ValueError("Name each public choice parameter once.")
-    return _input_decorator(dict.fromkeys(names, _PUBLIC_CHOICE))
-
-
-@overload
-def show_argument_default(name: _Function, /) -> _Function: ...
-
-
-@overload
-def show_argument_default(
-    name: str | None = None, *, help: str = "", **settings
-) -> Callable[[_Function], _Function]: ...
-
-
-def show_argument_default(
-    name: str | _Function | None = None, *, help: str = "", **settings
-) -> _Function | Callable[[_Function], _Function]:
-    """Request a public positional default in help, subject to normal redaction."""
-    if not isinstance(help, str):
-        raise TypeError("Supply argument help as a string.")
-    if inspect.isfunction(name) and not help and not settings:
-        return argument(help="{default}")(name)
-    if help == "{default}" or help.endswith(" {default}"):
-        raise ValueError("Omit the trailing {default} with show_argument_default.")
-    return argument(name, help=help + " {default}" if help else "{default}", **settings)
 
 
 @dataclass(frozen=True, slots=True)

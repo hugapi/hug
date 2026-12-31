@@ -36,13 +36,8 @@ fn assigned_name<'a>(stmt: &'a Stmt, names: &Names<'a>) -> Option<&'a str> {
     names.unique(n.id.as_str()).then_some(n.id.as_str())
 }
 
-/// The first positional argument of commands() is setup, never a label.
 pub(super) fn group_label(call: &ExprCall) -> Option<&Expr> {
-    if member(call) == Some("commands") {
-        call.arguments.find_keyword("name").map(|kw| &kw.value)
-    } else {
-        call.arguments.find_argument_value("name", 0)
-    }
+    call.arguments.find_argument_value("name", 0)
 }
 
 pub(super) fn method(call: &ExprCall) -> Option<&'static str> {
@@ -73,25 +68,17 @@ fn callback<'a>(
 ) -> Option<&'a str> {
     let constructor = |c: &ExprCall| {
         if let Some(name) = c.func.as_name_expr() {
-            constructors
-                .get(name.id.as_str())
-                .map(|kind| *kind == "commands")
+            constructors.contains_key(name.id.as_str())
         } else if groups.contains_key("hug") {
-            match member(c)? {
-                "commands" => Some(true),
-                "CLI" | "Group" => Some(false),
-                _ => None,
-            }
+            matches!(member(c), Some("commands" | "CLI" | "Group"))
         } else {
-            None
+            false
         }
     };
     let setup = |c: &'a ExprCall| {
-        if constructor(c)? {
-            c.arguments.find_argument_value("callback", 0)
-        } else {
-            c.arguments.find_keyword("callback").map(|kw| &kw.value)
-        }
+        constructor(c)
+            .then(|| c.arguments.find_keyword("callback").map(|kw| &kw.value))
+            .flatten()
     };
     let value = setup(call).or_else(|| {
         let (owner, method) = receiver(call)?;

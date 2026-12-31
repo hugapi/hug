@@ -194,8 +194,7 @@ fn group_setup_is_private_unless_it_also_has_an_authored_surface() {
         "app = hug.CLI()\n@app.callback\ndef setup(x: int = 1): pass",
         "def setup(x: int = 1): pass\napp = hug.CLI()\napp.callback(setup)",
         "def setup(x: int = 1): pass\nprepare = setup\napp = hug.CLI()\napp.callback(prepare)",
-        "def setup(x: int = 1): pass\napp = hug.CLI()\napp.include(hug.commands(setup))",
-        "def setup(x: int = 1): pass\napp = hug.commands(setup)",
+        "def setup(x: int = 1): pass\napp = hug.CLI()\napp.include(hug.commands(callback=setup))",
         "def setup(x: int = 1): pass\napp = hug.commands(callback=setup)",
         "def setup(x: int = 1): pass\napp = hug.CLI(callback=setup)",
         "def setup(x: int = 1): pass\napp = hug.Group(callback=setup)",
@@ -238,8 +237,8 @@ fn imported_group_constructors_only_withhold_setup_from_inference() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     for declaration in [
-        "from hug import commands\napp = commands()\napp.include(commands(setup))",
-        "from hug import commands as make\napp = make(setup)",
+        "from hug import commands\napp = commands()\napp.include(commands(callback=setup))",
+        "from hug import commands as make\napp = make(callback=setup)",
         "from hug import CLI\napp = CLI(callback=setup)",
         "from hug import CLI as App\napp = App()\napp.callback(setup)",
         "from hug import Group\napp = Group(callback=setup)",

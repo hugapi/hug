@@ -123,9 +123,10 @@ A leaf command, hidden group or Python variable alone cannot
 match. This is useful in scripts where the group name comes from input.
 
 Use `hug.commands()` when the caller must choose a command. Empty input
-prints help and exits with status 2. Pass a setup function as the first
-argument and a group name by keyword, as in
-`app = hug.commands(prepare, name="inventory")`. Setup runs only after
+prints help and exits with status 2. The optional positional argument is the
+group name (matching `hug.CLI("inventory")` and `hug.Group("inventory")`);
+pass setup with `callback=` and pre-registered functions with `commands=`, as
+in `app = hug.commands("inventory", callback=prepare)`. Setup runs only after
 validation. To run an action on empty input, supply `default=` instead.
 
 `hug.CLI()` prints help and exits successfully on empty input. Its
@@ -212,7 +213,8 @@ The destination must end in `.md` and its directory must already exist.
 Existing files are never replaced.
 
 This command reads literal named groups and a single local function called
-with `hug.run(function)` or `hug.run_rich(function)` under a main guard.
+with `hug.run(function, ...)` under a main guard (including literal `markup=`,
+`positional_collections=`, `public_choices=` and `argv=` settings).
 A plain function needs no registration decorator. Use simple command
 names, literal CLI declarations, named subgroups and one line per
 parameter in `Args:`.
@@ -245,7 +247,7 @@ if __name__ == "__main__":
     app()
 ```
 
-Use `hug.commands(welcome, default=welcome)` to also greet before
+Use `hug.commands(callback=welcome, default=welcome)` to also greet before
 named commands. The empty invocation calls the function once. A separate
 callback can take root options. The default follows the group's requirements
 and result settings. It applies only at the root, including when the user
@@ -275,7 +277,7 @@ def finish(value):
     return f"{value}!"
 
 
-app = hug.commands(setup, finish=finish, case_sensitive=False)
+app = hug.commands(callback=setup, finish=finish, case_sensitive=False)
 
 
 @app.cli
@@ -575,7 +577,7 @@ def prepare(profile: str | None = None):
         print(f"Using {profile}")
 
 
-app = hug.commands(prepare)
+app = hug.commands(callback=prepare)
 
 
 @app.cli
@@ -645,8 +647,9 @@ if __name__ == "__main__":
 
 Try `python show.py a.txt b.txt Report`. To keep Python keyword calls
 like `show(files=paths, caption="Report")`, omit the slash and use
-`hug.run_args(show)` in the main guard. This script entry point treats
-one unmarked required list or variable-length tuple as positional.
+`hug.run(show, positional_collections=True)` in the main guard. This script
+setting treats one unmarked required list or variable-length tuple as
+positional, and composes cleanly with `argv=`, `public_choices=` and `markup=`.
 Use a keyword-only parameter or an explicit option for repeated flags.
 Two positional collections of variable length are ambiguous and fail
 before the function runs. The choice applies only to this invocation.
@@ -656,8 +659,9 @@ entry point. For a single call, use
 A runner with no setting uses normal `hug.run` rules.
 
 For `def split(items: list[str], pair: tuple[str, str])`, use
-`hug.run_args(split)` or decorate the function with `@hug.argument("items")`
-in a group. With `a b c x y`, the list receives the first three words and
+`hug.run(split, positional_collections=True)` or decorate the function with
+`@hug.argument("items")` in a group. With `a b c x y`, the list receives the
+first three words and
 the tuple receives `("x", "y")`. Switches and their values do not count.
 An argument with `env="NAMES"` takes fallback words only when omitted.
 Lists split on whitespace and path lists use the platform path separator.
@@ -711,27 +715,29 @@ A missing required enum or literal shows its public choices in their
 declared spelling. Set `show_choices=False` to omit them.
 
 By default, an error leaves out the rejected word. When a choice is safe
-to print, name the parameter in `@hug.show_in_errors`. For the example above,
-put `@hug.show_in_errors("scoops", "toppings")` above `@hug.option`. Entering
+to print, set `show_in_errors=True` on its `Option` or `Argument` declaration.
+For the example above, put `@hug.argument("scoops", show_in_errors=True)` and
+`@hug.option("toppings", "--topping", show_in_errors=True)` on `main`. Entering
 `2 mint --topping nuts` then reports that `'mint'` is not one of the allowed
 flavors. Hug quotes only the rejected choice. Other tuple columns, earlier
-list entries and runner defaults stay private. An existing `Option` or
-`Argument` can instead set `show_in_errors=True`. Use only one declaration
+list entries and runner defaults stay private. Use only one declaration
 per parameter. Hidden, sensitive, prompted and environment-backed inputs
 cannot opt in.
 
-For a standalone script, use `hug.run_public_choices(order, "scoops toppings")`
-inside the main guard to make the same disclosure for that invocation only.
-Separate Python parameter names with spaces. For an unwrapped function with
-just one scalar enum or literal, `hug.run_public_choices(train)` can infer
-the name. If you add another parameter, Hug requires explicit names before
-running the command. Use `hug.run` to keep rejected values private.
+For a standalone script, use
+`hug.run(order, public_choices=("scoops", "toppings"))` (or the space-separated
+string `public_choices="scoops toppings"`) inside the main guard to make the
+same disclosure for that invocation only. Always name the public choice
+parameters explicitly; `hug.run` never infers disclosure from parameter count
+or type. This setting composes with `argv=`, `positional_collections=True` and
+`markup="rich"`. Omit `public_choices` to keep rejected values private.
 
 To test that script, name the same public inputs on the runner. For example,
 `hug.test.invoke(train, "--network", "other", public_choices="network")`
-can quote the rejected network. Use `hug.CliRunner(order, public_choices="scoops toppings")`
-to share that setting across calls. Tests always name the inputs explicitly.
-Other runners and direct calls are unaffected.
+can quote the rejected network. Use
+`hug.CliRunner(order, public_choices=("scoops", "toppings"))`
+to share that setting across calls. Tests and `hug.run` enforce the same
+explicit names. Other runners and direct calls are unaffected.
 
 For a fixed group of values use a tuple. Each occurrence of a repeated
 option supplies one complete row.
@@ -876,8 +882,12 @@ A repeated row with a text label can take a flag as data, such as
 `--item --width 2`. Use `--item=--width 2` if the label is also an option
 on this command.
 
-For inclusive checks on several CLI parameters, keep the types in the
-signature and put their limits together.
+For numeric limits shared across CLI and HTTP routes, lead with
+`Annotated[int, hug.Range(ge=18)]` so both interfaces enforce the same rule.
+Validate inside the function if direct Python callers must follow the same rule.
+
+For CLI-only inclusive checks on several parameters, keep the types in the
+signature and put their limits together with `@hug.bounds`.
 
 ```python
 import hug
@@ -893,14 +903,12 @@ if __name__ == "__main__":
 ```
 
 `python rate.py 25 --age 17` fails before the function runs. Use `None` for
-an open end. The bounds apply only to plain `int` and `float` CLI inputs.
-Direct calls such as `rate(25, age=17)` keep Python behavior. Keep domain
-constraints shared by other interfaces in the function or use `hug.Range`.
+an open end. `@hug.bounds` applies only to plain `int` and `float` CLI inputs.
+Direct calls such as `rate(25, age=17)` keep Python behavior.
 
-If you also register the function as an HTTP route, `hug check` can flag
-CLI-only limits with a nonblocking note (`HUG-CLI-002`). For example,
-`age: Annotated[int, hug.Range(ge=18)]` checks both CLI and HTTP inputs.
-Validate inside the function if direct callers must follow the same rule.
+If you also register the function as an HTTP route, `hug check` flags
+CLI-only limits with a nonblocking note (`HUG-CLI-002`) when you run
+`hug check`, so you can spot CLI-only bounds on shared HTTP routes early.
 
 When the same input needs other settings, keep them together.
 For example, `@hug.option("age", bounds=(18, None), env="AGE")` checks
@@ -1040,8 +1048,10 @@ A subgroup inherits its parent’s format unless it sets its own. Its
 help reports the missing dependency. Completion scripts still work and
 omit descriptions that need formatting.
 
-For a single function, `hug.run_rich` opts into Rich help for that invocation.
-It leaves command output and normal Python calls alone.
+For a single function, pass `markup="rich"` (or `markup="markdown"`) to
+`hug.run` to opt into formatted help for that invocation. It composes with
+`argv=`, `positional_collections=` and `public_choices=`, and leaves command
+output and normal Python calls alone.
 
 ```python
 import hug
@@ -1053,12 +1063,13 @@ def show(name: str):
 
 
 if __name__ == "__main__":
-    hug.run_rich(show)
+    hug.run(show, markup="rich")
 ```
 
 Use a raw docstring and escape a literal opening bracket as in `list\[str]`.
 Without the backslash Rich can treat `[str]` as a style and remove it.
-Test this mode with `hug.test.invoke(show, "--help", rich_help=True)`.
+Test this mode with `hug.test.invoke(show, "--help", markup="rich")` or
+`hug.CliRunner(show, markup="rich")`.
 To keep a markup setting on the function across invocations, use
 `@hug.cli(markup="rich")` and `hug.run(show)`. For Markdown use
 `@hug.cli(markup="markdown")` and `hug.run(show)`.
@@ -1151,17 +1162,16 @@ lists environment sources in lookup order. It never reads their values.
 
 For a public Python default, end the parameter help with the standalone
 word `{default}`. Hug adds a literal default label to that parameter.
-Use `hug.Argument(help="Who to greet {default}")` or a final Args section.
-For a positional argument, the decorator `@hug.show_argument_default`
-requests the same label without a docstring. For a single parameter you can
-write `@hug.argument`, `@hug.option` or `@hug.show_argument_default` without
-parentheses. The function keeps its Python signature, including keyword calls.
+Use `@hug.argument(help="{default}")`, `hug.Argument(help="Who to greet {default}")`
+or a final `Args:` section. For a single parameter you can write `@hug.argument`
+or `@hug.option` without parentheses. The function keeps its Python signature,
+including keyword calls.
 
 ```python
 import hug
 
 
-@hug.show_argument_default
+@hug.argument(help="{default}")
 def greet(name: str = "World"):
     print("Hello", name)
 
@@ -1171,13 +1181,13 @@ if __name__ == "__main__":
 ```
 
 Run `python hello.py Camila` or call `greet(name="Camila")` in Python.
-Add parentheses to supply settings such as an environment variable.
+Combine this with an environment variable or other settings in the same decorator.
 
 ```python
 import hug
 
 
-@hug.show_argument_default(env="AWESOME_NAME")
+@hug.argument(env="AWESOME_NAME", help="{default}")
 def greet(name: str = "World"):
     print("Hello", name)
 
@@ -1790,10 +1800,10 @@ Hug rejects hidden, masked, sensitive and environment-backed inputs before
 dispatch. It only displays simple built-in scalar values in the first
 handler frame. This does not sanitize the source line or exception message.
 
-Use `hug.debug_with_context(main)` to include one preceding handler line.
-This is equivalent to `hug.debug(main, context=1)`. Check that line for
-private data before sharing a traceback.
+Use `hug.debug(main, context=1)` to include one preceding handler line.
+Check that line for private data before sharing a traceback.
 Larger counts may reveal other code or comments. The default is zero.
+Pass `argv=[...]` to debug a fixed invocation without modifying `sys.argv`.
 Use `full=True` to include the script call and dispatch frames. With Rich
 installed, Hug styles the selected lines. Without it the same information
 is plain text. These views skip chained errors and avoid formatting
@@ -2291,12 +2301,19 @@ tools.cli(copy)
 
 Both `script.main(["a", "b", "-m", "fast"])` and
 `tools.main(["copy", "a", "b", "-m", "fast"])` bind the same values.
-The group owns output and status handling. Both forms support `panel=`
-on arguments and options. Keep exact names, exclusive sets, implicit
-values and explicit
-`choices=` in standalone scripts. Use `Literal` for portable choices.
-Use `hug.run` or a group for prompts, environment lookup, path checks,
-JSON and option defaults. Unsupported settings fail before the function runs.
+The group owns output and status handling. Deliberate capability boundaries:
+
+- **Shared between `hug.Command` and `hug.run` / `hug.CLI` / `hug.Group`**:
+  `Option` settings `names`, `short`, `aliases`, `negative`, `positive`,
+  `help`, `panel`; `Argument` settings `help`, `panel`; plus `Literal` choices.
+- **Standalone `hug.Command` only** (zero native/worker imports):
+  `Option` settings `group`, `exclusive`, `implicit`, `choices`, plus
+  `Unpack[TypedDict]`, `parse_args`, `parse_as` and `supplied()`.
+- **`hug.run` / `hug.CLI` / `hug.Group` only**:
+  `@hug.option`/`@hug.argument` decorators, prompts, environment lookup,
+  numeric bounds/clamping, path checks, JSON, streams, completion and providers.
+
+Unsupported settings and decorator combinations fail early before the function runs.
 
 Run `hug inspect tool.py --commands --json` for a direct top-level
 `hug.Command` binding to a local function. Use literal declarations.

@@ -14,7 +14,7 @@ class CommandContexts(unittest.TestCase):
             self.fail("setup must be unreachable")
 
         parent = hug.CLI()
-        early = hug.commands(prepare)
+        early = hug.commands(callback=prepare)
         with self.assertWarnsRegex(UserWarning, "no commands.*callback"):
             parent.include(early)
         late = hug.CLI()
@@ -27,11 +27,11 @@ class CommandContexts(unittest.TestCase):
             late.cli(prepare)
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            parent.include(hug.commands(prepare), cli=False)
+            parent.include(hug.commands(callback=prepare), cli=False)
             self.assertEqual(hug.test.invoke(parent, "--help").exit_code, 0)
 
     def test_warning_as_error_leaves_group_available_for_registration(self):
-        child = hug.commands(lambda: None)
+        child = hug.commands(callback=lambda: None)
         parent = hug.CLI()
         with warnings.catch_warnings():
             warnings.simplefilter("error")
@@ -47,7 +47,7 @@ class CommandContexts(unittest.TestCase):
 
     def test_callback_decorator_precedes_commands_and_survives_inclusion(self):
         events = []
-        parent = hug.commands(lambda: events.append("parent"))
+        parent = hug.commands(callback=lambda: events.append("parent"))
         child = hug.CLI()
 
         @child.callback
@@ -108,7 +108,7 @@ class CommandContexts(unittest.TestCase):
 
         self.assertNotIn("show", snapshot)
         self.assertEqual(sub.commands, {"greet": greet, "show": show})
-        app = hug.commands(lambda: seen.append("setup"))
+        app = hug.commands(callback=lambda: seen.append("setup"))
         app.include(sub)
         self.assertEqual(app.commands, {"users greet": greet, "users show": show})
         self.assertEqual(app.resolve_command(["users", "ls"]), ("users show", show, []))
@@ -200,7 +200,7 @@ class CommandContexts(unittest.TestCase):
             self.assertIs(context().find_object(object), inner)
             context().obj = False
 
-        app = hug.commands(setup)
+        app = hug.commands(callback=setup)
         sub = hug.CLI("users", callback=prepare_group)
 
         @sub.cli(aliases=("new",), callback=prepare_command)
@@ -239,7 +239,7 @@ class CommandContexts(unittest.TestCase):
             self.assertIsNone(context().obj)
             context().obj = "outer state"
 
-        app = hug.commands(prepare)
+        app = hug.commands(callback=prepare)
 
         @app.cli
         def child(count: int):
@@ -279,7 +279,7 @@ class CommandContexts(unittest.TestCase):
             seen.append(context())
             self.assertEqual(context().find_object(int), 0)
 
-        result = hug.test.invoke(hug.commands(prepare, default=welcome))
+        result = hug.test.invoke(hug.commands(callback=prepare, default=welcome))
         self.assertEqual(result.exit_code, 0, result)
         root, handler = seen
         self.assertIs(root, handler)
@@ -288,7 +288,7 @@ class CommandContexts(unittest.TestCase):
 
     def test_resolve_and_dispatch_fold_only_registered_words(self):
         calls = []
-        app = hug.commands(lambda: calls.append("setup"), case_sensitive=False)
+        app = hug.commands(callback=lambda: calls.append("setup"), case_sensitive=False)
         sub = hug.CLI("users")
 
         @sub.cli("show", aliases=("ls",))
@@ -314,7 +314,7 @@ class CommandContexts(unittest.TestCase):
 
     def test_ambiguous_folded_aliases_fail_before_setup(self):
         calls = []
-        app = hug.commands(lambda: calls.append("setup"), case_sensitive=False)
+        app = hug.commands(callback=lambda: calls.append("setup"), case_sensitive=False)
 
         @app.cli("show")
         def show():

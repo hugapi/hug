@@ -19,9 +19,9 @@ class ScriptCommands(unittest.TestCase):
             """Internal setup details."""
             calls.append(verbose)
 
-        app = hug.commands(prepare, cli_help="Manage teams.")
+        app = hug.commands(callback=prepare, cli_help="Manage teams.")
         self.assertIsInstance(app, hug.CLI)
-        team = hug.commands(name="team")
+        team = hug.commands("team")
 
         @team.cli
         def create(name: str):
@@ -53,7 +53,9 @@ class ScriptCommands(unittest.TestCase):
         def initialize():
             calls.append("init")
 
-        app = hug.commands(initialize, default=initialize, cli_help="Start a team.")
+        app = hug.commands(
+            callback=initialize, default=initialize, cli_help="Start a team."
+        )
         app.cli(create)
         runner = hug.CliRunner(app)
         self.assertEqual(runner.invoke(["--help"]).exit_code, 0)
@@ -65,7 +67,7 @@ class ScriptCommands(unittest.TestCase):
         with self.assertRaises(TypeError):
             hug.commands(require_command=False)
         with self.assertRaises(TypeError):
-            hug.commands("team")
+            hug.commands(prepare)
 
     def test_command_help_retains_registration_order_without_setup(self):
         calls = []
@@ -568,7 +570,7 @@ if __name__ == "__main__":
                     redirect_stderr(err),
                     self.assertRaises(SystemExit) as stopped,
                 ):
-                    hug.run_rich(show)
+                    hug.run(show, markup="rich")
                 self.assertEqual(stopped.exception.code, status)
                 if status:
                     self.assertFalse(out.getvalue())
@@ -587,16 +589,16 @@ if __name__ == "__main__":
         def markdown_report():
             self.fail("conflicting help ran the command")
 
-        result = hug.test.invoke(markdown_report, rich_help=True)
+        result = hug.test.invoke(markdown_report, markup="rich")
         self.assertEqual(result.exit_code, 2)
         self.assertIn("Markdown", result.stderr)
         self.assertFalse(result.stdout)
         with self.assertRaises(TypeError):
-            hug.run_rich(hug.CLI())
+            hug.run(hug.CLI(), markup="rich")
         with self.assertRaises(TypeError):
-            hug.CliRunner(hug.CLI(), rich_help=True)
-        with self.assertRaises(TypeError):
-            hug.test.invoke(markdown_report, rich_help="yes")
+            hug.CliRunner(hug.CLI(), markup="rich")
+        with self.assertRaises(ValueError):
+            hug.test.invoke(markdown_report, markup="yes")
 
     def test_rich_script_help_is_local_to_the_invocation(self):
         try:
@@ -609,7 +611,7 @@ if __name__ == "__main__":
             r"""Show a [bold]report[/bold] for list\[str]."""
             calls.append(name)
 
-        runner = hug.CliRunner(report, rich_help=True)
+        runner = hug.CliRunner(report, markup="rich")
         help_result = runner.invoke(["--help"])
         self.assertEqual(help_result.exit_code, 0, help_result)
         self.assertIn("Show a report for list[str].", help_result.stdout)

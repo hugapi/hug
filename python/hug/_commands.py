@@ -7,7 +7,7 @@ import math
 import os
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import (
     chdir,
     contextmanager,
@@ -26,7 +26,6 @@ from typing import Annotated, Any, Literal, Never, Union, get_args, get_origin
 
 from . import _help_layout, _native, console
 from ._argument import (
-    _PUBLIC_CHOICE,
     _PYDANTIC_DATETIME,
     Argument,
     Option,
@@ -991,31 +990,10 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     hints = dict(entry.command_options) if entry else {}
     public_choices = set()
     if entry and entry.command_public_choices is not None:
-        names = entry.command_public_choices
-        if not names:
-            if (
-                len(sig.parameters) != 1
-                or hasattr(function, "__wrapped__")
-                or hasattr(function, "__signature__")
-            ):
-                raise _Usage("Name the public choice parameters for this command.")
-            param = next(iter(sig.parameters.values()))
-            annotation = param.annotation
-            if get_origin(annotation) is Annotated:
-                annotation = get_args(annotation)[0]
-            if not (
-                isinstance(annotation, EnumType) or get_origin(annotation) is Literal
-            ):
-                raise _Usage(
-                    "Name the public fields unless the command takes a single Enum or Literal."
-                )
-            names = (param.name,)
-        for key in names:
-            if (
-                key.startswith("_")
-                or key not in sig.parameters
-                or key in public_choices
-            ):
+        for key in entry.command_public_choices:
+            if key not in sig.parameters:
+                raise _Usage(f"Unknown public choice parameter {key}.")
+            if key.startswith("_") or key in public_choices:
                 raise _Usage("Name each public choice parameter once.")
             public_choices.add(key)
     for key, marker in _input_markers(function):
@@ -1025,11 +1003,6 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             key = next(iter(sig.parameters))
         if key.startswith("_") or key not in sig.parameters:
             raise _Usage(f"{key}: use a public command parameter.")
-        if marker is _PUBLIC_CHOICE:
-            if key in public_choices:
-                raise _Usage(f"{key}: declare show_in_errors only once.")
-            public_choices.add(key)
-            continue
         if key in hints:
             raise _conflict(
                 key,
@@ -1380,8 +1353,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         before_slash = (
             positional is not None and positional.kind == positional.POSITIONAL_ONLY
         )
-        # Fixed tuples use positional words by default. Only run_args extends
-        # that rule to variable-length collections without an explicit marker.
+        # Fixed tuples use positional words by default. Only positional_collections
+        # extends that to variable-length collections.
         fixed = isinstance(conversions.get(key), _Collection) and conversions[key].count
         repeated = kind in ("strings", "integers", "floats", "booleans")
         positional_collection = fixed or (
@@ -1513,7 +1486,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 and conversion.has_choices
             )
             if key in public_choices and not choice:
-                raise _Usage(f"{key}: @show_in_errors needs an Enum or Literal choice.")
+                raise _Usage(f"{key}: public_choices needs an Enum or Literal choice.")
             if key in files or (
                 hint
                 and (
@@ -3671,7 +3644,7 @@ def _dispatch(
     caller_stdin,
     positional_collections,
     public_choices,
-    rich_help,
+    markup,
     debug_show,
     capture,
     usage,
@@ -3682,10 +3655,18 @@ def _dispatch(
     standalone = inspect.isfunction(group)
     if standalone:
         group, inferred = _standalone(group)
-        if rich_help:
-            if inferred.command_markup == "markdown":
-                raise _Usage("Use hug.run for a command declaring Markdown help.")
-            inferred = replace(inferred, command_markup="rich")
+        if markup is not None:
+            if (
+                inferred.command_markup is not None
+                and inferred.command_markup != markup
+            ):
+                declared = (
+                    "Markdown" if inferred.command_markup == "markdown" else "Rich"
+                )
+                raise _Usage(
+                    f"Use a matching markup setting or omit markup= for a command declaring {declared} help."
+                )
+            inferred = replace(inferred, command_markup=markup)
         if positional_collections or public_choices is not None:
             inferred = replace(
                 inferred,
@@ -4105,7 +4086,7 @@ def _run(
     color=False,
     positional_collections=False,
     public_choices=None,
-    rich_help=False,
+    markup=None,
     debug_show=None,
     capture=None,
     usage_errors="print",
@@ -4137,7 +4118,7 @@ def _run(
             caller_stdin,
             positional_collections,
             public_choices,
-            rich_help,
+            markup,
             debug_show,
             capture,
             usage,
@@ -4191,28 +4172,122 @@ def _run(
         console._env_prefix.reset(prefix_token)
 
 
-def run(command, /) -> Never:
-    """Run a single function or an explicit Group as a script and exit with its status."""
+def _normalize_argv(argv):
+    if argv is None:
+        return None
+    if isinstance(argv, (str, bytes)) or not isinstance(argv, Sequence):
+        raise TypeError(
+            "Pass argv as a sequence of strings, or omit it to use sys.argv."
+        )
+    items = list(argv)
+    if not all(type(item) is str for item in items):
+        raise TypeError(
+            "Pass argv as a sequence of strings, or omit it to use sys.argv."
+        )
+    return items
+
+
+def _public_choice_names(fields):
+    if type(fields) is str:
+        names = tuple(fields.split())
+        if not names:
+            raise TypeError(
+                "Supply explicit public choice parameter names as a string or sequence of strings."
+            )
+    elif isinstance(fields, (tuple, list)):
+        if not fields or any(type(name) is not str for name in fields):
+            raise TypeError(
+                "Supply explicit public choice parameter names as a string or sequence of strings."
+            )
+        names = tuple(fields)
+    else:
+        raise TypeError(
+            "Supply explicit public choice parameter names as a string or sequence of strings."
+        )
+    if any(not name.isidentifier() or name.startswith("_") for name in names):
+        raise ValueError("Use public Python parameter names for public_choices.")
+    if len(set(names)) != len(names):
+        raise ValueError("Name each public choice parameter once.")
+    return names
+
+
+def _launcher_settings(
+    target,
+    *,
+    positional_collections: bool = False,
+    public_choices: str | Sequence[str] | None = None,
+    markup: Literal["rich", "markdown"] | None = None,
+):
+    if type(positional_collections) is not bool:
+        raise TypeError("Use a boolean positional_collections setting.")
+    if markup is not None and (
+        type(markup) is not str or markup not in ("rich", "markdown")
+    ):
+        raise ValueError("Choose markup='rich', 'markdown' or None.")
+    choices = None if public_choices is None else _public_choice_names(public_choices)
+    if not inspect.isfunction(target):
+        if positional_collections:
+            raise TypeError(
+                "positional_collections=True applies only to a standalone function. "
+                "Use @hug.argument in a Group."
+            )
+        if choices is not None:
+            raise TypeError(
+                "public_choices applies only to a standalone function. "
+                "Use show_in_errors=True on Option or Argument in a Group."
+            )
+        if markup is not None:
+            raise TypeError(
+                "markup= applies only to a standalone function. "
+                "Set markup= on hug.CLI() or hug.Group()."
+            )
+    return positional_collections, choices, markup
+
+
+def run(
+    command,
+    /,
+    *,
+    argv: Sequence[str] | None = None,
+    positional_collections: bool = False,
+    public_choices: str | Sequence[str] | None = None,
+    markup: Literal["rich", "markdown"] | None = None,
+) -> Never:
+    """Run a single function or an explicit Group as a script and exit with its status.
+
+    Pass explicit keyword-only settings to compose invocation options:
+    - argv: sequence of CLI words instead of sys.argv[1:].
+    - positional_collections: treat one required list or variable tuple as positional.
+    - public_choices: explicit public Enum/Literal parameter names to quote on error.
+    - markup: 'rich' or 'markdown' for authored help on this standalone function.
+    """
     from ._registry import Group
 
     if not inspect.isfunction(command) and not isinstance(command, Group):
         raise TypeError("Pass a Python function or a Group to hug.run.")
-    raise SystemExit(main(command))
-
-
-def debug_with_context(command, /) -> Never:
-    """Debug a trusted script and include one preceding handler source line.
-
-    The extra line may contain sensitive code or comments. Local values
-    remain private. Use debug() to show just the failing line.
-    """
-    debug(command, context=1)
+    args = _normalize_argv(argv)
+    positional_collections, choices, markup = _launcher_settings(
+        command,
+        positional_collections=positional_collections,
+        public_choices=public_choices,
+        markup=markup,
+    )
+    raise SystemExit(
+        main(
+            command,
+            args,
+            positional_collections=positional_collections,
+            public_choices=choices,
+            markup=markup,
+        )
+    )
 
 
 def debug(
     command,
     /,
     *,
+    argv: Sequence[str] | None = None,
     show: tuple[str, ...] = (),
     full: bool = False,
     rich: bool = True,
@@ -4222,6 +4297,7 @@ def debug(
 
     Source lines and exception messages can contain private data. Use run()
     instead in production. Only name public handler inputs in show.
+    Use context=1 to include one preceding handler source line.
     """
     if not inspect.isfunction(command):
         raise TypeError("Pass a Python function to hug.debug.")
@@ -4236,10 +4312,17 @@ def debug(
         raise ValueError("Use a nonnegative number of source lines for context.")
     if not rich and (show or full or context):
         raise ValueError("Use show, full and context only with formatted tracebacks.")
+    args = _normalize_argv(argv)
     if sys.stderr is None:
-        run(command)
+        run(command, argv=args)
     try:
-        status, _ = _run(command, sys.argv[1:], {}, False, debug_show=show)
+        status, _ = _run(
+            command,
+            sys.argv[1:] if args is None else args,
+            {},
+            False,
+            debug_show=show,
+        )
     except Exception as exc:
         if not rich or os.environ.get("HUG_STANDARD_TRACEBACK", "").lower() in (
             "1",
@@ -4253,59 +4336,26 @@ def debug(
     raise SystemExit(status)
 
 
-def run_args(command, /) -> Never:
-    """Run a function with a required collection as positional words.
-
-    Use a keyword-only parameter or an explicit option for repeated flags.
-    The Python signature and normal hug.run binding are unchanged.
-    """
-    if not inspect.isfunction(command):
-        raise TypeError("Pass a Python function to hug.run_args.")
-    raise SystemExit(main(command, positional_collections=True))
-
-
-def _public_choice_names(fields):
-    if type(fields) is not str or not fields.strip():
-        raise TypeError("Supply space-separated public choice parameter names.")
-    return tuple(fields.split())
-
-
-def run_public_choices(command, fields=None, /) -> Never:
-    """Run a script and quote rejected choices for the named public inputs.
-
-    Give space-separated parameter names. Omit the names only for an
-    unwrapped function taking a single Enum or Literal parameter.
-    """
-    if not inspect.isfunction(command):
-        raise TypeError("Pass a Python function to hug.run_public_choices.")
-    names = () if fields is None else _public_choice_names(fields)
-    raise SystemExit(main(command, public_choices=names))
-
-
-def run_rich(command, /) -> Never:
-    """Run a function with Rich markup in its authored help for this invocation.
-
-    Install rich to display help. Normal command output is unchanged.
-    """
-    if not inspect.isfunction(command):
-        raise TypeError("Pass a Python function to hug.run_rich.")
-    raise SystemExit(main(command, rich_help=True))
-
-
 def main(
     group,
     argv=None,
     *,
     positional_collections=False,
     public_choices=None,
-    rich_help=False,
+    markup=None,
 ) -> int:
     """Return a console entry point's exit status."""
     args = sys.argv[1:] if argv is None else argv
+    positional_collections, choices, markup = _launcher_settings(
+        group,
+        positional_collections=positional_collections,
+        public_choices=public_choices,
+        markup=markup,
+    )
     settings = {
         "positional_collections": positional_collections,
-        "public_choices": public_choices,
-        "rich_help": rich_help,
+        "public_choices": choices,
+        "markup": markup,
     }
     if sys.stderr is None:
         # print(file=None) would mix diagnostics into a data pipeline.
@@ -4374,24 +4424,19 @@ class CliRunner:
         overrides=None,
         capture_fds=False,
         positional_collections=False,
-        rich_help=False,
-        public_choices: str | None = None,
+        markup: Literal["rich", "markdown"] | None = None,
+        public_choices: str | Sequence[str] | None = None,
     ):
-        if public_choices is not None and not inspect.isfunction(group):
-            raise TypeError("Pass a Python function to test hug.run_public_choices.")
-        self.public_choices = (
-            None if public_choices is None else _public_choice_names(public_choices)
+        (
+            self.positional_collections,
+            self.public_choices,
+            self.markup,
+        ) = _launcher_settings(
+            group,
+            positional_collections=positional_collections,
+            public_choices=public_choices,
+            markup=markup,
         )
-        if type(rich_help) is not bool:
-            raise TypeError("Use a boolean rich_help setting.")
-        if rich_help and not inspect.isfunction(group):
-            raise TypeError("Pass a Python function to test hug.run_rich.")
-        self.rich_help = rich_help
-        if type(positional_collections) is not bool:
-            raise TypeError("Use a boolean positional_collections setting.")
-        if positional_collections and not inspect.isfunction(group):
-            raise TypeError("Pass a Python function to test hug.run_args.")
-        self.positional_collections = positional_collections
         self.prog_name = prog_name
         self.capture_fds = capture_fds
         self.group = group
@@ -4475,7 +4520,7 @@ class CliRunner:
                 echo_prompts=echo_prompts,
                 color=color,
                 positional_collections=self.positional_collections,
-                rich_help=self.rich_help,
+                markup=self.markup,
                 public_choices=self.public_choices,
                 capture=captured,
                 usage_errors=usage_errors,

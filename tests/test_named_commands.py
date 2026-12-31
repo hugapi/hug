@@ -500,7 +500,7 @@ class FileCommands(unittest.TestCase):
         def setup(path_or_module: str | None = None, verbose: bool = False):
             self.events.append((path_or_module, verbose))
 
-        app = hug.commands(setup, case_sensitive=False)
+        app = hug.commands(callback=setup, case_sensitive=False)
 
         @app.cli("run", aliases=("go",))
         def run(name: str):
@@ -525,7 +525,7 @@ class FileCommands(unittest.TestCase):
         def setup(source: str | None = None):
             self.events.append(source)
 
-        app = hug.commands(setup)
+        app = hug.commands(callback=setup)
 
         @app.cli
         def run():
@@ -556,7 +556,7 @@ class FileCommands(unittest.TestCase):
         def setup(path_or_module: str | None = None):
             self.events.append(path_or_module)
 
-        app = hug.commands(setup)
+        app = hug.commands(callback=setup)
 
         @app.cli
         def run(name: str):
@@ -619,7 +619,7 @@ class FileCommands(unittest.TestCase):
             default = (
                 (lambda: self.events.append("default")) if setup is optional else None
             )
-            app = hug.commands(setup, default=default)
+            app = hug.commands(callback=setup, default=default)
 
             @app.cli
             def run():
