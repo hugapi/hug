@@ -4,7 +4,7 @@ import os
 import sys
 from contextvars import ContextVar
 from pathlib import Path
-from typing import TypeVar
+from typing import TypeVar, overload
 
 _command_name: ContextVar[str | None] = ContextVar("hug_command_name", default=None)
 _env_prefix: ContextVar[str | None] = ContextVar("hug_env_prefix", default=None)
@@ -210,19 +210,52 @@ def _read(label, err):
         raise CommandError("Input ended before the prompt was answered.") from None
 
 
-def prompt(label: str, *, default: str | None = None, choices=(), err=True) -> str:
-    """Read stdin. Send the prompt and any retries to stderr unless err=False."""
+@overload
+def prompt(label: str, default: None = None, *, choices=(), err=True) -> str: ...
+
+
+@overload
+def prompt(label: str, default: _T, *, choices=(), err=True) -> _T: ...
+
+
+def prompt(label: str, default=None, *, choices=(), err=True):
+    """Read a word or keep a Python default. Never construct arbitrary classes."""
     choices = tuple(choices)
+    kind = str if default is None else type(default)
+    if choices and kind is not str:
+        raise TypeError("Use choices with a string default.")
     if choices and default is not None and default not in choices:
         raise ValueError("Choose a default from the available choices.")
     if choices:
         label += " (" + ", ".join(choices) + ")"
     if default is not None:
-        label += f" [{default}]"
+        if kind is str or kind is int or kind is float or kind is bool:
+            label += f" [{default}]"
+        else:
+            label += " [Enter to keep default]"
     while True:
         answer = _read(label, err)
         if not answer and default is not None:
             return default
+        if answer and kind is not str:
+            try:
+                if kind is int:
+                    return int(answer)
+                if kind is float:
+                    from math import isfinite
+
+                    number = float(answer)
+                    if isfinite(number):
+                        return number
+                if kind is bool:
+                    from . import _native
+
+                    return _native.command_boolean(answer)
+            except ValueError:
+                pass
+            name = _diagnostic(type.__getattribute__(kind, "__name__"))
+            echo(f"Input is not a valid {name}. Try again.", err=err)
+            continue
         if answer and (not choices or answer in choices):
             return answer
         echo(

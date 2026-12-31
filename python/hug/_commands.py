@@ -867,6 +867,17 @@ def _check_stem_source(key, source, fields, options, conversions, files):
         raise _Usage(f"{key}: suggest_stem needs a public named file or path option.")
 
 
+def _with_bounds(param, rule):
+    """Attach a CLI-only range without changing direct calls or other interfaces."""
+    if param.annotation is not int and param.annotation is not float:
+        raise _Usage(
+            f"{param.name}: use bounds on a plain int or float without another range."
+        )
+    if type(param.default) is int and not -(2**63) <= param.default < 2**63:
+        raise _Usage(f"{param.name}: choose a signed 64-bit default.")
+    return param.replace(annotation=Annotated[param.annotation, rule])
+
+
 def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     from ._worker import _handler
 
@@ -878,7 +889,6 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     if entry:
         env_prefix = entry.command_env_prefix
     hints = dict(entry.command_options) if entry else {}
-    declared_arguments = set()
     public_choices = set()
     if entry and entry.command_public_choices is not None:
         names = entry.command_public_choices
@@ -938,8 +948,6 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             )
             marker = (Argument if positional else Option)(parser=marker.parser)
         hints[key] = marker
-        if isinstance(marker, Argument):
-            declared_arguments.add(key)
     paths = set()
     conversions = {}
     files = _Files()
@@ -966,13 +974,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         elif isinstance(rule, Range):
             del hints[param.name]
         if isinstance(rule, Range):
-            if param.annotation is not int and param.annotation is not float:
-                raise _Usage(f"{param.name}: use bounds on a plain int or float.")
-            if type(param.default) is int and not -(2**63) <= param.default < 2**63:
-                raise _Usage(f"{param.name}: choose a signed 64-bit default.")
-            # Apply the existing scalar rule to the CLI plan only. Direct
-            # calls and other interfaces retain the original annotation.
-            param = param.replace(annotation=Annotated[param.annotation, rule])
+            param = _with_bounds(param, rule)
         if entry and param.annotation is list and param.default is None:
             param = param.replace(annotation=list[str] | None)
         if (
@@ -1011,6 +1013,9 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 annotation=Annotated[base, *others] if others else base
             )
         hint = hints.get(param.name)
+        if hint and hint.bounds is not None:
+            low, high = hint.bounds
+            param = _with_bounds(param, Range(ge=low, le=high))
         if hint and isinstance(param.default, (Argument, Option)):
             raise _conflict(
                 param.name,
@@ -1244,14 +1249,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             and not keyword
             and hint is None
         ):
-            if (
-                keyword
-                or kind == "records"
-                or (not required and not before_slash and key not in declared_arguments)
-            ):
-                raise _Usage(
-                    f"{key}: use Argument on a scalar positional parameter. Put defaults before /."
-                )
+            if keyword or kind == "records":
+                raise _Usage(f"{key}: use Argument on a positional parameter.")
             marker = hint or Argument()
             sources = _env_names(marker.env)
             if marker.passthrough:
@@ -1597,7 +1596,8 @@ def _command_help(entry, bridge, sig, prog, standalone):
                         (isinstance(marker, Option) and marker.default is UNSET)
                         or (
                             isinstance(marker, Argument)
-                            and param.kind == param.POSITIONAL_ONLY
+                            and param.kind
+                            in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD)
                         )
                     )
                     and marker.default_factory is None

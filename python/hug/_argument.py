@@ -76,6 +76,10 @@ def _input_metadata(marker):
             _validate_hook(hook)
     if marker.parser is not None and (marker.formats or not marker.case_sensitive):
         raise ValueError("Use one CLI converter per parameter.")
+    if marker.bounds is not None:
+        _validate_limits(marker.bounds, "bounds")
+        if marker.clamp is not None:
+            raise ValueError("Choose bounds to reject values or clamp to adjust them.")
     if marker.clamp is not None:
         _validate_limits(marker.clamp, "clamp")
     if any(
@@ -178,6 +182,7 @@ class Option:
     check_before_version: bool = False
     trace_suggestions: bool = False
     suggest_stem: str | None = None
+    bounds: _Limits | None = None
 
     @property
     def negative_names(self):
@@ -317,6 +322,7 @@ class Argument:
     empty_is_false: bool = False
     show_in_errors: bool = False
     lazy: bool | None = None
+    bounds: _Limits | None = None
 
     def __post_init__(self):
         _input_metadata(self)

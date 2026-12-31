@@ -158,6 +158,53 @@ class ConsoleTests(unittest.TestCase):
             "That is not one of the listed choices. Try again.", result.stderr
         )
 
+    def test_prompt_keeps_custom_default_without_constructing_or_displaying_it(self):
+        class Widget:
+            def __init__(self):
+                self.created = True
+
+            def __str__(self):
+                raise AssertionError("private default")
+
+            __repr__ = __str__
+
+        default = Widget()
+
+        def ask():
+            self.events.append(hug.prompt("Item", default, err=False))
+
+        runner = hug.CliRunner(ask)
+        result = runner.invoke([], input="private answer\n\n")
+        self.assertEqual((result.exit_code, result.stderr), (0, ""))
+        self.assertIn("is not a valid Widget", result.stdout)
+        self.assertNotIn("private", result.stdout)
+        self.assertEqual(result.stdout.count("Item"), 2)
+        self.assertIs(self.events.pop(), default)
+        for args in ([], ["--no-input"]):
+            result = runner.invoke(args, input="private answer\n")
+            self.assertNotEqual(result.exit_code, 0)
+            self.assertFalse(self.events)
+
+    def test_prompt_uses_only_builtin_scalar_conversions(self):
+        def ask():
+            self.events.append(hug.prompt("Value", default))
+
+        for default, reply, expected in (
+            (1, "42", 42),
+            (0.0, "0.25", 0.25),
+            (True, "no", False),
+        ):
+            result = hug.CliRunner(ask).invoke([], input=f"nan\n{reply}\n")
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertIn("Try again", result.stderr)
+            self.assertNotIn("nan", result.stderr)
+            value = self.events.pop()
+            self.assertIs(type(value), type(expected))
+            self.assertEqual(value, expected)
+
+        with self.assertRaises(TypeError):
+            hug.prompt("Item", 1, choices=("1", "2"))
+
     def test_prompt_retries_follow_the_selected_stream(self):
         def ask():
             self.events.append(hug.prompt("Pick", choices=choices, err=err))

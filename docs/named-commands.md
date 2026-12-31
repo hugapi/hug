@@ -340,8 +340,9 @@ a command nor alter its Python defaults. `greet("Ada")` always uses
 The decorators accept the settings of `hug.Argument` and `hug.Option`.
 Use one declaration per parameter. With `@hug.argument`, the CLI accepts
 a positional value even when the parameter has a default. Python callers
-can still write `greet(name="Ada")`. With `Annotated` metadata alone, put
-a defaulted positional before `/`. For a named command, put `@app.cli` above the input decorators.
+can still write `greet(name="Ada")`. An explicit `Annotated[str, hug.Argument()]`
+has the same effect. Use `/` only when Python callers should also pass
+the value positionally. For a named command, put `@app.cli` above the input decorators.
 
 For an interactive step inside the handler, `hug.prompt("Label")` and
 `hug.confirm("Continue?")` use the same streams and input rules as
@@ -352,6 +353,13 @@ raises the same exception.
 `hug.prompt("Flavor", choices=("a", "b"))` sends the question and retry
 messages to stderr. Pass `err=False` to put the entire exchange on stdout.
 A retry explains the problem without repeating the rejected answer.
+
+Press Enter to keep a default, as in `hug.prompt("Copies", 1)`. A reply
+uses the type of the default for text, integers, finite floats and booleans.
+For a custom object, Enter returns the original instance. Hug never
+prints the object or calls its constructor on typed text. A nonempty
+reply asks again. To accept a new object, prompt for text and validate it
+in your own code. Use string defaults with `choices`.
 
 For a terminal progress bar, install Click 8 and use
 `with hug.progressbar(items, label="Processing") as bar:` inside your
@@ -750,6 +758,12 @@ if __name__ == "__main__":
 an open end. The bounds apply only to plain `int` and `float` CLI inputs.
 Direct calls such as `rate(25, age=17)` keep Python behavior. Keep domain
 constraints shared by other interfaces in the function or use `hug.Range`.
+
+When the same input needs other settings, keep them together.
+For example, `@hug.option("age", bounds=(18, None), env="AGE")` checks
+both command-line and environment values. `hug.Argument` accepts the
+same pair. Choose `bounds` to reject out-of-range values or `clamp` to
+adjust them. Combining the two or adding another range is an error.
 
 Use `@hug.parse(parse_color, "foreground", "background")` to apply one
 synchronous text converter to several named parameters. Annotate each

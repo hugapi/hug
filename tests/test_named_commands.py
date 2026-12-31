@@ -455,14 +455,32 @@ class FileCommands(unittest.TestCase):
         result = self.runner.invoke(["repeat", "1"])
         self.assertEqual(result.stdout, '[1,"file"]\n', result)
 
+    def test_explicit_argument_keeps_python_keyword_calls(self):
+        calls = []
+
+        @self.app.cli("default")
+        def default(value: Annotated[str, hug.Argument()] = "text"):
+            calls.append(value)
+
+        result = self.runner.invoke(["default", "--help"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertNotIn("--value", result.stdout)
+        result = self.runner.invoke(["default", "--value", "blocked"])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertFalse(calls)
+        for args in ([], ["cli"]):
+            self.assertEqual(self.runner.invoke(["default", *args]).exit_code, 0)
+        default(value="python")
+        self.assertEqual(calls, ["text", "cli", "python"])
+
     def test_ambiguous_metadata_and_reserved_options_are_usage_errors(self):
         @self.app.cli("bad")
         def bad(value: Annotated[str, hug.Argument(), hug.Option()]):
             self.fail("Conflicting declarations")
 
         @self.app.cli("default")
-        def default(value: Annotated[str, hug.Argument()] = "text"):
-            self.fail("Defaulted positional")
+        def default(*, value: Annotated[str, hug.Argument()] = "text"):
+            self.fail("Keyword-only positional")
 
         for name in ("bad", "default"):
             result = self.runner.invoke([name, "--help"])
