@@ -260,6 +260,22 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
             )
     if "class ApplicationSources(" in (checkout / "setup.py").read_text():
         sources["hug/_app_session.py"] = checkout / "flutter/runtime.py"
+        if (checkout / "python/hug/flutter_project.py").is_file():
+            for name in (
+                "lib/components.dart",
+                "lib/controls.dart",
+                "lib/appearance.dart",
+                "lib/image_proof.dart",
+                "lib/record_views.dart",
+                "lib/record_clock.dart",
+                "lib/browser.dart",
+                "lib/pipe.dart",
+                "web/index.html",
+                "web/launch.js",
+            ):
+                sources[f"hug/_flutter_sources/{Path(name).name}"] = (
+                    checkout / "flutter" / name
+                )
     # Historical upgrade baselines have only the project license.
     licenses = ["LICENSE"]
     if (checkout / "THIRD_PARTY_NOTICES.txt").is_file():
@@ -340,6 +356,8 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "benchmarks/stdlib_families.py",
             "benchmarks/stdlib_inputs.py",
             "benchmarks/stdlib.md",
+            "flutter/web/index.html",
+            "flutter/web/launch.js",
             "flutter/web/install/icon-192.png",
             "flutter/web/install/icon-512.png",
             "setup.cfg",

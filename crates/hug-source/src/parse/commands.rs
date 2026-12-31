@@ -1299,9 +1299,7 @@ fn positional_collection_kind<'a>(base: &'a Expr, body: &[Stmt]) -> Option<&'a s
     };
     let bindings = Names::module_bindings(body);
     let (kind, item) = match name(&s.value)? {
-        kind @ ("list" | "set" | "frozenset") if bindings.unbound(kind) => {
-            (kind, s.slice.as_ref())
-        }
+        kind @ ("list" | "set" | "frozenset") if bindings.unbound(kind) => (kind, s.slice.as_ref()),
         "tuple" if bindings.unbound("tuple") && variable_tuple(base) => {
             let Expr::Tuple(items) = s.slice.as_ref() else {
                 return None;

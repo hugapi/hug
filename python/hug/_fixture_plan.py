@@ -21,6 +21,15 @@ def _summary(index, case, named):
         "source": source,
         "adapters": [key for key in _ADAPTERS if key in case],
         "expectation": expectation,
+        **(
+            {
+                "category": "input_error",
+                "assert_field": case["error"]["field"] is not None,
+                "assert_message": case["error"]["message"] is not None,
+            }
+            if "_example" in case and "error" in case
+            else {}
+        ),
     }
 
 
@@ -70,6 +79,19 @@ def show(fixture, named, selected, presentation, revision):
         report["notes"] = notes
     if "origins" in fixture:
         report["excluded"] = fixture["excluded"]
+        report["omissions"] = fixture["omissions"]
+        report["calls"] = sum(len(case["adapters"]) for case in report["cases"])
+        report["prerequisites"] = [
+            item
+            for key, item in (
+                ("tui", "curses"),
+                ("flutter", "hug[app]"),
+                ("flutter_web", "hug[app] and loopback"),
+                ("mcp", "hug[mcp]"),
+                ("browser", "hug[browser]"),
+            )
+            if key in selected
+        ]
         for case, origin in zip(report["cases"], fixture["origins"]):
             case["source"] = origin
     if selected.intersection(_SESSIONS) or "origins" in fixture:

@@ -1,0 +1,120 @@
+diff --git a/README.md b/README.md
+index 09523c1bf..1328a54b8 100644
+--- a/README.md
++++ b/README.md
+@@ -46,6 +46,7 @@ proposal covers persistence evolution and recovery.
+ - [GraphQL Interface](drafts/HOPE-9999--GraphQL-Interface.md)
+ - [Managed Tasks and Workflows](drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
+ - [Local Interaction](drafts/HOPE-9999--Local-Interaction.md)
++- [Flutter Interoperability and Custom Components](drafts/HOPE-9999--Flutter-Interoperability-and-Custom-Components.md)
+ - [Renderer Extensions](drafts/HOPE-9999--Renderer-Extensions.md)
+ - [Managed Effects](drafts/HOPE-9999--Managed-Effects.md)
+
+diff --git a/all/HOPE-0--HOPE-index.md b/all/HOPE-0--HOPE-index.md
+index 7f4c92689..5f366e6f5 100644
+--- a/all/HOPE-0--HOPE-index.md
++++ b/all/HOPE-0--HOPE-index.md
+@@ -120,6 +120,7 @@ The current index spells out both type and status.
+ - [Local Interaction](../drafts/HOPE-9999--Local-Interaction.md)
+ - [Managed Effects](../drafts/HOPE-9999--Managed-Effects.md)
+ - [Managed Tasks and Workflows](../drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
++- [Flutter Interoperability and Custom Components](../drafts/HOPE-9999--Flutter-Interoperability-and-Custom-Components.md)
+ - [Renderer Extensions](../drafts/HOPE-9999--Renderer-Extensions.md)
+ - [Shared Private Applications](../drafts/HOPE-9999--Shared-Private-Applications.md)
+ - [Static and Hybrid Websites](../drafts/HOPE-9999--Static-and-Hybrid-Websites.md)
+diff --git a/all/HOPE-300--Hug-3-Roadmap.md b/all/HOPE-300--Hug-3-Roadmap.md
+index 11cde416e..e8fefc479 100644
+--- a/all/HOPE-300--Hug-3-Roadmap.md
++++ b/all/HOPE-300--Hug-3-Roadmap.md
+@@ -30,6 +30,9 @@ default commands after the packaged workflows pass. Keep semantic websites
+ and a separately verified rollback. Retire Qt dependencies and
+ implementations.
+
++The [Flutter Interoperability and Custom Components draft](../drafts/HOPE-9999--Flutter-Interoperability-and-Custom-Components.md)
++proposes a path from Python controls to a developer-owned Flutter host.
++
+ ## Foundational commitments
+
+ **[Portable Persistence and Synchronization](HOPE-334--Portable-Persistence-and-Synchronization.md)** starts with SQLite and an emulated AWS adapter. Require explicit membership, durable replay and independent device evidence before wider rollout.
+diff --git a/drafts/HOPE-9999--Flutter-Interoperability-and-Custom-Components.md b/drafts/HOPE-9999--Flutter-Interoperability-and-Custom-Components.md
+new file mode 100644
+index 000000000..54277002f
+--- /dev/null
++++ b/drafts/HOPE-9999--Flutter-Interoperability-and-Custom-Components.md
+@@ -0,0 +1,76 @@
++# HOPE 9999 -- Flutter Interoperability and Custom Components
++
++| | |
++| --- | --- |
++| HOPE: | 9999 |
++| Title: | Flutter Interoperability and Custom Components |
++| Author(s): | hug 3 development team |
++| Status: | Draft |
++| Type: | Standards Track |
++| Created: | 31-Dec-2026 |
++
++## Begin with the operation
++
++Keep an ordinary Python function callable. Add a command or HTTP registration
++independently. An inferred form needs no widget imports. A developer can
++then give a calculator a keypad, add a painted meter from an installed wheel
++or own a whole screen in a Flutter project. Each step must preserve existing
++calls and explicit access boundaries. Follow [progressive complexity](../all/HOPE-331--Progressive-Complexity.md).
++
++## A component in a page
++
++A component page declares a factory for new window state and a pure view.
++A view may project public values and bind actions with server-side arguments.
++Use immutable keys for logical controls. A key must never acquire a different
++meaning during queued input. Reusing the same action for shortcuts and
++taps keeps business validation in Python. Model ownership belongs to the
++session. Focus, animation, gestures and transient drafts live in Flutter.
++
++Use the existing [application transports](../all/HOPE-330--Flutter-Application-Rendering.md).
++An open reply includes a versioned tree, opaque session identity and revision.
++A node declares its kind, public scalar props, children, semantics, layout,
++style, supported targets, fallback and any event schema. A client emits a
++declared event with the current session, revision and key. Validate the
++complete payload, check authority at execution time, apply at most once and
++project the next revision. Reject wrong types, stale revisions, unknown
++keys and cross-window events. An uncertain result must never retry. Retire
++bindings on disposal, expiry or closure. Never expose a session identifier
++as an account credential. [Public data contracts](../all/HOPE-317--Public-Data-Contracts.md)
++apply to every projection.
++
++## Author, install and export
++
++Keep property-only and read-only widgets read-only. Follow
++[renderer extensions](HOPE-9999--Renderer-Extensions.md) for trust. Inspect
++metadata without loading application or extension code. Explicitly approve
++each package, version, dependency graph, asset and platform capability
++before linking. Custom Dart has the privileges of the client. Unknown
++versions and missing required capabilities block operation. Give an
++accessible alternative or a clear explanation on HTML and
++[terminal](../all/HOPE-336--First-Class-Terminal-Applications.md) hosts.
++Preserve SDK-free stock installations under [packaging](../all/HOPE-321--Native-Packaging-and-Distribution.md).
++
++A Flutter owner can embed a component subtree, supply the request transport
++and keep navigation, plugins and screens in Dart. Generate only identified
++files. Detect local edits before replacing generated sources. Preserve
++developer files and lock dependencies. An exported Flutter project must
++build with Flutter tooling alone. Document the separate running backend,
++including offline and mobile limits. SDK bindings are a separate experiment.
++Synchronous builders, engine objects and frame callbacks stay local.
++
++[Application authoring](../all/HOPE-325--Application-Authoring.md) and
++[visual editing](../all/HOPE-333--Visual-Application-Authoring.md) must
++preserve keys, callbacks, comments, providers and business code. Use inert
++metadata for previews. Show dynamic regions as source-owned. Never execute
++a factory to populate the palette. Require exact review, conflict checks,
++undo and reopen before enabling an edit.
++
++## Acceptance
++
++Exercise independent windows, denied and malformed actions, rapid input,
++keyboard navigation, zoom, contrast, resize, timer disposal and failed
++projections. Measure local key-to-visible p95 below 50 ms. Inspect real
++Linux and web clients. Reuse an installed instrument in a second app,
++demonstrate one event per completed drag and verify the exported shell
++with stock analyze, tests and builds. Require device evidence before any
++mobile claim. A working demo alone cannot establish release readiness.

@@ -1,0 +1,13 @@
+name: hug_meter
+version: 1.0.0
+environment:
+  sdk: ^3.14.0
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: 1.11.1
+  cupertino_icons: 1.0.9
+  cupertino_ui: 1.1.7
+flutter:
+  assets:
+    - assets/scale.txt

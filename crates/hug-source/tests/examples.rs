@@ -331,3 +331,125 @@ def quote(weight:int):
     assert!(result.warnings.iter().any(|s| s.contains("line 5")));
     assert!(!result.warnings.join("").contains("never-print"));
 }
+
+#[test]
+fn typed_examples_resolve_only_trusted_members_and_fixed_literals() {
+    let header = "import hug\nfrom datetime import date\nfrom decimal import Decimal as D, Decimal\nfrom enum import Enum\nclass Mode(Enum):\n    ADD = 'add'\n    PLUS = ADD\nAlias = Mode\nraise AssertionError('no import')\n";
+    let declaration = "@hug.example(mode=Alias.PLUS, x=Decimal('1.20'), d=date.fromisoformat('2024-02-29')).returns(Decimal('1.20'))\ndef quote(mode: Mode, x: Decimal, d: date): pass\n";
+    let valid = inspect(&format!("{header}{declaration}"));
+    let case = &valid.examples[0];
+    assert_eq!(case.typed["mode"], "enum");
+    assert_eq!(case.typed["d"], "date");
+    assert_eq!(case.inputs["mode"], ExampleValue::Text("add".into()));
+    assert_eq!(case.inputs["x"], ExampleValue::Text("1.20".into()));
+    assert_eq!(case.typed_return, Some("decimal"));
+    for invalid in [
+        declaration.replace("Alias.PLUS", "Mode.UNKNOWN"),
+        declaration.replace("Alias.PLUS", "getattr(Mode, 'ADD')"),
+        declaration.replace("Alias.PLUS", "Mode('add')"),
+        declaration.replace("2024", "2023"),
+        declaration.replace("Decimal('1.20')", "D('1.20')"),
+        declaration.replace("Decimal('1.20')", "Decimal(1.20)"),
+        declaration.replace("1.20", "Infinity"),
+        format!("{declaration}Decimal = other\n"),
+        format!("{declaration}Mode = other\n"),
+        format!("{declaration}date = other\n"),
+        format!("{declaration}hug = other\n"),
+        declaration
+            .replace("x: Decimal", "password: Decimal")
+            .replace("x=", "password="),
+    ] {
+        assert!(
+            inspect(&format!("{header}{invalid}")).examples.is_empty(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn decimal_scale_and_enum_return_are_distinct_from_wire_strings() {
+    let result = inspect(
+        r#"import hug
+from decimal import Decimal
+from enum import Enum
+class Mode(Enum):
+    ADD = "add"
+@hug.example(x=Decimal(10)).returns(Mode.ADD)
+@hug.example(x=Decimal("010.00")).returns(Mode.ADD)
+@hug.example(x=Decimal("10.0")).returns(Mode.ADD)
+@hug.example(x=None).raises(hug.InputError)
+def quote(x: Decimal | None) -> Mode: pass
+"#,
+    );
+    assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    assert_eq!(result.examples.len(), 4);
+    for (case, expected) in result.examples.iter().zip(["10", "10.00", "10.0"]) {
+        assert_eq!(case.inputs["x"], ExampleValue::Text(expected.into()));
+        assert_eq!(case.typed_return, Some("enum"));
+        assert_eq!(
+            case.expectation,
+            ExampleExpectation::Returns(ExampleValue::Text("add".into()))
+        );
+    }
+}
+
+#[test]
+fn correction_details_never_promote_private_values_or_arbitrary_expressions() {
+    for detail in [
+        "field='unknown'",
+        "message=secret()",
+        "message='/private/token'",
+        "message='password=hidden'",
+        "message='a\\nb'",
+    ] {
+        let result = inspect(&format!("import hug\n@hug.example(x='10 / 0').raises(hug.InputError, {detail})\ndef quote(x:str): pass\n"));
+        assert!(result.examples.is_empty());
+        assert!(!result.warnings.join("").contains("hidden"));
+    }
+}
+
+#[test]
+fn public_division_and_input_error_keep_the_file_guard() {
+    let symbol = inspect(
+        r#"import hug
+@hug.example(expression="(12 + 8) * 3 / 4").returns(15)
+@hug.example(expression="10 / 0").raises(hug.InputError)
+@hug.example(expression="10 /etc/private").returns(0)
+@hug.example(expression="/123").returns(0)
+@hug.example(expression="3 / 2").named("3 / 2").returns(1)
+def quote(expression:str): pass
+"#,
+    );
+    assert_eq!(symbol.examples.len(), 2, "{:?}", symbol.warnings);
+    assert_eq!(
+        symbol.examples[1].expectation,
+        ExampleExpectation::Raises("InputError".into())
+    );
+}
+
+#[test]
+fn only_an_unshadowed_ui_import_registers_a_component_page() {
+    for (import, expected) in [
+        ("from hug import ui", true),
+        ("import ui", false),
+        ("from hug import ui\nui = other", false),
+    ] {
+        let symbol = inspect(&format!(
+            "{import}\n@ui.page('/', state=dict)\ndef quote(model): pass"
+        ));
+        assert_eq!(symbol.authored_surfaces.contains(&"page"), expected);
+    }
+}
+
+#[test]
+fn component_pages_are_inert_in_studio() {
+    for (import, owner) in [("import hug", "hug.ui"), ("from hug import ui", "ui")] {
+        let source = format!("{import}\n@{owner}.page('/', state=dict)\ndef quote(model):\n    raise RuntimeError('no discovery calls')\n");
+        let symbol = inspect(&source);
+        assert!(symbol.authored_surfaces.contains(&"page"));
+        let pages = hug_source::pages_from_text(std::path::Path::new("app.py"), &source).unwrap();
+        assert_eq!(pages[0].route.as_deref(), Some("/"));
+        assert!(pages[0].route_span.is_none());
+        assert_eq!(pages[0].root.kind, "opaque");
+    }
+}

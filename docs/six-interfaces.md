@@ -1,5 +1,7 @@
 # Migrate a file to independent interfaces
 
+For a file without functions, see the [Level Zero draft](level-zero.md). The table below describes function modules.
+
 Start with the [calculator progression](../README.md#customize-the-calculator).
 Launch only trusted files. Imports and resource hooks can have effects.
 

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "cli": ["--parcel.price.amount", "12345678901234567890.0300", "--parcel.arrival", "2024-02-29"],
+      "http": {"parcel": {"price": {"amount": "12345678901234567890.0300"}, "arrival": "2024-02-29"}},
+      "native": {"parcel.price.amount": "12345678901234567890.0300", "parcel.arrival": "2024-02-29"},
+      "expect": "2024-02-29 12345678901234567890.0300"
+    }
+  ]
+}

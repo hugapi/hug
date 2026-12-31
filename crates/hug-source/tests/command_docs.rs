@@ -408,10 +408,19 @@ if __name__ == "__main__":
     for invalid in [
         source.replace(marker, "@wrapper"),
         source.replace(marker, r#"@hug.cli(markup="markdown")"#),
-        source.replace("run(report, markup=\"rich\")", "run(factory(), markup=\"rich\")"),
+        source.replace(
+            "run(report, markup=\"rich\")",
+            "run(factory(), markup=\"rich\")",
+        ),
         source.replace("run(report, markup=\"rich\")", "run(report, debug=True)"),
-        source.replace("run(report, markup=\"rich\")", "run(report, markup=\"rich\")\n    hug.run(report)"),
-        source.replace("run(report, markup=\"rich\")", "run(other, markup=\"rich\")"),
+        source.replace(
+            "run(report, markup=\"rich\")",
+            "run(report, markup=\"rich\")\n    hug.run(report)",
+        ),
+        source.replace(
+            "run(report, markup=\"rich\")",
+            "run(other, markup=\"rich\")",
+        ),
         source.replace("run(report, markup=\"rich\")", "run_rich(report)"),
         source.replace("import hug", "import hug\nhug = other"),
     ] {

@@ -245,10 +245,10 @@ _LAZY = {
             "route",
             "site",
             "stream",
-            "ui",
             "web",
         )
     },
+    "ui": ("_ui", "ui"),
     **{
         name: ("_response", name)
         for name in ("BackgroundTasks", "FileResponse", "Response", "redirect")
@@ -396,13 +396,13 @@ if TYPE_CHECKING:
         route,
         site,
         stream,
-        ui,
         web,
     )
     from ._registry import tui as tui
     from ._response import BackgroundTasks, FileResponse, Response, redirect
     from ._streams import ServerSentEvent
     from ._table_proof import preview_table
+    from ._ui import ui as ui
     from ._unique import Unique
     from ._viewer import launch as launch
     from .console import Abort as Abort

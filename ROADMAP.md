@@ -11,6 +11,10 @@ and rollback on identified artifacts. Treat Linux CPython 3.12 as the
 reference trial. Other platforms require their own evidence. Earlier
 priorities below describe individual workstreams.
 
+## Draft · Level Zero
+
+Verify [explicitly named scripts](docs/level-zero.md) across local hosts before considering a change to discovery policy. Keep directory and package discovery limited to existing declarations.
+
 ## Draft · human-first authoring
 
 Try [local guidance and static review](docs/authoring.md) under the
@@ -181,6 +185,30 @@ Keep the base wheel independent of Qt and never silently switch renderers.
 Test one Python shipping function and an authored board on both. Require
 independent desktop rendering without a web engine. Keep shared binding and access
 checks in the runtime. Measure native installation and interaction separately.
+
+## Component views and Flutter ownership
+
+See [UI composition and export](docs/ui-composition.md) and the
+[proposed HOPE changes](docs/flutter-interop.patch). Keep component v1,
+trusted custom hosts and the experimental SDK subset separately gated.
+Verify device lifecycle before any mobile rollout.
+
+## Family apps
+
+Start with [one shared-computer chore board](examples/family_board/README.md).
+A Python author should be able to change its appearance, add a field,
+recover from bad input and reopen saved chores in an afternoon. Reuse page
+forms, the store and the existing Flutter client. Test this with an author
+before claiming the time target. Compare a traditional page with the styled
+board using the same functions. Try quantities in a shopping list, saved
+activities in a household timer, expenses and recipes before adding more
+controls.
+
+Keep private delivery separate. Require explicit membership, denial,
+revocation and reconnect tests on a real phone before recommending a
+shared link. For offline installations require stable app identity,
+signed updates and preserved data. Local app creation grants no network
+access.
 
 ## hug studio
 

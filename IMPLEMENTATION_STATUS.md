@@ -289,6 +289,30 @@ defaulted positional-only parameters can use Option to retain a named flag.
 families and distinguishes measured size from passing behavior. The full
 succinctness goal remains open.
 
+**Family apps, first local trial.** The [chore board](examples/family_board/README.md)
+uses the existing native form planner, Flutter draft editor and SQLite store.
+Component trees with scalar forms or checkboxes use version 2. On Linux
+the installed wheels passed 179 selected Python tests with nine skips.
+After integration review, 100 selected installed tests passed with three
+skips. Flutter analysis and 351 tests passed with one skip, including
+390 logical pixels at double text scale, draft retention across row and
+grid moves, and recovery after a denied submission. A version 1 client
+was refused before opening a component page. A generated Flutter host passed analysis and its
+smoke test. The Linux client accepted keyboard input and a checkbox edit.
+Chromium at 390 pixels read those records, changed a checkbox, saved a
+new item and reopened through the private launch link. A reload alone
+requests that link again. Tests cover two-window conflict recovery, a
+failed refresh after a write and backup verification. The optional owner
+field exercise ran in a fresh folder. No newcomer timing, physical device,
+remote sharing or release claim.
+
+**Component views and Flutter interoperability.** The
+[authoring guide](docs/ui-composition.md) covers the local Linux and web
+clients, public session contract, Studio label edits, extension wheel
+and editable Flutter host. See the [draft HOPE patch](docs/flutter-interop.patch).
+These changes have no release receipt. The SDK wrapper experiment is
+separate and unsuitable for general automatic SDK coverage.
+
 **CLI integration.** The [function walkthrough](docs/first-class.md#start-with-a-function)
 and [Cruft comparison](research/cli-consumer.md) apply HOPE 306 and the
 Explicit API and Command Groups draft at inventory revision `30f647bc`.
@@ -684,6 +708,46 @@ Historical Hug 2 comparisons under `tools/hug2` describe an earlier revision.
 They are not an acceptance test for the current HTTP API.
 
 **Project discovery · local rehearsal.** [Selection and migration](docs/project-discovery.md) extend the proposed file rules per module. Installed checks in `tests/test_project_discovery.py` cover static boundaries, collisions, CLI, HTTP, reload and optional MCP. The shop returned 50.0 on an isolated native display, headless Chromium and a terminal PTY during development. Integration and beta activation remain separate.
+
+**30 December 2026 · [Level Zero](docs/level-zero.md), local draft.**
+The proposal at HOPE `ad6c18d` remains separate from the accepted inventory. The
+[installed checks](tests/test_level_zero.py) exercise direct-file selection,
+CLI isolation, HTTP and MCP stdio. Chromium, a private Linux Wayland display
+and a terminal PTY returned the one-line greeting. The browser also disabled
+Run while busy, withheld an exception and accepted another submission.
+
+Script HTTP routes now use the normalized file stem. Swagger UI at the
+root shows the module docstring without executing the operation.
+
+The local Linux CPython 3.12 build at `5439fd0a1` passed 772 Rust tests,
+formatting, Clippy, Ruff and extension boundaries. Building the wheel
+from the sdist and running `tools/check_wheel.py --forms` verified a
+146-file manual. The installed wheel passed 144 focused checks, 65
+Flutter bridge tests and 24 additional docs, packaging and HOPE checks.
+A broader run selected 244 tests. All seven skips passed separately
+with hug-tasks, mypy or a base-only environment. Counts overlap.
+Running test_first_class immediately before test_console in one interpreter
+reproduces two failures with the base Python sources at `2586d8143` too.
+The reverse order passes. Neither suite was modified.
+
+Script cancellation tests covered HTTP disconnect, MCP cancellation,
+terminal quit and POSIX host signals. The HTTP host stopped before a
+delayed write under SIGINT, SIGTERM, SIGHUP and SIGKILL. An independent
+recheck of `5439fd0a1` found that a terminal prompt could stop the watcher
+and defeat the timeout. At `b26392683` the supervisor and script each
+start in a separate POSIX session. A controlling PTY test observed EOF
+from getpass. A stopped group timed out and its leader was reaped.
+A group SIGTERM returned 143 and cleanup stopped a descendant that ignored
+the signal. Closing a Flutter web tab can leave an accepted run in progress.
+
+The rebuilt sdist and wheel passed the forms and installed-file checks,
+146 focused tests and 65 Flutter bridge tests. Chromium, Linux native,
+PTY, HTTP, MCP stdio, all four host signals and the 772 Rust tests passed
+again. With three warmups and 20 paired launches on this shared machine,
+median time was 13.2 ms for Python and 175.3 ms for hug run with warm
+caches. The first installed batch measured 11.9 and 261.8 ms. Hug checks
+source and project policy and starts a supervisor and a fresh interpreter.
+No Windows, macOS, mobile or release qualification.
 
 **Local candidate · [One file, six interfaces](docs/six-interfaces.md).**
 File discovery uses independent registrations, an optional explicit pin and
@@ -2398,6 +2462,31 @@ shows lost keystrokes after a no-script error link in Linux WebKit.
 Later fixes below need a fresh paired build.
 
 ### 327 · First-class examples
+
+The [type fidelity matrix](examples/fidelity/README.md) at `6582f551`
+covers HOPEs 305, 317, 320 and 327. Keep direct Python arguments unchanged
+unless the example explicitly uses a member or standard typed literal.
+The static reader records type evidence separately from the wire value.
+[Installed tests](tests/test_example_fidelity.py) check exact Decimal text,
+scale, enum identity, optional inputs, wrong results and handler corrections.
+The default interface suite still selects returns. Only
+`--include-failures` adds qualified InputError cases. It excludes opaque
+decorators and matches public evidence on each adapter. MCP preserves its
+text and adds structured field corrections.
+
+Linux x86-64, CPython 3.12.16, core wheel `cf13dc3057ca`, Flutter wheel
+`7b55523f599d`, MCP 1.30.0. The matrix had 78 selected checks, including
+70 on ten cases across all seven adapters. Explicit fixture reports also
+listed 15 unselected checks. A separate counter saw no import on plan or
+missing prerequisites, then one import and call per requested adapter and
+case. No retries. A real HTTP listener verified the decimal response and
+400 correction. The [rendered checks](flutter/check_fidelity.py) and
+[terminal PTY](tests/test_tui_pty.py) preserved the 20-digit whole part
+and cents. Chromium also loaded two examples without submitting and showed
+the divisor correction. Session checks alone do not cover widget behavior.
+The browser probe sent decimal strings. Large JavaScript numbers, time
+zone conversion, arbitrary constructors and automatic record examples
+remain outside this evidence.
 
 The source [collector](crates/hug-source/src/examples.rs) and
 [catalog](crates/hug-source/src/catalog.rs) parse literal cases and validate

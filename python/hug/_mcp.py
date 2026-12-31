@@ -14,14 +14,14 @@ from . import _native, _worker
 from ._async import AsyncBridge
 from ._composition import _InjectionError, _reject_injection
 from ._effects import describe
-from ._examples import examples
+from ._examples import examples, wire_value
 from ._execution import source
 from ._signatures import _hide_default, signature
 from ._snapshot import _shape
 from ._surfaces import resolve, review
 
 
-def _selection(target, tools, explicit=False):
+def _selection(target, tools, explicit=False, forced=False):
     """Review source before importing. Never expand a directory to all its files."""
     path, separator, name = target.rpartition(":")
     if separator and path.endswith(".py"):
@@ -41,8 +41,15 @@ def _selection(target, tools, explicit=False):
         raise ValueError("Use --tool with a file or directory.")
     if not path.is_file() or path.is_symlink():
         raise ValueError("Select a Python source file or a directory with tools.py.")
+    if target.endswith(".py") and name is None:
+        from ._scripts import file_plan
+
+        plan = file_plan(path, "mcp", explicit, forced=forced)
+    else:
+        if forced:
+            raise ValueError("Use --script with one .py file.")
+        plan = review(path.resolve(), "mcp", explicit)
     path = path.resolve()
-    plan = review(path, "mcp", explicit)
     return path, plan.narrow([name] if name is not None else tools)
 
 
@@ -162,7 +169,11 @@ def _describe(fn, bridge):
     operation = json.loads(_native.openapi_operation(plan, "post", "/", "{}", None))
     schema = operation["requestBody"]["content"]["application/json"]["schema"]
     _worker.describe_formats(plan[3], schema.get("properties", {}))
-    samples = [dict(case.inputs) for case in examples(fn) if case.kind != "raises"]
+    samples = [
+        {k: wire_value(v) for k, v in case.inputs.items()}
+        for case in examples(fn)
+        if case.kind != "raises"
+    ]
     if samples:
         schema["examples"] = samples
     if managed := describe(fn):
@@ -170,12 +181,14 @@ def _describe(fn, bridge):
     return plan, schema, result
 
 
-def _invoke(types, plan, arguments):
+def _invoke(types, plan, arguments, script=False):
     def error(message):
         return types.CallToolResult(
             isError=True, content=[types.TextContent(type="text", text=message)]
         )
 
+    if script and arguments:
+        return error("Scripts accept no arguments.")
     if plan is None:
         return error("Unknown tool. List tools to see the selected names.")
     try:
@@ -186,7 +199,11 @@ def _invoke(types, plan, arguments):
             data = {"result": reply["value"]}
             return types.CallToolResult(
                 structuredContent=data,
-                content=[types.TextContent(type="text", text=json.dumps(data))],
+                content=[
+                    types.TextContent(
+                        type="text", text=reply["value"] if script else json.dumps(data)
+                    )
+                ],
             )
         if reply["status"] == "incomplete":
             detail = reply["detail"]
@@ -197,7 +214,7 @@ def _invoke(types, plan, arguments):
             )
         if reply["status"] == "busy":
             return error("The tool is busy and declined this call.")
-        return error(
+        result = error(
             " ".join(
                 f"{item['field']}: {item['message']}"
                 if reply["status"] == "correction" and len(reply["errors"]) > 1
@@ -206,11 +223,14 @@ def _invoke(types, plan, arguments):
             )
             or "Invalid arguments."
         )
+        if reply["status"] == "correction":
+            result.structuredContent = {"errors": reply["errors"]}
+        return result
     except (Exception, SystemExit):  # noqa: BLE001 - withhold application exception text
         return error("Tool failed. Check the outcome before trying again.")
 
 
-def _server(entries, *, progress=True):
+def _server(entries, *, progress=True, script=False):
     """Share the SDK tool catalog and serialized, checked execution across transports."""
     import anyio
     from mcp import types
@@ -251,7 +271,7 @@ def _server(entries, *, progress=True):
 
             context = server.request_context
             token = getattr(context.meta, "progressToken", None)
-            args = (_invoke, types, plans.get(name), arguments)
+            args = (_invoke, types, plans.get(name), arguments, script)
 
             async def invoke(report):
                 stopped = Event()
@@ -342,6 +362,8 @@ def _serve(path, selected, *, library=None, project=None):
         try:
             if project is not None:
                 module, tools_selected = project.bind("mcp")
+            elif selected and selected.script:
+                module = selected.script.module()
             else:
                 module = _worker._load(path) if library is None else None
         except _RegistrationError:
@@ -374,7 +396,7 @@ def _serve(path, selected, *, library=None, project=None):
                 (entry.name if entry else fn.__name__, _plan(fn, bridge))
                 for fn, entry in resolve(module, selected)
             ]
-        server = _server(entries)
+        server = _server(entries, script=bool(selected and selected.script))
 
         async def run():
             async with stdio_server(
@@ -410,7 +432,10 @@ def main():
     parser.add_argument(
         "--explicit", action="store_true", help="require @hug.mcp registrations"
     )
+    parser.add_argument("--script", action="store_true")
     args = parser.parse_args()
+    if args.script and args.extension:
+        parser.error("Use --script with a file.")
     try:
         if args.extension is not None:
             project = ExtensionTools(args.extension, args.tool, args.explicit)
@@ -419,7 +444,7 @@ def main():
             else:
                 _serve(Path(args.extension), None, project=project)
             return 0
-        path, selected = _selection(args.target, args.tool, args.explicit)
+        path, selected = _selection(args.target, args.tool, args.explicit, args.script)
         if args.preview and not selected.entries:
             with redirect_stdout(sys.stderr):
                 selected.show()

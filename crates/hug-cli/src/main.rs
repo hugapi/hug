@@ -75,7 +75,10 @@ const COMMANDS: &str = "  --build-id Identify the installed core and launcher by
   ui         Open a native desktop form or page app
   web        Open a local browser form or page app (--preview for sample data, --no-open for URL only)";
 
-const EXAMPLE: &str = "Try this in file.py:
+const EXAMPLE: &str = "For a script containing only print(\"Hello, world!\"), try hug run hello.py.
+Use --preview to inspect a file or --script FILE.py for plain helpers.
+
+Try this in file.py:
 
   def double(number: int):
       return number * 2
@@ -312,11 +315,7 @@ fn describe_file(surface: &str, file: &str, explicit: bool) -> Result<u8, String
     launch(cmd, std::iter::empty())
 }
 
-fn serve_file(
-    file: &str,
-    explicit: bool,
-    args: impl Iterator<Item = String>,
-) -> Result<u8, String> {
+fn serve_file(file: &str, mode: &str, args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut args = args;
     let port = match args.next() {
         None => None,
@@ -339,12 +338,13 @@ fn serve_file(
         .canonicalize()
         .map_err(|e| format!("{file}: {e}"))?;
     let metadata = source::script_metadata(&path)?;
-    let mode = if explicit {
-        "explicit-serve"
-    } else {
-        "file-serve"
-    };
-    worker(mode, &path, "", metadata.as_ref(), port.into_iter())
+    worker(
+        mode,
+        Path::new(file),
+        "",
+        metadata.as_ref(),
+        port.into_iter(),
+    )
 }
 
 fn dispatch() -> Result<u8, String> {
@@ -477,13 +477,18 @@ fn dispatch() -> Result<u8, String> {
     }
     // File switches end at the command selector. Never consume user arguments
     // or redirect a library, remote deployment or single-function preview.
-    if matches!(action.as_str(), "run" | "serve" | "ui" | "web" | "tui") {
+    if matches!(
+        action.as_str(),
+        "run" | "serve" | "ui" | "web" | "tui" | "docs" | "inspect"
+    ) {
         let mut words = env::args().skip(2).peekable();
         let mut file = None;
         let mut preview = false;
         let mut explicit = false;
         let mut no_open = false;
         let mut port_args = Vec::new();
+        let mut script = false;
+        let mut read_only = false;
         while let Some(word) = words.peek() {
             match word.as_str() {
                 "-p" | "--port" if action == "serve" && !preview => {
@@ -494,6 +499,8 @@ fn dispatch() -> Result<u8, String> {
                 arg if action == "serve" && !preview && arg.starts_with("--port=") => {
                     port_args.push(arg.to_owned())
                 }
+                "--script" if !script => script = true,
+                "--read-only" if action == "serve" && !read_only => read_only = true,
                 "--preview" if !preview && port_args.is_empty() => preview = true,
                 "--explicit" if !explicit => explicit = true,
                 "--no-open" if action == "web" && !no_open => no_open = true,
@@ -504,9 +511,34 @@ fn dispatch() -> Result<u8, String> {
             }
             words.next();
         }
+        if (script || read_only) && (file.is_none() || explicit) {
+            return Err("Script mode requires FILE.py without --explicit.".into());
+        }
         if let Some(file) = file {
-            if preview && words.peek().is_none() {
-                return describe_file(&action, &file, explicit);
+            if words.peek().is_none()
+                && (preview || action == "docs" || (script && action == "inspect"))
+            {
+                let mut cmd = catalog(&catalog_python()?, "hug._surfaces");
+                cmd.args([&action, &file]);
+                if script {
+                    cmd.arg("--script");
+                }
+                if explicit {
+                    cmd.arg("--explicit");
+                }
+                if read_only {
+                    cmd.arg("--read-only");
+                }
+                return launch(cmd, std::iter::empty());
+            }
+            if action == "run" && script && !preview {
+                let path = Path::new(&file);
+                let metadata = source::script_metadata(path)?;
+                let selector = words.next().unwrap_or_default();
+                return worker("script-command", path, &selector, metadata.as_ref(), words);
+            }
+            if script && !preview && matches!(action.as_str(), "web" | "ui") {
+                return flutter::launch(action == "web", args);
             }
             if !preview
                 && explicit
@@ -521,7 +553,14 @@ fn dispatch() -> Result<u8, String> {
                     matches!(w.as_str(), "-p" | "--port") || w.starts_with("--port=")
                 })
             {
-                return serve_file(&file, explicit, port_args.into_iter().chain(words));
+                let mode = match (script, read_only, explicit) {
+                    (true, true, _) => "script-read-serve",
+                    (true, _, _) => "script-serve",
+                    (_, true, _) => "read-serve",
+                    (_, _, true) => "explicit-serve",
+                    _ => "file-serve",
+                };
+                return serve_file(&file, mode, port_args.into_iter().chain(words));
             }
         }
     }
@@ -975,7 +1014,12 @@ fn dispatch() -> Result<u8, String> {
                 return Err(EMPTY_PROJECT.into());
             }
             if let Some(module) = target.strip_suffix(".py") {
-                if project_review.is_none() && !source::library::public_identifier(module) {
+                if project_review.is_none()
+                    && !source::library::public_identifier(module)
+                    && (page.is_some()
+                        || sign_in
+                        || source::declares_functions(Path::new(&target)).unwrap_or(true))
+                {
                     return Err("Choose a public module such as file.py. Open an app with hug web FILE.py or a website with hug web --html FILE.py.".into());
                 }
             } else if target != "." {
@@ -1273,7 +1317,7 @@ fn dispatch() -> Result<u8, String> {
             "command"
         };
         let selector = args.next().unwrap_or_default();
-        return worker(mode, &path, &selector, metadata.as_ref(), args);
+        return worker(mode, Path::new(&target), &selector, metadata.as_ref(), args);
     }
     let mut json = false;
     let mut against = None;
@@ -1826,6 +1870,12 @@ fn runtime_check(file: &Path, strict: bool, json: bool) -> Result<u8, String> {
 
 fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     let words: Vec<_> = options.iter().map(String::as_str).collect();
+    let mut words = words;
+    let failures =
+        words.starts_with(&["--examples"]) && words.get(2) == Some(&"--include-failures");
+    if failures {
+        words.remove(2);
+    }
     let examples = match words.as_slice() {
         ["--examples", adapters] => Some((*adapters, "text")),
         ["--examples", adapters, "--json"] => Some((*adapters, "json")),
@@ -1871,6 +1921,9 @@ fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     }
     if let Some((adapters, mode)) = examples {
         cmd.args([adapters, mode]);
+        if failures {
+            cmd.arg("--include-failures");
+        }
     }
     launch(cmd, std::iter::empty())
 }

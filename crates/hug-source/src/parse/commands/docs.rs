@@ -204,11 +204,7 @@ fn public_choice_list(expr: &Expr) -> Result<Vec<String>> {
                 names.push(text(item)?.to_owned());
             }
         }
-        _ => {
-            return Err(
-                "Use a literal string or sequence of names for public_choices.".into(),
-            )
-        }
+        _ => return Err("Use a literal string or sequence of names for public_choices.".into()),
     }
     let mut seen = std::collections::BTreeSet::new();
     for item in &names {
@@ -222,10 +218,7 @@ fn public_choice_list(expr: &Expr) -> Result<Vec<String>> {
     Ok(names)
 }
 
-pub(super) fn check_group_runs(
-    body: &[Stmt],
-    groups: &BTreeMap<&str, Group>,
-) -> Result<()> {
+pub(super) fn check_group_runs(body: &[Stmt], groups: &BTreeMap<&str, Group>) -> Result<()> {
     if surfaces::hug_import(body, &mut None, false).is_none() {
         return Ok(());
     }
@@ -274,11 +267,7 @@ pub(super) fn check_group_runs(
                                 text(item)?;
                             }
                         }
-                        _ => {
-                            return Err(
-                                "Use a literal sequence of strings for argv.".into(),
-                            )
-                        }
+                        _ => return Err("Use a literal sequence of strings for argv.".into()),
                     },
                     "markup" | "positional_collections" | "public_choices" => {
                         let unset = matches!(kw.value, Expr::NoneLiteral(_))
@@ -295,8 +284,7 @@ pub(super) fn check_group_runs(
                     }
                     _ => {
                         return Err(
-                            "Pass one command to hug.run with supported literal settings."
-                                .into(),
+                            "Pass one command to hug.run with supported literal settings.".into(),
                         )
                     }
                 }

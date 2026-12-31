@@ -744,3 +744,49 @@ mod tests {
         }
     }
 }
+
+#[test]
+fn component_label_review_save_reopen_preserves_actions() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("app.py");
+    let app = r#"from hug import ui
+raise RuntimeError("inert")
+@ui.page("/", state=dict)
+def main(state):
+    return ui.column(ui.display("Heading"), ui.button("Action", handler, "private", key="safe"))
+"#;
+    std::fs::write(&file, app).unwrap();
+    let read = || {
+        describe(&file, "main", &Snapshot::read(&file).unwrap())
+            .unwrap()
+            .unwrap()
+    };
+    let before = read();
+    assert_eq!(before["page"]["component_version"], 1);
+    assert!(!before.to_string().contains("private"));
+    let revision = before["revision"].as_str().unwrap();
+    let edit = [layout::Edit::Text {
+        path: vec![0],
+        value: "Updated".into(),
+    }];
+    let review = change(&file, "main", revision, &edit, None, Mode::Review, None).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), app);
+    change(
+        &file,
+        "main",
+        revision,
+        &edit,
+        None,
+        Mode::Save,
+        Some(review["digest"].as_str().unwrap().into()),
+    )
+    .unwrap();
+    assert_eq!(
+        read()["page"]["root"]["children"][0]["properties"]["text"]["value"],
+        "Updated"
+    );
+    assert!(change(&file, "main", revision, &edit, None, Mode::Review, None).is_err());
+    assert!(std::fs::read_to_string(&file)
+        .unwrap()
+        .ends_with("ui.button(\"Action\", handler, \"private\", key=\"safe\"))\n"));
+}

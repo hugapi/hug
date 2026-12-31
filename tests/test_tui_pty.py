@@ -198,6 +198,28 @@ def summary():
             self.expect("Comments for article 42")
             self.send("q")
 
+    def test_quit_running_script(self):
+        source = (
+            'import time\nprint("started", file=open("started", "w"))\ntime.sleep(10)'
+        )
+        with self.launch("hello.py", files={"hello.py": source}):
+            self.expect("Run")
+            self.send("\t\r")
+            self.expect("Running")
+            for _ in range(100):
+                if (self.project / "started").exists():
+                    break
+                time.sleep(0.02)
+            self.assertTrue((self.project / "started").exists())
+            self.send("q")
+
+    def test_script_run(self):
+        with self.launch("hello.py", files={"hello.py": 'print("Hello, world!")\n'}):
+            self.expect("Run")
+            self.send("\t\r")
+            self.expect("Hello, world!")
+            self.send("q")
+
     def test_managed_checkout(self):
         folder = Path(__file__).resolve().parents[1] / "examples/managed_effects"
         files = {name: (folder / name).read_text() for name in ("app.py", "gateway.py")}
@@ -326,6 +348,14 @@ def add(values: tuple[int, ...]) -> str:
             self.expect('"level": 150')
             self.send("\x1bOF")  # End reveals the last swatch at 80 x 24.
             self.expect('"level": 76')
+            self.send("q")
+
+    def test_exact_decimal_text_and_default(self):
+        source = Path(__file__).resolve().parents[1] / "examples/fidelity/amount.py"
+        with self.launch("app.py:total", source.read_text()):
+            self.expect("Amount")
+            self.send("\t\r12345678901234567890.01\r\t\r")
+            self.expect("12345678901234567890.03")
             self.send("q")
 
     def test_shipping_resize_in_editor_and_toggle(self):

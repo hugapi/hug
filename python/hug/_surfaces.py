@@ -47,6 +47,8 @@ class Plan:
     reviews: dict
     narrowed: bool = False
     notes: dict | None = None
+    script: object | None = None
+    script_hint: str = ""
 
     def require_entries(self):
         if not self.entries and not (
@@ -54,6 +56,11 @@ class Plan:
         ):
             raise ValueError(
                 f"No {self.surface} entries. Register @hug.{SURFACES[self.surface]}() or check __all__ and --explicit."
+                + (
+                    f" Script mode unavailable. {self.script_hint}"
+                    if self.script_hint
+                    else ""
+                )
             )
 
     def show(self):
@@ -61,6 +68,10 @@ class Plan:
             f"{self.surface} {self.mode}"
             + (" (incomplete, verify at runtime)" if self.incomplete else "")
         )
+        if self.script:
+            print(
+                "  No inputs → stdout as text. Adding a function selects function mode."
+            )
         for e in self.entries:
             print(f"  {e.kind} {e.name} <- {self.path.name}:{e.source} (line {e.line})")
             for note in (self.notes or {}).get(e.source, ()):
@@ -308,6 +319,8 @@ def scan(path, *, tree=None, imported=None):
             continue
         call = decorator if isinstance(decorator, ast.Call) else None
         qualified = _qualified(call.func if call else decorator, aliases)
+        if qualified == "hug.ui.page":
+            qualified = "hug.page"
         owner, _, kind = qualified.rpartition(".")
         if qualified.startswith("hug.example("):
             continue
@@ -956,6 +969,8 @@ def check_policy(module, fn, entry):
 
 def resolve(module, plan, *, defer_command_policy=False):
     """Never dispatch a guessed raw function in place of a registration."""
+    if plan.script:
+        return [plan.script.bind(entry) for entry in plan.entries]
     surface = plan.surface
     check_now = surface != "run" or not defer_command_policy
     live = [b for b in bindings(module) if LOCAL.get(b.kind, "serve") == surface]
@@ -1086,9 +1101,23 @@ def resolve(module, plan, *, defer_command_policy=False):
 def main():
     surface, filename, *options = sys.argv[1:]
     try:
-        source = scan(Path(filename))
+        from ._scripts import file_plan
+
         for key in SURFACES if surface == "inspect" else [surface]:
-            plan = select(source, key, "--explicit" in options)
+            plan = file_plan(
+                Path(filename),
+                key,
+                "--explicit" in options,
+                forced="--script" in options,
+                read_only="--read-only" in options,
+            )
+            if surface == "docs":
+                if not plan.script:
+                    raise ValueError(
+                        "Choose FILE.py:FUNCTION for function docs, or --script FILE.py for a script with helpers."
+                    )
+                plan.script.describe()
+                return 0
             plan.show()
             if surface != "inspect":
                 plan.require_entries()

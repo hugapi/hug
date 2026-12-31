@@ -81,6 +81,9 @@ pub fn apply_in(
         .iter()
         .any(|s| s.uses.iter().any(|u| u.page == page));
     for edit in edits {
+        if layout.component_version.is_some() && !matches!(edit, Edit::Text { .. }) {
+            return Err("Edit component structure and actions in Python.".into());
+        }
         if (actor.is_some() || shared)
             && !matches!(
                 edit,
@@ -226,7 +229,14 @@ pub(super) fn display_eligible(
         return Err(UNKNOWN.into());
     }
     let mut pending = vec![&selected.root];
+    let mut literal_display = false;
     while let Some(node) = pending.pop() {
+        if selected.component_version.is_some() {
+            if node.kind == "opaque" {
+                continue;
+            }
+            literal_display |= node.kind == "text";
+        }
         if !matches!(
             node.kind.as_str(),
             "row" | "column" | "heading" | "text" | "form" | "table" | "section" | "link" | "image"
@@ -247,6 +257,11 @@ pub(super) fn display_eligible(
             }
         }
         pending.extend(&node.children);
+    }
+    if selected.component_version.is_some() && !literal_display {
+        return Err(
+            "This component view is computed in Python. Open its source to edit it.".into(),
+        );
     }
     Ok(())
 }
