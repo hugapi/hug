@@ -3,8 +3,9 @@
 import os
 import sys
 from contextvars import ContextVar
+from io import BufferedIOBase
 from pathlib import Path
-from typing import TypeVar
+from typing import TypeVar, overload
 
 _command_name: ContextVar[str | None] = ContextVar("hug_command_name", default=None)
 _env_prefix: ContextVar[str | None] = ContextVar("hug_env_prefix", default=None)
@@ -154,13 +155,85 @@ def progressbar(*args, **kwargs):
     return click_progressbar(*args, **kwargs)
 
 
-def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=True):
-    """Write and flush one message. Bytes use the stream's binary buffer."""
+def _color_code(color, offset):
+    if type(color) is str:
+        if color == "reset":
+            return str(39 + offset)
+        name = color.removeprefix("bright_")
+        if name in _COLORS:
+            return str(_COLORS[name] + offset + (60 if name != color else 0))
+    if type(color) is int and 0 <= color <= 255:
+        return f"{38 + offset};5;{color}"
+    if type(color) in (list, tuple) and len(color) == 3:
+        red, green, blue = color
+        if all(type(c) is int and 0 <= c <= 255 for c in (red, green, blue)):
+            return f"{38 + offset};2;{red};{green};{blue}"
+    raise TypeError("Unknown color. Use a name, 0 through 255, or three RGB bytes.")
+
+
+def style(
+    message,
+    *,
+    fg=None,
+    bg=None,
+    bold=None,
+    dim=None,
+    italic=None,
+    underline=None,
+    blink=None,
+    reverse=None,
+    strikethrough=None,
+    overline=None,
+    reset=True,
+) -> str:
+    """Build explicit ANSI text without writing it. Use echo for automatic color."""
+    if type(reset) is not bool:
+        raise TypeError("Use a boolean reset setting.")
+    codes = []
+    if fg is not None:
+        codes.append(_color_code(fg, 0))
+    if bg is not None:
+        codes.append(_color_code(bg, 10))
+    for flag, enable, disable in (
+        (bold, 1, 22),
+        (dim, 2, 22),
+        (italic, 3, 23),
+        (underline, 4, 24),
+        (blink, 5, 25),
+        (reverse, 7, 27),
+        (strikethrough, 9, 29),
+        (overline, 53, 55),
+    ):
+        if flag is not None:
+            if type(flag) is not bool:
+                raise TypeError("Use booleans or None for style flags.")
+            codes.append(str(enable if flag else disable))
+    prefix = "".join(f"\033[{code}m" for code in codes)
+    return prefix + str(message) + ("\033[0m" if reset else "")
+
+
+def echo(
+    message="",
+    *,
+    file=None,
+    err=False,
+    fg=None,
+    bg=None,
+    bold=False,
+    nl=True,
+    color: bool | None = None,
+):
+    """Write and flush one message. Override automatic styling with color=True or False.
+
+    Buffered binary streams receive UTF-8 text. Bytes pass through unchanged.
+    """
     stream = file if file is not None else sys.stderr if err else sys.stdout
     if stream is None:
         return
     if type(bold) is not bool:
         raise TypeError("Use a boolean bold setting.")
+    if color is not None and type(color) is not bool:
+        raise TypeError("Use a boolean or None for color.")
     styled = fg is not None or bg is not None or bold
     if isinstance(message, bytes):
         if styled:
@@ -176,20 +249,34 @@ def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=T
         return
     if styled:
         codes = ["1"] if bold else []
-        for color, offset in ((fg, 0), (bg, 10)):
-            if color is not None:
-                if not isinstance(color, str) or color not in _COLORS:
-                    raise ValueError("Unknown terminal color.")
-                codes.append(str(_COLORS[color] + offset))
-        if (
-            (
+        for shade, offset in ((fg, 0), (bg, 10)):
+            if shade is not None:
+                try:
+                    codes.append(_color_code(shade, offset))
+                except TypeError:
+                    raise ValueError("Unknown terminal color.") from None
+        if color or (
+            color is None
+            and (
                 stream.isatty()
+                or (
+                    (stream is sys.stdout or stream is sys.stderr)
+                    and type(stream).__module__ == "ipykernel.iostream"
+                )
                 or any(stream is captured for captured in _color_streams.get())
             )
             and "NO_COLOR" not in os.environ
             and os.getenv("TERM") != "dumb"
         ):
             message = f"\033[{';'.join(codes)}m{message}\033[0m"
+    if color is False and isinstance(message, str) and "\033[" in message:
+        import re
+
+        message = re.sub(r"\033\[[0-9;]*m", "", message)
+    if isinstance(stream, BufferedIOBase):
+        stream.write(str(message).encode("utf-8") + (b"\n" if nl else b""))
+        stream.flush()
+        return
     print(message, file=stream, end="\n" if nl else "", flush=True)
 
 
@@ -210,19 +297,52 @@ def _read(label, err):
         raise CommandError("Input ended before the prompt was answered.") from None
 
 
-def prompt(label: str, *, default: str | None = None, choices=(), err=True) -> str:
-    """Read stdin. Send the prompt and any retries to stderr unless err=False."""
+@overload
+def prompt(label: str, default: None = None, *, choices=(), err=True) -> str: ...
+
+
+@overload
+def prompt(label: str, default: _T, *, choices=(), err=True) -> _T: ...
+
+
+def prompt(label: str, default=None, *, choices=(), err=True):
+    """Read a word or keep a Python default. Never construct arbitrary classes."""
     choices = tuple(choices)
+    kind = str if default is None else type(default)
+    if choices and kind is not str:
+        raise TypeError("Use choices with a string default.")
     if choices and default is not None and default not in choices:
         raise ValueError("Choose a default from the available choices.")
     if choices:
         label += " (" + ", ".join(choices) + ")"
     if default is not None:
-        label += f" [{default}]"
+        if kind is str or kind is int or kind is float or kind is bool:
+            label += f" [{default}]"
+        else:
+            label += " [Enter to keep default]"
     while True:
         answer = _read(label, err)
         if not answer and default is not None:
             return default
+        if answer and kind is not str:
+            try:
+                if kind is int:
+                    return int(answer)
+                if kind is float:
+                    from math import isfinite
+
+                    number = float(answer)
+                    if isfinite(number):
+                        return number
+                if kind is bool:
+                    from . import _native
+
+                    return _native.command_boolean(answer)
+            except ValueError:
+                pass
+            name = _diagnostic(type.__getattribute__(kind, "__name__"))
+            echo(f"Input is not a valid {name}. Try again.", err=err)
+            continue
         if answer and (not choices or answer in choices):
             return answer
         echo(

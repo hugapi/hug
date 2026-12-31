@@ -247,15 +247,17 @@ pub fn run(target: &str, mut args: impl Iterator<Item = String>) -> Result<u8, S
     } else {
         serde_json::json!({"fields":fields, "choices":choices, "line":target.line})
     };
+    let metadata = serde_json::json!({"typed": selected.typed, "typed_return":selected.typed_return, "correction":selected.correction});
     let body = if show {
         serde_json::to_vec(&(
             fields,
             &selected.inputs,
             &selected.expectation,
+            metadata,
             "show-result",
         ))
     } else {
-        serde_json::to_vec(&(fields, &selected.inputs, &selected.expectation))
+        serde_json::to_vec(&(fields, &selected.inputs, &selected.expectation, metadata))
     }
     .map_err(|_| "Cannot encode this example.")?;
     // No values on the command line. Suppress output from imports, handlers and cleanup.

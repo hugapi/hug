@@ -25,13 +25,15 @@ def binding_notes(named):
         {
             "case": index,
             "parameter": position,
-            "message": (
+            "message": "Direct Python calls preserve this str. Typed adapters bind an enum member. Use an explicit member when identity matters."
+            if kind == "enum"
+            else (
                 "Direct Python calls preserve this int. Typed adapters bind a float. "
                 "Use a float literal such as 10.0 if you want float behavior across interfaces."
             ),
         }
         for index, positions in named.items()
-        for position in positions
+        for position, kind in positions
     ]
 
 

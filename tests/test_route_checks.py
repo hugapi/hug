@@ -50,6 +50,26 @@ class RouteChecks(unittest.TestCase):
         self.assertEqual(result.stderr, b"")
         return json.loads(result.stdout)["diagnostics"]
 
+    def test_cli_bounds_on_a_route_explain_scope_without_failing_strict(self):
+        source = """from pathlib import Path
+Path("imported").touch()
+import hug
+
+@hug.get("/adult")
+@hug.bounds(age=(18, None))  # private-value
+def adult(age: int):
+    return age
+"""
+        (note,) = self.check(source)
+        self.assertEqual((note["code"], note["severity"]), ("HUG-CLI-002", "note"))
+        self.assertEqual((note["line"], note["related"]["line"]), (6, 5))
+        self.assertIn("CLI", note["reason"])
+        self.assertIn("HTTP", note["reason"])
+        self.assertIn("hug.Range", note["correction"])
+        result = self.cli("check", "--stdin", "board.py", data=source.encode())
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"HUG-CLI-002", result.stderr)
+
     def test_inferred_http_paths(self):
         for verb in ("get", "post", "put", "delete", "patch", "head", "options"):
             for declaration in (

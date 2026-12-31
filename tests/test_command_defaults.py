@@ -41,12 +41,17 @@ class RunnerDefaults(unittest.TestCase):
         def decorated(value: str = "private"):
             calls.append(value)
 
+        @app.cli
+        def misplaced(value: Annotated[str, hug.Argument(default="private")]):
+            calls.append(value)
+
         runner = hug.CliRunner(app)
         for name, code, markers in (
             ("duplicate", "duplicate_marker", (hug.Argument, hug.Option)),
             ("mixed", "marker_default", (hug.Option, hug.Argument)),
             ("both", "factory_default", (hug.Option,)),
             ("decorated", "factory_default", (hug.Argument,)),
+            ("misplaced", "argument_default", (hug.Argument,)),
         ):
             for tail in ([], ["--help"], ["explicit"]):
                 with self.subTest(name=name, tail=tail):
@@ -66,6 +71,37 @@ class RunnerDefaults(unittest.TestCase):
         self.assertEqual(calls, [])
         both()
         self.assertEqual(calls, ["private"])
+
+    def test_argument_default_is_discarded_before_annotation_caching(self):
+        class Private:
+            def __repr__(self):
+                raise AssertionError("read a private default")
+
+            __hash__ = __repr__
+
+        marker = hug.Argument(default=Private())
+        self.assertNotEqual(marker, hug.Argument())
+        self.assertNotIn("Private", repr(marker))
+
+        def standalone(value: Annotated[str, marker]):
+            self.fail()
+
+        with self.assertRaisesRegex(TypeError, "value: Argument cannot declare"):
+            hug.Command(standalone)
+
+        def prepare(value: Annotated[str | None, marker] = None):
+            self.fail()
+
+        app = hug.CLI(callback=prepare)
+
+        @app.cli
+        def launch():
+            self.fail()
+
+        result = hug.test.invoke(app, "launch")
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertIsInstance(result.exception, hug.ParameterConflict)
+        self.assertEqual(result.exception.code, "argument_default")
 
     def test_root_conflict_and_ordinary_usage_errors_are_distinct(self):
         def prepare(*, count: Annotated[int, hug.Option(), hug.Option()] = 2):
@@ -258,6 +294,38 @@ class RunnerDefaults(unittest.TestCase):
             self.assertEqual(result.exit_code, 2, result)
             self.assertNotIn("private", result.output)
         self.assertEqual(calls, [])
+
+    def test_single_prompt_settings_are_explicit(self):
+        calls = []
+
+        @hug.prompts(confirmation="Receipt")
+        @hug.prompts("password", "Password", hide_input=True, confirmation=True)
+        def join(confirmation: str, password: str):
+            calls.append((confirmation, password))
+
+        for answer in ("", "yes\nprivate\n", "yes\nprivate\nother\n"):
+            result = hug.test.invoke(join, input=answer, env={"CI": None})
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("private", result.output)
+        self.assertEqual(calls, [])
+        result = hug.test.invoke(
+            join, input="yes\nprivate\nprivate\n", env={"CI": None}
+        )
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertNotIn("private", result.output)
+        self.assertEqual(calls, [("yes", "private")])
+        join("no", "direct")
+        self.assertEqual(calls[-1], ("no", "direct"))
+        for args, settings in (
+            (("password", "Password"), {}),
+            (("password", "Password"), {"hide_input": 1}),
+            (("city", "City"), {"confirmation": "true"}),
+            (("city", "City"), {"extra": True}),
+            (("city", ""), {}),
+            (("city",), {}),
+        ):
+            with self.assertRaises(ValueError):
+                hug.prompts(*args, **settings)
 
     def test_public_prompt_declarations(self):
         for labels in (
@@ -494,6 +562,58 @@ class RunnerDefaults(unittest.TestCase):
 
 
 class CommandCollections(unittest.TestCase):
+    def test_missing_fixed_tuple_item_only_fails_when_selected(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        @hug.option(help="{default}")
+        def show(pair: tuple[int, str] = (1, None)):
+            events.append(pair)
+
+        runner = hug.CliRunner(app)
+        help_result = runner.invoke(["show", "--help"])
+        self.assertEqual(help_result.exit_code, 0, help_result)
+        self.assertIn("[default: 1, None]", help_result.stdout)
+        self.assertFalse(help_result.stderr)
+        result = runner.invoke(["show"])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertFalse(result.stdout)
+        self.assertIn("Invalid value for '--pair'", result.stderr)
+        self.assertIn("None is not a valid string at position 2", result.stderr)
+        self.assertEqual(events, [])
+        result = runner.invoke(["show", "--pair", "3", "yes"])
+        self.assertEqual(result.exit_code, 0, result)
+        result = runner.invoke(["show"], default_map={"show": {"pair": (2, "ok")}})
+        self.assertEqual(result.exit_code, 0, result)
+        show()
+        self.assertEqual(events, ["setup", (3, "yes"), "setup", (2, "ok"), (1, None)])
+
+    def test_missing_fixed_tuple_item_keeps_other_defaults_private(self):
+        def show(pair: tuple[str, str] = ("private", None)):
+            self.fail("invalid tuple reached the handler")
+
+        runner = hug.CliRunner(show)
+        for args, status in ((["--help"], 0), ([], 2)):
+            result = runner.invoke(args)
+            self.assertEqual(result.exit_code, status, result)
+            self.assertNotIn("private", result.stdout + result.stderr)
+
+        def wrong_width(pair: tuple[str, int] = (None,)):
+            self.fail("invalid width")
+
+        def wrong_type(pair: tuple[str, int] = (None, "private")):
+            self.fail("invalid type")
+
+        def rows(pairs: tuple[tuple[str, int], ...] = ((None, 1),)):
+            self.fail("invalid row")
+
+        for command in (wrong_width, wrong_type, rows):
+            result = hug.CliRunner(command).invoke(["--help"])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("expected a matching tuple default", result.stderr)
+            self.assertNotIn("private", result.stdout + result.stderr)
+
     def test_mixed_option(self):
         users = []
 
@@ -521,6 +641,33 @@ class CommandCollections(unittest.TestCase):
             result = runner.invoke(["--user", *args])
             self.assertEqual(result.exit_code, 2, result)
         self.assertEqual(len(users), 3)
+
+    def test_fixed_mixed_option_reports_duplicate_before_setup(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def ship(item: Annotated[tuple[int, str], hug.Option("-i")]):
+            events.append(item)
+
+        runner = hug.CliRunner(app)
+        for args in (
+            ["--item", "2", "private-first", "--item", "3", "private-last"],
+            ["-i2", "private-first", "--item=3", "private-last"],
+        ):
+            result = runner.invoke(["ship", *args])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("--item", result.stderr)
+            self.assertIn("supplied twice", result.stderr)
+            self.assertNotIn("private", result.stderr)
+        short = runner.invoke(["ship", "--item", "2"])
+        self.assertEqual(short.exit_code, 2, short)
+        self.assertIn("requires 2 arguments", short.stderr)
+        self.assertEqual(events, [])
+        valid = runner.invoke(["ship", "-i2", "pear"])
+        self.assertEqual(valid.exit_code, 0, valid)
+        self.assertEqual(events, ["setup", (2, "pear")])
 
     def test_repeated_rows_before_setup(self):
         events = []
@@ -603,6 +750,100 @@ class CommandDuration(unittest.TestCase):
 
 
 class TypedCommandValues(unittest.TestCase):
+    def test_opaque_python_default_is_never_formatted_or_constructed_from_text(self):
+        calls = []
+
+        class Widget:
+            def __init__(self, value):
+                calls.append("constructor")
+                self.value = value
+
+            def __repr__(self):
+                raise AssertionError("private object")
+
+            __str__ = __repr__
+
+        original = Widget(42)
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        @app.cli
+        def view(val=original):
+            calls.append(val is original)
+
+        runner = hug.CliRunner(app)
+        help_result = runner.invoke(["view", "--help"])
+        self.assertEqual(help_result.exit_code, 0, help_result)
+        self.assertIn("--val Widget (Python default only)", help_result.stdout)
+        completion = runner.invoke(["--completion", "bash"], prog_name="demo")
+        self.assertEqual(completion.exit_code, 0, completion)
+        self.assertNotIn("private object", completion.stdout)
+        for args in (["--val", "private"], ["--val="], ["--val=private"]):
+            result = runner.invoke(["view", *args])
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+            self.assertIn("is not a valid Widget", result.stderr)
+            self.assertIn("declare a parser", result.stderr)
+            self.assertNotIn("private", result.stderr)
+        self.assertEqual(runner.invoke(["view", "--null-val"]).exit_code, 2)
+        self.assertEqual(calls, ["constructor"])
+        self.assertEqual(runner.invoke(["view"]).exit_code, 0)
+        view()
+        self.assertEqual(calls, ["constructor", "setup", True, True])
+
+    def test_custom_default_has_no_implicit_parser_for_alternate_sources(self):
+        class Widget:
+            pass
+
+        original = Widget()
+
+        @hug.option("val", "-v", env="WIDGET")
+        def view(val: Widget = original):
+            self.fail("invalid override reached handler")
+
+        runner = hug.CliRunner(view)
+        for result in (
+            runner.invoke(["-v", "private"]),
+            runner.invoke([], env={"WIDGET": "private"}),
+            runner.invoke([], default_map={"val": "private"}),
+        ):
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("is not a valid Widget", result.stderr)
+            self.assertNotIn("private", result.stderr)
+
+        @hug.option(prompt="New value")
+        def ask(val=original):
+            self.fail("unsupported prompt reached handler")
+
+        result = hug.CliRunner(ask).invoke([], input="private\n")
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertNotIn("New value", result.stderr)
+        self.assertIn("declare a parser", result.stderr)
+
+    def test_explicit_parser_takes_precedence_over_object_default(self):
+        seen = []
+
+        class Widget:
+            def __init__(self, value):
+                self.value = value
+
+        original = Widget(42)
+
+        @hug.option(parser=lambda word: Widget(int(word)))
+        def view(val: Widget = original):
+            seen.append(val)
+
+        runner = hug.CliRunner(view)
+        self.assertEqual(runner.invoke([]).exit_code, 0)
+        self.assertEqual(runner.invoke(["--val", "7"]).exit_code, 0)
+        self.assertIs(seen[0], original)
+        self.assertEqual(seen[1].value, 7)
+
+        def wrong(val: Widget = "private"):
+            self.fail("bad default")
+
+        result = hug.CliRunner(wrong).invoke([])
+        self.assertEqual(result.exit_code, 2)
+        self.assertNotIn("private", result.stderr)
+
     def test_explicit_boolean_words_share_conversion(self):
         seen = []
 
@@ -1055,12 +1296,127 @@ class CompactSwitches(unittest.TestCase):
             self.assertNotIn("private", result.stderr)
             self.assertEqual(result.stdout, "")
 
+    def test_exact_slash_spelling_with_hidden_and_negative_options(self):
+        seen = []
+
+        @hug.cli(env_prefix="TEST")
+        @hug.option("name", hidden=True)
+        @hug.option("/last-name", default_label="Mr. Doe")
+        @hug.option("in_prod", "/--demo")
+        def hello(name: str = "John", last_name: str = "Doe", in_prod: bool = True):
+            seen.append((name, last_name, in_prod))
+
+        runner = hug.CliRunner(hello)
+        help_text = runner.invoke(["--help"]).stdout
+        for text in ("/last-name", "Mr. Doe", "TEST_LAST_NAME", "--demo"):
+            self.assertIn(text, help_text)
+        for text in ("--last-name", "--name", "TEST_NAME", "John"):
+            self.assertNotIn(text, help_text)
+        for argv in (["--last-name", "Roe"], ["/last-name"], ["/last-name/child"]):
+            result = runner.invoke(argv)
+            self.assertEqual(result.exit_code, 2, result)
+        self.assertEqual(seen, [])
+        hello()
+        for argv, expected in (
+            ([], ("Jane", "Smith", True)),
+            (["/last-name", "Roe", "--demo"], ("Jane", "Roe", False)),
+            (["/last-name=Roe"], ("Jane", "Roe", True)),
+        ):
+            result = runner.invoke(
+                argv, env={"TEST_NAME": "Jane", "TEST_LAST_NAME": "Smith"}
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(seen.pop(), expected)
+        self.assertEqual(seen, [("John", "Doe", True)])
+
+    def test_slash_options_do_not_consume_paths_or_terminated_words(self):
+        seen = []
+
+        def show(
+            path: Annotated[str, hug.Argument()],
+            value: Annotated[str, hug.Option(names=("/a",))] = "default",
+        ):
+            seen.append((path, value))
+
+        runner = hug.CliRunner(show)
+        command = hug.Command(show)
+        for args, expected in (
+            (["/absolute"], ("/absolute", "default")),
+            (["/a/child"], ("/a/child", "default")),
+            (["/a", "/tmp/value", "/absolute"], ("/absolute", "/tmp/value")),
+            (["/a=/tmp/value", "/a/child"], ("/a/child", "/tmp/value")),
+            (["--", "/a"], ("/a", "default")),
+            (["--", "/a=value"], ("/a=value", "default")),
+        ):
+            result = runner.invoke(args)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(command.main(args), 0)
+            self.assertEqual(seen, [expected, expected])
+            seen.clear()
+
+    def test_only_declared_slash_options_select_a_root_flag(self):
+        seen = []
+
+        @hug.option("/profile")
+        def setup(profile: str = "default"):
+            seen.append(profile)
+
+        app = hug.commands(callback=setup)
+
+        @app.cli
+        def read(path: str):
+            seen.append(path)
+
+        runner = hug.CliRunner(app)
+        for args in (["/profile", "work"], ["/profile=work"]):
+            result = runner.invoke([*args, "read", "/profile/child"])
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(seen, ["work", "/profile/child"])
+            seen.clear()
+        result = runner.invoke(["read", "--", "/profile"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(seen, ["default", "/profile"])
+
+    def test_private_flag_names_protect_neutrally_named_parameters(self):
+        for flag in ("/key", "--key"):
+            with self.subTest(flag=flag):
+
+                @hug.option("value", flag, help="Access {default}")
+                def number(value: int = 24680):
+                    self.fail("help must not call the handler")
+
+                result = hug.test.invoke(number, "--help")
+                self.assertEqual(result.exit_code, 0, result)
+                self.assertIn(flag, result.stdout)
+                self.assertNotIn("24680", result.stdout)
+
+                @hug.option("value", flag)
+                def choose(value: Literal["red", "blue"] = "red"):
+                    self.fail("completion must not call the handler")
+
+                result = hug.test.invoke(choose, "--completion", "bash")
+                self.assertEqual(result.exit_code, 0, result)
+                self.assertIn(flag, result.stdout)
+                self.assertNotIn('"blue"', result.stdout)
+
+                @hug.option("value", flag, show_in_errors=True)
+                def invalid(value: Literal["red", "blue"]):
+                    self.fail("invalid declaration must stop dispatch")
+
+                result = hug.test.invoke(invalid, flag, "private-canary")
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertIn("public command-line input", result.stderr)
+                self.assertNotIn("private-canary", result.stderr)
+
     def test_invalid_spellings(self):
         for flags in (
             ("--force/",),
             ("--force//--disable",),
             ("--force/--disable/",),
             ("/",),
+            ("/path/to",),
+            ("/path=value",),
+            ("//path",),
             ("--force/--disable", "-f"),
             ("/--demo", "-f/-F"),
             ("--force/--force",),
@@ -1135,7 +1491,7 @@ class OrderedBooleanSwitches(unittest.TestCase):
 
     def test_invalid_switches_and_omission_do_not_run_setup(self):
         calls = []
-        app = hug.commands(lambda: calls.append("setup"))
+        app = hug.commands(callback=lambda: calls.append("setup"))
 
         @app.cli
         @hug.option("--accept/--reject", "-a/-r")

@@ -542,6 +542,12 @@ def quiet(show:bool=True): raise AssertionError
         assert!(cmd["parameters"][0].get("flag").is_none());
     }
 
+    // A CLI positional does not make the Python parameter positional-only.
+    assert_eq!(
+        inspect("@app.cli\n@hug.argument('a')\ndef echo(a:str='private'): pass"),
+        inspect("@app.cli\ndef echo(a:Annotated[str,hug.Argument()]='private'): pass"),
+    );
+
     let inferred = inspect(
         r#"
 @hug.option(None, "-n")
@@ -595,7 +601,7 @@ fn input_decorators_reject_ambiguous_targets_and_duplicate_declarations() {
         ("@hug.option('a')", "a:Alias"),
         ("@hug.argument('a','help')", "a:str"),
         ("@hug.argument('a',short='-a')", "a:str"),
-        ("", "a:Annotated[str,hug.Argument()]='private'"),
+        ("", "*,a:Annotated[str,hug.Argument()]='private'"),
         ("@hug.argument('a')", "*,a:str='private'"),
         ("@hug.argument('a')", "*,a:str"),
     ] {
@@ -608,7 +614,7 @@ fn input_decorators_reject_ambiguous_targets_and_duplicate_declarations() {
 }
 
 #[test]
-fn commands_uses_only_the_keyword_label_without_loading_callbacks() {
+fn commands_uses_group_name_and_keyword_callback_without_loading_callbacks() {
     let dir = tempfile::tempdir().unwrap();
     let file = Path::new("app.py");
     fs::write(
@@ -616,8 +622,8 @@ fn commands_uses_only_the_keyword_label_without_loading_callbacks() {
         r#"import hug
 raise AssertionError
 def setup(): raise AssertionError
-app=hug.commands(setup)
-sub=hug.commands(setup, name="repo", default=setup)
+app=hug.commands(callback=setup)
+sub=hug.commands("repo", callback=setup, default=setup)
 @sub.cli
 def sync(): raise AssertionError
 app.include(sub)
@@ -634,8 +640,9 @@ app.include(sub)
         ["cli"]
     );
     for args in [
+        "setup",
         "setup, other",
-        "setup, callback=other",
+        "\"repo\", name=\"other\"",
         "require_command=False",
         "**settings",
         "*callbacks",
@@ -905,43 +912,29 @@ fn exact_switches_reject_ambiguous_targets_and_conflicting_spellings() {
 }
 
 #[test]
-fn show_argument_default_preserves_literal_metadata_and_private_defaults() {
+fn bare_argument_and_option_preserve_literal_metadata_and_private_defaults() {
     let dir = tempfile::tempdir().unwrap();
     let file = Path::new("app.py");
     let inspect = |decorators: &str, params: &str| {
-        fs::write(dir.path().join(file), format!("import hug\nfrom hug import show_argument_default\napp=hug.CLI()\nraise AssertionError\n@app.cli\n{decorators}\ndef send({params}): raise AssertionError\n")).unwrap();
+        fs::write(dir.path().join(file), format!("import hug\napp=hug.CLI()\nraise AssertionError\n@app.cli\n{decorators}\ndef send({params}): raise AssertionError\n")).unwrap();
         commands(dir.path(), file)
     };
     let args = "target:str, secret:str='private'";
     let explicit = inspect("@hug.argument('target', help='{default}')\n@hug.argument('secret', help='Destination {default}', env='MY_NAME')",args).unwrap();
-    let compact = inspect("@hug.show_argument_default('target')\n@show_argument_default('secret', help='Destination', env='MY_NAME')",args).unwrap();
-    assert_eq!(compact, explicit);
-    assert!(!compact.to_string().contains("private"));
-    let inferred = inspect("@hug.show_argument_default()", "name:str='owner'").unwrap();
-    assert_eq!(
-        inferred["commands"][0]["parameters"][0]["help"],
-        "{default}"
-    );
-    for settings in [
-        "help='{default}'",
-        "help='Name {default}'",
-        "help=compute()",
-        "help=None",
-        "help=True",
-        "short='-n'",
-        "'name','extra'",
-    ] {
-        assert!(
-            inspect(
-                &format!("@hug.show_argument_default({settings})"),
-                "name:str"
-            )
-            .is_err(),
-            "{settings}"
+    assert!(!explicit.to_string().contains("private"));
+    for marker in ["@hug.argument", "@hug.option"] {
+        let bare = inspect(marker, "name:str='owner'").unwrap();
+        assert_eq!(
+            bare,
+            inspect(&format!("{marker}()"), "name:str='owner'").unwrap()
         );
+        assert!(inspect(marker, args).is_err());
+        assert!(inspect(&format!("{marker}\n@hug.argument()"), "name:str").is_err());
+        assert!(!inspect(marker, "secret:str='private'")
+            .unwrap()
+            .to_string()
+            .contains("private"));
     }
-    assert!(inspect("@show_argument_default()", args).is_err());
-    assert!(inspect("@hug.show_argument_default()\n@hug.argument()", "name:str").is_err());
 }
 
 #[test]
@@ -957,7 +950,7 @@ fn mounted_group_help_is_scoped_to_the_named_prefix() {
 raise AssertionError
 root = hug.CLI(panel="No parent", deprecated=True)
 admin = hug.CLI("admin", panel="Operations")
-users = hug.commands(prepare, name="users", panel="Utils and Configs", deprecated=True)
+users = hug.commands(callback=prepare, name="users", panel="Utils and Configs", deprecated=True)
 @users.cli
 def create(): raise AssertionError
 @users.cli
@@ -993,8 +986,8 @@ root.include(admin)
     .unwrap();
     assert_eq!(defaults, plain);
     let hidden = inspect(&source.replace(
-        "hug.commands(prepare,",
-        "hug.commands(prepare, hidden=True,",
+        "hug.commands(callback=prepare,",
+        "hug.commands(callback=prepare, hidden=True,",
     ))
     .unwrap();
     assert_eq!(hidden, report);
@@ -1149,6 +1142,73 @@ fn inspect_literal_counter_decorators_without_running_code() {
 }
 
 #[test]
+fn file_suggestions_leave_public_arguments_as_text_without_importing() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |declaration: &str| {
+        fs::write(
+            dir.path().join(file),
+            format!(
+                "import hug\nfrom typing import Annotated, Literal\nfrom pathlib import Path\nraise AssertionError\napp = hug.CLI()\n@app.cli\n{declaration}: raise AssertionError\n"
+            ),
+        )
+        .unwrap();
+        commands(dir.path(), file)
+    };
+    for declaration in [
+        "@hug.argument(suggest_files=True)\ndef read(source: str='private-default')",
+        "def read(source: Annotated[str, hug.Argument(suggest_files=True)])",
+    ] {
+        let report = inspect(declaration).unwrap();
+        let field = &report["commands"][0]["parameters"][0];
+        assert_eq!(field["type"], "str");
+        assert_eq!(field["positional"], true);
+        assert_eq!(field["suggest_files"], true);
+        assert!(field.get("path").is_none());
+        assert!(!report.to_string().contains("private-default"));
+    }
+    for setting in [
+        "compute()",
+        "'yes'",
+        "True, suggest=['word']",
+        "True, path='file'",
+        "True, exists=True",
+        "True, readable=True",
+        "True, writable=True",
+        "True, resolve=True",
+        "True, hidden=True",
+        "True, show_choices=False",
+        "True, env='ACCESS_TOKEN'",
+        "True, parser=convert",
+    ] {
+        assert!(
+            inspect(&format!(
+                "@hug.argument(suggest_files={setting})\ndef read(source: str)"
+            ))
+            .is_err(),
+            "{setting}"
+        );
+    }
+    for parameter in [
+        "secret: str",
+        "source: int",
+        "source: Path",
+        "source: Literal['a', 'b']",
+        "source: list[str]",
+        "*, source: str",
+    ] {
+        assert!(
+            inspect(&format!(
+                "@hug.argument(suggest_files=True)\ndef read({parameter})"
+            ))
+            .is_err(),
+            "{parameter}"
+        );
+    }
+    assert!(inspect("def read(source: Annotated[str, hug.Option(suggest_files=True)])").is_err());
+}
+
+#[test]
 fn stem_suggestions_resolve_only_public_named_file_references() {
     let dir = tempfile::tempdir().unwrap();
     let file = Path::new("app.py");
@@ -1296,24 +1356,29 @@ def main(scoops: tuple[int, Literal["vanilla", "chocolate"]], toppings: list[Lit
 }
 
 #[test]
-fn public_choice_decorator_preserves_bindings_and_checks_every_target() {
+fn public_choice_launcher_preserves_bindings_and_checks_every_target() {
     let dir = tempfile::tempdir().unwrap();
     let file = Path::new("app.py");
-    let inspect = |decorators: &str| {
-        fs::write(dir.path().join(file), format!(r#"import hug
+    let run_with = |choices: &str, decorators: &str| {
+        fs::write(
+            dir.path().join(file),
+            format!(
+                r#"import hug
 from typing import Literal
 raise AssertionError
-app = hug.CLI()
-@app.cli
 {decorators}
 def main(scoops: tuple[int, Literal["vanilla", "chocolate"]], toppings: list[Literal["nuts", "fudge"]], count: int): pass
-"#)).unwrap();
-        commands(dir.path(), file)
+if __name__ == "__main__":
+    hug.run(main, public_choices={choices})
+"#
+            ),
+        )
+        .unwrap();
+        hug_source::command_docs(dir.path(), file)
     };
-    let reveal = "@hug.show_in_errors('scoops', 'toppings')";
     let flag = "@hug.option('toppings', '--topping')";
-    for decorators in [format!("{reveal}\n{flag}"), format!("{flag}\n{reveal}")] {
-        let report = inspect(&decorators).unwrap();
+    for choices in ["'scoops toppings'", "('scoops', 'toppings')"] {
+        let report = run_with(choices, flag).unwrap();
         let fields = &report["commands"][0]["parameters"];
         assert_eq!(fields[0]["show_in_errors"], true);
         assert_eq!(fields[0]["positional"], true);
@@ -1321,27 +1386,19 @@ def main(scoops: tuple[int, Literal["vanilla", "chocolate"]], toppings: list[Lit
         assert_eq!(fields[1]["flag"], "--topping");
         assert!(fields[2].get("show_in_errors").is_none());
     }
-    for decorators in [
-        "@hug.show_in_errors()",
-        "@hug.show_in_errors('scoops', 'unknown')",
-        "@hug.show_in_errors('scoops', 'scoops')",
-        "@hug.show_in_errors('count')",
-        "@hug.show_in_errors('scoops')\n@hug.show_in_errors('scoops')",
-        "@hug.show_in_errors('scoops')\n@hug.argument('scoops', show_in_errors=True)",
-        "@hug.show_in_errors('toppings')\n@hug.option('toppings', hidden=True)",
-        "@hug.show_in_errors('toppings')\n@hug.option('toppings', parser=parse)",
-        "@hug.show_in_errors('toppings')\n@hug.option('toppings', env='SWEET')",
-        "@hug.show_in_errors(key='scoops')",
-        "@hug.show_in_errors(compute())",
+    for (choices, extra) in [
+        ("''", flag),
+        ("'scoops unknown'", flag),
+        ("'scoops scoops'", flag),
+        ("'count'", flag),
+        ("'scoops'", "@hug.argument('scoops', show_in_errors=True)"),
+        ("'toppings'", "@hug.option('toppings', hidden=True)"),
+        ("'toppings'", "@hug.option('toppings', parser=parse)"),
+        ("'toppings'", "@hug.option('toppings', env='SWEET')"),
+        ("True", flag),
+        ("compute()", flag),
     ] {
-        let mut complete = decorators.to_string();
-        if !decorators.contains("@hug.argument(") {
-            complete.push_str("\n@hug.argument('scoops')");
-        }
-        if !decorators.contains("@hug.option(") {
-            complete.push_str("\n@hug.option('toppings')");
-        }
-        assert!(inspect(&complete).is_err(), "{decorators}");
+        assert!(run_with(choices, extra).is_err(), "{choices} {extra}");
     }
 }
 
@@ -1385,4 +1442,315 @@ app = hug.CLI()
     ] {
         assert!(inspect(declaration).is_err(),"{declaration}");
     }
+}
+
+#[test]
+fn initial_commands_use_plain_registration_and_require_a_mount_for_launchers() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = &dir.path().canonicalize().unwrap();
+    let file = Path::new("app.py");
+    fs::write(
+        root.join("ops.py"),
+        "raise AssertionError\ndef greet(name: str): pass\n",
+    )
+    .unwrap();
+    for constructor in [
+        "hug.CLI(commands=[hello, lambda: None, send])",
+        "hug.commands(callback=setup, commands=(hello, lambda: None, send))",
+    ] {
+        let source = format!(
+            r#"import hug
+from ops import greet as hello
+raise AssertionError("never import")
+def setup(): raise AssertionError
+@hug.option("private", hidden=True)
+def send(private: str = "secret", size: int = 1): pass
+app = {constructor}
+"#
+        );
+        fs::write(root.join(file), &source).unwrap();
+        for report in [
+            commands(root, file).unwrap(),
+            hug_source::command_docs(root, file).unwrap(),
+        ] {
+            let rows = report["commands"].as_array().unwrap();
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0]["name"], "greet");
+            assert_eq!(rows[1]["name"], "send");
+            assert!(!report.to_string().contains("secret"));
+        }
+        assert!(check(&root.join(file)).unwrap().is_empty());
+        assert!(hug_source::mounted_command_flags(root, file).is_err());
+        fs::write(root.join(file), format!("{source}hug.mount(app)\n")).unwrap();
+        let flags = hug_source::mounted_command_flags(root, file).unwrap();
+        assert_eq!(flags.len(), 2);
+        assert!(flags["greet"].is_empty());
+        assert_eq!(flags["send"], ["--size".to_owned()].into());
+    }
+}
+
+#[test]
+fn initial_commands_never_expose_a_partial_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = &dir.path().canonicalize().unwrap();
+    let file = Path::new("app.py");
+    let source = |batch: &str| {
+        format!("import hug\ndef greet(): pass\napp=hug.CLI(commands={batch})\n@app.cli\ndef other(): pass\ndef later(): pass\nhug.mount(app)\n")
+    };
+    for batch in ["None", "[]", "()", "[lambda: None]"] {
+        fs::write(root.join(file), source(batch)).unwrap();
+        let report = commands(root, file).unwrap();
+        assert_eq!(report["commands"].as_array().unwrap().len(), 1);
+        assert_eq!(report["commands"][0]["name"], "other");
+    }
+    for batch in [
+        "[greet, 1]",
+        "[greet, None]",
+        "[greet, greet]",
+        "[greet, missing]",
+        "[greet, later]",
+        "(greet, *extra)",
+        "[greet, build()]",
+        "build()",
+        "items",
+        "{greet}",
+        "'greet'",
+    ] {
+        fs::write(root.join(file), source(batch)).unwrap();
+        assert!(commands(root, file).is_err(), "{batch}");
+        assert!(hug_source::command_docs(root, file).is_err(), "{batch}");
+        assert!(
+            hug_source::mounted_command_flags(root, file).is_err(),
+            "{batch}"
+        );
+    }
+}
+
+#[test]
+fn suggestion_diagnostics_are_metadata_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |declaration: &str| {
+        fs::write(dir.path().join(file), format!(
+            "import hug\nraise AssertionError\ndef private_hook(ctx): raise AssertionError\napp=hug.CLI()\n@app.cli\n@hug.{declaration}\ndef invite(name: str): pass\n"
+        )).unwrap();
+        commands(dir.path(), file)
+    };
+    for marker in ["argument", "option"] {
+        let report = inspect(&format!(
+            "{marker}(suggest=['Amy'], on_suggest=private_hook)"
+        ))
+        .unwrap();
+        assert_eq!(report["commands"][0]["parameters"][0]["on_suggest"], true);
+        assert!(!report.to_string().contains("private_hook"));
+        for settings in [
+            "",
+            "suggest=['Amy'], hidden=True,",
+            "suggest=['Amy'], env='NAME',",
+        ] {
+            assert!(inspect(&format!("{marker}({settings} on_suggest=private_hook)")).is_err());
+        }
+    }
+}
+
+#[test]
+fn numeric_markers_and_decorators_share_the_same_inert_bounds() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    for (declarations, params) in [
+        (
+            "",
+            "a:Annotated[int,hug.Argument(bounds=(0,5))], b:Annotated[float,Option('-b',gt=-1.5,lt=3)]=2",
+        ),
+        (
+            "",
+            "a:Annotated[int,Argument(ge=0,le=5)], b:Annotated[float,hug.Option('-b',gt=-1.5,lt=3)]=2",
+        ),
+        (
+            "@argument('a',ge=0,le=5)\n@hug.option('b','-b',gt=-1.5,lt=3)",
+            "a:int,b:float=2",
+        ),
+        (
+            "@hug.argument('a',bounds=(0,5))\n@option('b','-b',gt=-1.5,lt=3)",
+            "a:int,b:float=2",
+        ),
+        (
+            "",
+            "a:Annotated[int,Argument(minimum=0,maximum=5,clamp=False)], b:Annotated[float,Option('-b',gt=-1.5,lt=3)]=2",
+        ),
+        (
+            "@argument('a',minimum=0,le=5)\n@hug.option('b','-b',gt=-1.5,lt=3,clamp=False)",
+            "a:int,b:float=2",
+        ),
+    ] {
+        let source = format!(r#"import hug
+from typing import Annotated
+from hug import Argument, Option, argument, option
+raise AssertionError
+app=hug.commands()
+@app.cli
+{declarations}
+def run({params}): raise AssertionError
+"#);
+        fs::write(dir.path().join(file), source).unwrap();
+        let report = commands(dir.path(), file).unwrap();
+        let fields = &report["commands"][0]["parameters"];
+        assert_eq!(fields[0]["bounds"], serde_json::json!({"scalar":"int","limits":{"ge":0,"le":5}}));
+        assert_eq!(fields[1]["bounds"], serde_json::json!({"scalar":"float","limits":{"gt":-1.5,"lt":3}}));
+        assert_eq!(fields[0]["positional"],true);
+        assert_eq!(fields[1]["positional"],false);
+        assert_eq!(fields[1]["default"],2);
+        for index in [0, 1] {
+            assert!(fields[index].get("clamp").is_none());
+        }
+        assert!(check(&dir.path().join(file)).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn inclusive_clamping_has_the_same_static_contract_as_a_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |markers: &str, params: &str| {
+        let source = format!(
+            r#"import hug
+from typing import Annotated
+from hug import Argument, Option, argument, option
+raise AssertionError("never import")
+app = hug.CLI()
+@app.cli
+{markers}
+def scale({params}): raise AssertionError
+"#
+        );
+        fs::write(dir.path().join(file), source).unwrap();
+        commands(dir.path(), file).unwrap()
+    };
+    let pair = inspect(
+        "@hug.argument('a',clamp=(1,None))\n@option('b',clamp=(None,2.5))\n@option('c',clamp=(-1,3))",
+        "a:int,b:float=1,c:int=0",
+    );
+    let fields = &pair["commands"][0]["parameters"];
+    assert_eq!(fields[0]["clamp"], serde_json::json!([1, null]));
+    assert_eq!(fields[1]["clamp"], serde_json::json!([null, 2.5]));
+    assert_eq!(fields[2]["clamp"], serde_json::json!([-1, 3]));
+    assert!(fields
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|f| f.get("bounds").is_none()));
+    assert_eq!(
+        pair,
+        inspect(
+            "@argument('a',minimum=1,clamp=True)\n@hug.option('b',clamp=True,maximum=2.5)\n@option('c',ge=-1,maximum=3,clamp=True)",
+            "a:int,b:float=1,c:int=0",
+        )
+    );
+    assert_eq!(
+        pair,
+        inspect(
+            "",
+            "a:Annotated[int,Argument(clamp=True,ge=1)],b:Annotated[float,hug.Option(maximum=2.5,clamp=True)]=1,c:Annotated[int,Option(minimum=-1,le=3,clamp=True)]=0",
+        )
+    );
+}
+
+#[test]
+fn numeric_markers_reject_conflicts_unknown_values_and_invalid_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |prefix: &str, decorator: &str, param: &str| {
+        let source = format!(
+            "import hug\nfrom typing import Annotated\n{prefix}\napp=hug.commands()\n@app.cli\n{decorator}\ndef run({param}): pass\n"
+        );
+        fs::write(dir.path().join(file), source).unwrap();
+        commands(dir.path(), file)
+    };
+    let report = inspect("", "@hug.option(bounds=(None,1))", "a:int=1").unwrap();
+    assert_eq!(
+        report["commands"][0]["parameters"][0]["bounds"]["limits"],
+        serde_json::json!({"le":1})
+    );
+    assert!(inspect("int = custom", "@hug.option(ge=0)", "a:int").is_err());
+    assert!(inspect("float = custom", "", "a:Annotated[float,hug.Option(gt=0)]").is_err());
+    let reject = |decorator: &str, param: &str| {
+        assert!(
+            inspect("", decorator, param).is_err(),
+            "{decorator} {param}"
+        );
+    };
+    for settings in [
+        "minimum=1,ge=1",
+        "le=2,maximum=3",
+        "minimum=1,gt=1",
+        "lt=3,maximum=4",
+        "minimum=2,maximum=1,clamp=True",
+        "minimum=1,bounds=(0,2)",
+        "clamp=True,bounds=(0,2)",
+        "maximum=1,clamp=True,bounds=(0,2)",
+        "clamp=(0,1),maximum=2",
+        "minimum=0,clamp=True,clamp=False",
+        "clamp=False,clamp=(0,1)",
+        "clamp=(0,1),clamp=True",
+        "clamp=True",
+        "clamp=True,gt=0",
+        "clamp=True,minimum=0,lt=3",
+        "clamp=1,maximum=1",
+        "clamp=compute(),minimum=1",
+        "minimum=True",
+        "maximum=compute(),clamp=True",
+        "minimum=0.5,clamp=True",
+        "maximum=1e999,clamp=True",
+        "bounds=(0,None),ge=1",
+        "bounds=(None,1),le=0",
+        "gt=0,ge=1",
+        "lt=1,le=0",
+        "gt=0,clamp=(0,None)",
+        "clamp=(0,None),bounds=(0,1)",
+        "ge=0.5",
+        "gt=0,lt=1",
+        "gt=compute()",
+        "ge=True",
+        "lt=limit",
+        "ge=1e999",
+        "bounds=(None,None)",
+        "ge=0,unknown=1",
+        "**settings",
+    ] {
+        reject(&format!("@hug.argument({settings})"), "a:int");
+        reject("", &format!("a:Annotated[int,hug.Option({settings})]"));
+    }
+    for param in [
+        "a:str",
+        "a:bool",
+        "a:list[int]",
+        "a:int|None",
+        "a:int=0",
+        "a:int=compute()",
+        "a:float=9007199254740993",
+    ] {
+        reject("@hug.option(gt=0)", param);
+    }
+    reject("", "a:Annotated[int,hug.Range(ge=0),hug.Argument(le=5)]");
+    reject(
+        "",
+        "a:Annotated[int,hug.Option(bounds=(0,5)),hug.Range(gt=1)]",
+    );
+    reject("", "a:Annotated[int,hug.Option(default=0,gt=0)]");
+    reject("@hug.bounds(a=(1,5))\n@hug.option(le=3)", "a:int");
+    reject("@hug.option(bounds=(None,1))", "a:int=2");
+    for settings in ["clamp=True,minimum=0", "clamp=(0,1)"] {
+        reject(
+            "@hug.bounds(a=(1,5))",
+            &format!("a:Annotated[int,hug.Option({settings})]"),
+        );
+    }
+    reject("@hug.option(minimum=1,clamp=True)", "a:int=0");
+    reject("@hug.option(minimum=1,clamp=True)", "a:str");
+    reject("@hug.option(minimum=1,clamp=True)", "a:bool");
+    reject(
+        "@hug.option(minimum=1,clamp=True)",
+        "a:float=9007199254740993",
+    );
+    reject("@hug.option(minimum=1,clamp=True,count=True)", "a:int");
 }

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 __all__ = [
     "CLI",
+    "MCP",
     "UNSET",
     "Abort",
     "Argument",
@@ -25,10 +26,10 @@ __all__ = [
     "Exit",
     "File",
     "FileResponse",
-    "Flag",
     "Group",
     "InputError",
     "Length",
+    "MCPClient",
     "MissingParameter",
     "NonEmpty",
     "Option",
@@ -47,7 +48,9 @@ __all__ = [
     "TextInput",
     "TextOutput",
     "Unique",
+    "UnknownOption",
     "UploadFile",
+    "UsageError",
     "add_middleware",
     "argument",
     "assets",
@@ -129,15 +132,12 @@ __all__ = [
     "route",
     "row",
     "run",
-    "run_args",
-    "run_public_choices",
-    "show_argument_default",
-    "show_in_errors",
     "sink",
     "site",
     "startup",
     "static",
     "stream",
+    "style",
     "table",
     "text",
     "tui",
@@ -149,6 +149,8 @@ __all__ = [
 
 # Keep optional adapters off the ordinary worker import path.
 _LAZY = {
+    "MCP": ("_mcp_app", "MCP"),
+    "MCPClient": ("_mcp_app", "MCPClient"),
     "launch": ("_viewer", "launch"),
     **{
         name: ("_command_files", name)
@@ -162,11 +164,8 @@ _LAZY = {
         )
     },
     "Command": ("_command", "Command"),
-    "Flag": ("_command", "Flag"),
     "Option": ("_argument", "Option"),
     "argument": ("_argument", "argument"),
-    "show_argument_default": ("_argument", "show_argument_default"),
-    "show_in_errors": ("_argument", "show_in_errors"),
     "bounds": ("_argument", "bounds"),
     "count": ("_argument", "count"),
     "option": ("_argument", "option"),
@@ -302,11 +301,8 @@ if TYPE_CHECKING:
     from ._argument import option as option
     from ._argument import parse as parse
     from ._argument import prompts as prompts
-    from ._argument import show_argument_default as show_argument_default
-    from ._argument import show_in_errors as show_in_errors
     from ._client import TestClient as TestClient
     from ._command import Command as Command
-    from ._command import Flag as Flag
     from ._command_files import (
         BinaryInput,
         BinaryOutput,
@@ -317,10 +313,10 @@ if TYPE_CHECKING:
     )
     from ._commands import CliRunner as CliRunner
     from ._commands import ParameterConflict as ParameterConflict
+    from ._commands import UnknownOption as UnknownOption
+    from ._commands import UsageError as UsageError
     from ._commands import debug as debug
     from ._commands import run as run
-    from ._commands import run_args as run_args
-    from ._commands import run_public_choices as run_public_choices
     from ._compat import (
         add_middleware,
         default_input_format,
@@ -376,6 +372,8 @@ if TYPE_CHECKING:
     )
     from ._lifespan import lifespan, startup
     from ._local import call, context_factory, delete_context, local
+    from ._mcp_app import MCP as MCP
+    from ._mcp_app import MCPClient as MCPClient
     from ._openapi import openapi as openapi
     from ._openapi import openapi_for_python_client as openapi_for_python_client
     from ._openapi import version_diff as version_diff
@@ -422,6 +420,7 @@ if TYPE_CHECKING:
     from .console import echo as echo
     from .console import progressbar as progressbar
     from .console import prompt as prompt
+    from .console import style as style
     from .directives import directive
     from .extensions import progress as progress
     from .input_format import UploadFile
@@ -435,11 +434,9 @@ else:
         if name in ("auth", "authentication", "types", "directives"):
             from importlib import import_module
 
-            module = import_module(
+            return import_module(
                 ".authentication" if name == "auth" else "." + name, __name__
             )
-            globals()[name] = module
-            return module
         if name in (
             "Abort",
             "CommandError",
@@ -451,6 +448,7 @@ else:
             "echo",
             "progressbar",
             "prompt",
+            "style",
         ):
             from importlib import import_module
 
@@ -461,9 +459,7 @@ else:
 
             module, attribute = _LAZY[name]
             loaded = import_module("." + module, __name__)
-            value = getattr(loaded, attribute)
-            globals()[name] = value
-            return value
+            return getattr(loaded, attribute)
         if name == "provider":
             from ._providers import provider
 
@@ -471,10 +467,10 @@ else:
         if name in (
             "CliRunner",
             "ParameterConflict",
+            "UnknownOption",
+            "UsageError",
             "debug",
             "run",
-            "run_args",
-            "run_public_choices",
         ):
             from . import _commands
 

@@ -13,6 +13,7 @@ use pyo3::{
 use serde_json::Value;
 
 pyo3::create_exception!(_native, PlanError, PyValueError);
+pyo3::create_exception!(_native, _UnknownOption, PlanError);
 pyo3::create_exception!(_native, _BusyRefusal, pyo3::exceptions::PyException);
 pyo3::create_exception!(
     _native,
@@ -883,6 +884,35 @@ fn presentation(source: std::path::PathBuf, name: &str, fields: Vec<String>) -> 
         .map_err(PyValueError::new_err)
 }
 
+// Only a closed command tree can complete without the native matcher.
+// Leave single functions, extensions and any option or argument on that path.
+fn command_tree(shell: &str, program: &str, manifest: &str) -> Option<String> {
+    if manifest.len() > 1_048_576 {
+        return None;
+    }
+    let data: Value = serde_json::from_str(manifest).ok()?;
+    let commands = data.as_object()?;
+    for (path, entry) in commands {
+        if path.is_empty()
+            || !entry["flags"].as_object()?.is_empty()
+            || !entry["positional"].as_array()?.is_empty()
+        {
+            return None;
+        }
+    }
+    hug_launch::completion::command_script(
+        shell,
+        program,
+        commands.iter().map(|(path, entry)| {
+            (
+                path.as_str(),
+                entry["description"].as_str().unwrap_or_default(),
+                entry["help_option"] != false,
+            )
+        }),
+    )
+}
+
 #[pyfunction(signature = (shell, program, manifest, *, extensions=false, trace=false))]
 fn completion_script(
     shell: &str,
@@ -896,7 +926,8 @@ fn completion_script(
     } else if trace {
         hug_launch::completion::traced_script(shell, program, manifest)
     } else {
-        hug_launch::completion::script(shell, program, manifest)
+        command_tree(shell, program, manifest)
+            .or_else(|| hug_launch::completion::script(shell, program, manifest))
     }
 }
 
@@ -908,7 +939,7 @@ fn command_boolean(word: &str) -> PyResult<bool> {
 /// Return the same transcript for Python entry points and the native launcher.
 /// The caller owns the streams, including redirection during in-process tests.
 #[allow(clippy::too_many_arguments)]
-#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None, *, show_extra=false, env_hints=None, choice_hints=None, widths=None))]
+#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None, *, show_extra=false, env_hints=None, choice_hints=None, widths=None, return_unknown=false, show_extra_option=None))]
 fn run_command(
     py: Python<'_>,
     handler: Handler,
@@ -921,30 +952,66 @@ fn run_command(
     env_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
     choice_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
     widths: Option<std::collections::BTreeMap<String, usize>>,
+    return_unknown: bool,
+    show_extra_option: Option<String>,
 ) -> PyResult<(u8, String)> {
     let app = compile(py, handler)?;
     app.plan.check_flags().map_err(PlanError::new_err)?;
     let positionals = positionals.as_deref().unwrap_or_default();
-    let inputs = app.plan.command_inputs_with_widths(
-        &args,
-        positionals,
-        &widths.unwrap_or_default(),
-        show_extra,
-    );
-    command_result(
+    let widths = widths.unwrap_or_default();
+    let parsed = match show_extra_option {
+        Some(flag)
+            if !app
+                .plan
+                .fields
+                .iter()
+                .any(|f| hug_source::hide_default(&f.name)) =>
+        {
+            app.plan
+                .command_inputs_showing_option(&args, positionals, &widths, &flag)
+        }
+        // A denied request must not fall back to broader word disclosure.
+        mode => app.plan.command_inputs_detailed(
+            &args,
+            positionals,
+            &widths,
+            mode.is_none() && show_extra,
+        ),
+    };
+    let inputs = match parsed {
+        Ok(inputs) => Ok(inputs),
+        Err(error) => {
+            if let Some(flag) = error.unknown_option.filter(|_| return_unknown) {
+                return Err(_UnknownOption::new_err((
+                    diagnostic(flag),
+                    command_parse_message(&app, &error.message),
+                )));
+            }
+            Err(error.message)
+        }
+    };
+    let (code, value) = command_result(
         py,
         &app,
         inputs,
-        json,
         positionals,
         defaults,
         CommandLabels {
             spellings,
             env_hints,
             choice_hints,
-            file_launcher: false,
+            launcher: None,
         },
-    )
+    )?;
+    Ok((code, command_text(code, value, json)))
+}
+
+fn command_text(code: u8, value: Value, json: bool) -> String {
+    if code == 0 && json {
+        value.to_string()
+    } else {
+        display(value)
+    }
 }
 
 // Quote untrusted text before joining diagnostic lines. Fixture replay
@@ -966,26 +1033,37 @@ fn diagnostic(text: &str) -> String {
 
 #[derive(Default)]
 struct CommandLabels {
-    file_launcher: bool,
+    launcher: Option<&'static str>,
     spellings: Option<std::collections::BTreeMap<String, String>>,
     env_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
     choice_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
+}
+
+fn command_parse_message(app: &App, error: &str) -> String {
+    format!("{}: {}", diagnostic(&app.plan.name), diagnostic(error))
+}
+
+fn launcher_usage(app: &App, command: &str) -> String {
+    let mut usage = format!("Usage: {command} [OPTIONS]");
+    for field in app.plan.fields.iter().filter(|field| !field.named()) {
+        usage.push_str(&format!(" {{{}}}", diagnostic(&field.name)));
+    }
+    usage
 }
 
 fn command_result(
     py: Python<'_>,
     app: &App,
     inputs: Result<Inputs, String>,
-    json: bool,
     positionals: &[(String, Option<String>)],
     defaults: Option<&Bound<'_, PyAny>>,
     labels: CommandLabels,
-) -> PyResult<(u8, String)> {
-    let name = diagnostic(&app.plan.name);
+) -> PyResult<(u8, Value)> {
     let mut raw = match inputs {
         Ok(raw) => raw,
-        Err(error) => return Ok((2, format!("{name}: {}", diagnostic(&error)))),
+        Err(error) => return Ok((2, command_parse_message(app, &error).into())),
     };
+    let name = diagnostic(&app.plan.name);
     if let Some(defaults) = defaults {
         // Resolve only absent fields. Never parse fallback data as more argv.
         let missing = app
@@ -1011,7 +1089,7 @@ fn command_result(
                 let Ok(data) = data else {
                     return Ok((
                         2,
-                        format!("Invalid default for {}.", diagnostic(slot.key())),
+                        format!("Invalid default for {}.", diagnostic(slot.key())).into(),
                     ));
                 };
                 slot.insert(data);
@@ -1022,13 +1100,15 @@ fn command_result(
         Ok(inputs) => inputs,
         Err(errors) => {
             let mut usage = String::new();
-            if labels.file_launcher && errors.iter().any(|e| e.code == "required") {
-                let command = format!("hug run [FILE.py]:{name}");
-                usage = format!("Usage: {command} [OPTIONS]");
-                for field in app.plan.fields.iter().filter(|field| !field.named()) {
-                    usage.push_str(&format!(" {{{}}}", diagnostic(&field.name)));
-                }
-                usage.push_str(&format!("\nTry '{command} --help' for help.\n"));
+            if let Some(prefix) = labels
+                .launcher
+                .filter(|_| errors.iter().any(|e| e.code == "required"))
+            {
+                let command = format!("{prefix}{name}");
+                usage = format!(
+                    "{}\nTry '{command} --help' for help.\n",
+                    launcher_usage(app, &command)
+                );
             }
             let details = errors
                 .into_iter()
@@ -1080,20 +1160,13 @@ fn command_result(
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            return Ok((2, format!("{usage}{name}: {details}")));
+            return Ok((2, format!("{usage}{name}: {details}").into()));
         }
     };
     match app.call(py, inputs, None)? {
         Outcome::IncompleteLibraryResult => Err(_IncompleteLibraryResult::new_err(())),
-        Outcome::Busy => Ok((75, BUSY_MESSAGE.to_owned())),
-        Outcome::Success(value) => Ok((
-            0,
-            if json {
-                value.to_string()
-            } else {
-                display(value)
-            },
-        )),
+        Outcome::Busy => Ok((75, BUSY_MESSAGE.into())),
+        Outcome::Success(value) => Ok((0, value)),
         Outcome::Rejected(errors) => Ok((
             2,
             errors
@@ -1105,16 +1178,17 @@ fn command_result(
                     ))
                 })
                 .collect::<Vec<_>>()
-                .join("\n"),
+                .join("\n")
+                .into(),
         )),
     }
 }
 
 // Use the same stream as the handler so buffered Python output is flushed
 // in order and a closed reader is handled before interpreter shutdown.
-fn print_command(py: Python<'_>, code: u8, text: String) -> PyResult<u8> {
+fn print_command(py: Python<'_>, code: u8, text: String, silent: bool) -> PyResult<u8> {
     py.import("hug._worker")?
-        .call_method1("_print_command", (py.None(), code, text))?
+        .call_method1("_print_command", (py.None(), code, text, silent))?
         .extract()
 }
 
@@ -1130,7 +1204,12 @@ fn execute(
 ) -> PyResult<u8> {
     let mut app = compile_for(py, action, handler)?;
     match action {
-        "run" | "run-file" => {
+        "run" | "run-file" | "run-module" => {
+            let launcher = match action {
+                "run-file" => Some("hug run [FILE.py]:"),
+                "run-module" => Some("hug run [FILE.py] "),
+                _ => None,
+            };
             if let Err(error) = app.plan.check_flags() {
                 eprintln!("{error}");
                 return Ok(2);
@@ -1207,21 +1286,29 @@ fn execute(
                     };
                     help.push_str(&format!("\n  {flag} {hint}{null}{default}"));
                 }
-                return print_command(py, 0, help);
+                if let Some(prefix) = launcher {
+                    let command = format!("{prefix}{}", diagnostic(&app.plan.name));
+                    help.push_str(&format!(
+                        "\n  --help  Show this help.\n{}",
+                        launcher_usage(&app, &command)
+                    ));
+                }
+                return print_command(py, 0, help, false);
             }
-            let (code, text) = command_result(
+            let (code, value) = command_result(
                 py,
                 &app,
                 app.plan.command_inputs(&args, &[]),
-                json,
                 &[],
                 None,
                 CommandLabels {
-                    file_launcher: action == "run-file",
+                    launcher,
                     ..CommandLabels::default()
                 },
             )?;
-            return print_command(py, code, text);
+            // Decide before rendering. A returned string "null" is still text.
+            let silent = action == "run-module" && !json && value.is_null();
+            return print_command(py, code, command_text(code, value, json), silent);
         }
         "ui" => {
             if let Err(error) = apply_presentation(&mut app, settings) {
@@ -1378,6 +1465,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(reserve, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;
+    module.add("_UnknownOption", module.py().get_type::<_UnknownOption>())?;
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(address::page_address, module)?)?;
     module.add_function(wrap_pyfunction!(check_route, module)?)?;

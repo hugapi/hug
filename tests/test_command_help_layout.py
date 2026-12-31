@@ -8,6 +8,34 @@ import hug
 
 
 class PlainHelp(unittest.TestCase):
+    def test_epilog_is_local_to_its_group(self):
+        for factory in (hug.CLI, hug.Group):
+            app = factory(epilog="Root only.")
+            tools = factory("tools", epilog="Tools only.")
+            nested = factory(epilog="Nested only.")
+
+            @nested.cli()
+            def show():
+                self.fail("help ran the command")
+
+            tools.include(nested, name="nested")
+            app.include(tools)
+            runner = hug.CliRunner(app)
+            pages = {
+                (): "Root only.",
+                ("tools",): "Tools only.",
+                ("tools", "nested"): "Nested only.",
+                ("tools", "nested", "show"): "",
+            }
+            for args, expected in pages.items():
+                with self.subTest(group=factory, args=args):
+                    result = runner.invoke([*args, "--help"])
+                    self.assertEqual((result.exit_code, result.stderr), (0, ""), result)
+                    for text in filter(None, pages.values()):
+                        self.assertEqual(
+                            result.stdout.count(text), int(text == expected)
+                        )
+
     def test_reflow_is_opt_in_and_wraps_after_joining_plain_prose(self):
         for group in (hug.CLI, hug.Group):
             with self.assertRaisesRegex(TypeError, "reflow"):
@@ -177,6 +205,26 @@ class FormattedHelp(unittest.TestCase):
             import rich.console  # noqa: F401
         except ImportError:
             self.skipTest("Install rich to test formatted sections")
+
+    def test_nested_help_uses_nearest_markup_for_description_and_epilog(self):
+        root = hug.CLI(cli_help="Keep list[str] literal.")
+        tools = hug.CLI("tools", markup="rich", cli_help="[bold]Tools[/bold]")
+        reports = hug.CLI("reports", epilog="See [bold]examples[/bold].")
+
+        @reports.cli
+        def show():
+            self.fail("help ran the command")
+
+        tools.include(reports)
+        root.include(tools)
+        runner = hug.CliRunner(root)
+        self.assertIn("list[str]", runner.invoke(["--help"]).stdout)
+        page = runner.invoke(["tools", "--help"])
+        self.assertIn("Tools", page.stdout)
+        self.assertNotIn("[bold]", page.stdout)
+        nested = runner.invoke(["tools", "reports", "--help"])
+        self.assertIn("See examples.", nested.stdout)
+        self.assertNotIn("[bold]", nested.stdout)
 
     def test_rich_reflows_opening_only_and_markdown_keeps_its_structure(self):
         for mode in ("rich", "markdown"):

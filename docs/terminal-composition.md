@@ -66,8 +66,17 @@ unified diffs, status lines, text rows and sparklines. The lab uses these
 ordinary nodes and a local, disposable load sampler. The sample log is
 bounded to 60 observations. A redraw never invokes a button action.
 Existing forms, protected pages, tables, search, confirmations, correction
-drafts and opaque paging use the [page host](terminal.md). Component v1
-does not embed those forms inside a keypad.
+drafts and opaque paging use the [page host](terminal.md).
+
+A `hug.form(...)` or `ui.checkbox(...)` inside a component view uses the
+same version 2 contract as the graphical clients. Enter edits a field,
+Enter or Tab keeps it, Escape restores the previous value. Printable keys
+and paste belong to the open editor, so shortcuts cannot fire. Drafts stay
+in the terminal until you activate the form button. A correction keeps the
+draft and moves to the field. A destructive form asks separately, with
+Cancel selected first. Choices open a filterable list. A denied or closed
+session clears its drafts from the screen. Try the family board with
+`hug tui --page / app.py`.
 
 ## Input and layout
 

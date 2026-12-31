@@ -8,6 +8,64 @@ import hug
 
 
 class CommandMetadata(unittest.TestCase):
+    def test_help_option_requires_a_boolean_and_explicit_decorator(self):
+        app = hug.CLI()
+        for register in (hug.cli, app.cli):
+            for value in (None, 0, 1, "false"):
+                with (
+                    self.subTest(register=register, value=value),
+                    self.assertRaisesRegex(TypeError, "boolean help_option"),
+                ):
+                    register(help_option=value)
+
+        def first():
+            self.fail()
+
+        def second():
+            self.fail()
+
+        with self.assertRaisesRegex(TypeError, "command-specific options"):
+            app.cli(first, second, help_option=False)
+        self.assertEqual(app.commands, {})
+
+    def test_help_option_survives_reuse_and_nested_inclusion(self):
+        @hug.cli(help_option=False)
+        def disabled():
+            self.fail()
+
+        @hug.cli()
+        def ordinary():
+            self.fail()
+
+        child = hug.CLI("child", commands=[disabled, ordinary])
+
+        @child.cli(help_option=False)
+        def local():
+            self.fail()
+
+        @child.cli
+        def default():
+            self.fail()
+
+        root = hug.CLI()
+        root.include(child)
+        root.include(disabled, ordinary)
+        root.cli("renamed")(disabled)
+        root.cli("quiet", help_option=False)(ordinary)
+        self.assertEqual(
+            {entry.name: entry.command_help_option for entry in root.__hug_bindings__},
+            {
+                "child disabled": False,
+                "child ordinary": True,
+                "child local": False,
+                "child default": True,
+                "disabled": False,
+                "ordinary": True,
+                "renamed": False,
+                "quiet": False,
+            },
+        )
+
     def test_help_after_input_checks_syntax_without_running_user_code(self):
         calls = []
 
@@ -595,6 +653,48 @@ class CommandMetadata(unittest.TestCase):
         with self.assertRaises(ValueError):
             hug.Option(aliases=["-h"])
 
+    def test_marker_bounds_share_cli_validation_and_leave_python_calls_alone(self):
+        seen = []
+        app = hug.CLI(callback=lambda: seen.append("setup"))
+
+        @app.cli
+        @hug.option("score", bounds=(0.666, 3.42), env="SCORE")
+        def rate(
+            rank: Annotated[int, hug.Argument(bounds=(1, 10))], score: float = 1.0
+        ):
+            seen.append((rank, score))
+
+        runner = hug.CliRunner(app)
+        help_result = runner.invoke(["rate", "--help"])
+        self.assertIn("<float range>", help_result.stdout)
+        self.assertIn("1<=x<=10", help_result.stdout)
+        for args in (["0"], ["11"], ["1", "--score", "0.665"]):
+            result = runner.invoke(["rate", *args])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("outside_bounds", result.stderr)
+        self.assertEqual(runner.invoke(["rate", "10"], env={"SCORE": "4"}).exit_code, 2)
+        self.assertFalse(seen)
+        for rank, score in ((1, 0.666), (10, 3.42)):
+            result = runner.invoke(["rate", str(rank)], env={"SCORE": str(score)})
+            self.assertEqual(result.exit_code, 0, result)
+        rate(0, 4.0)
+        self.assertEqual(seen, ["setup", (1, 0.666), "setup", (10, 3.42), (0, 4.0)])
+
+    def test_marker_bounds_reject_mixed_rules(self):
+        for marker in (hug.Argument, hug.Option):
+            for limits in ((None, None), (2, 1), (True, 4), (0, float("inf"))):
+                with self.assertRaises(ValueError):
+                    marker(bounds=limits)
+            with self.assertRaisesRegex(ValueError, "clamp"):
+                marker(bounds=(0, 1), clamp=(0, 1))
+
+            def invalid(value: Annotated[int, marker(bounds=(0, 1)), hug.Range(ge=0)]):
+                self.fail("conflicting declaration dispatched")
+
+            result = hug.CliRunner(invalid).invoke(["--help"])
+            self.assertEqual(result.exit_code, 2)
+            self.assertIn("without another range", result.stderr)
+
     def test_clamp_before_checks_and_callbacks_only_for_cli(self):
         events = []
 
@@ -1104,17 +1204,31 @@ class TypedCommandHelp(unittest.TestCase):
             calls.append(value)
 
         @app.cli
+        def positional(value: Annotated[int, hug.Argument()] = "private"):
+            calls.append(value)
+
+        @app.cli
         def read(value: Annotated[hug.TextInput, hug.Option()] = "private"):
             calls.append(value)
 
         runner = hug.CliRunner(app)
-        for command, label in (("number", "<int>"), ("read", "<TextInput>")):
+        for command, label in (
+            ("number", "<int>"),
+            ("positional", "<int>"),
+            ("read", "<TextInput>"),
+        ):
             result = runner.invoke([command, "--help"])
             self.assertEqual(result.exit_code, 0, result)
             self.assertIn(label, result.stdout)
             self.assertIn("Invalid command declaration", result.stderr)
             self.assertNotIn("private", result.stdout + result.stderr)
-        for args in (["number"], ["number", "--value", "1"], ["--completion", "bash"]):
+        for args in (
+            ["number"],
+            ["number", "--value", "1"],
+            ["positional"],
+            ["positional", "1"],
+            ["--completion", "bash"],
+        ):
             result = runner.invoke(args, prog_name="demo")
             self.assertEqual(result.exit_code, 2, result)
             self.assertNotIn("private", result.stdout + result.stderr)

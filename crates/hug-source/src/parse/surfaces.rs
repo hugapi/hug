@@ -8,25 +8,36 @@ use std::path::Path;
 
 pub(super) type Surfaces<'a> = BTreeMap<&'a str, Vec<&'static str>>;
 
+#[derive(Default)]
+pub(super) struct Registrations<'a> {
+    pub(super) surfaces: Surfaces<'a>,
+    pub(super) callbacks: BTreeSet<&'a str>,
+}
+
+pub(super) fn publishes_cli(call: &ExprCall) -> bool {
+    matches!(call.func.as_ref(), Expr::Attribute(method) if method.attr.as_str() == "publish"
+        && matches!(method.value.as_ref(), Expr::Attribute(class) if class.attr.as_str() == "CLI"
+            && matches!(class.value.as_ref(), Expr::Name(module) if module.id.as_str() == "hug")))
+}
+
 pub(super) fn group_name<'a>(stmt: &'a Stmt, names: &Names<'a>) -> Option<&'a str> {
+    let call = outer(stmt)?;
+    matches!(member(call), Some("Group" | "CLI" | "commands"))
+        .then(|| assigned_name(stmt, names))?
+}
+
+fn assigned_name<'a>(stmt: &'a Stmt, names: &Names<'a>) -> Option<&'a str> {
     let target = match stmt {
         Stmt::Assign(a) if a.targets.len() == 1 => &a.targets[0],
         Stmt::AnnAssign(a) => a.target.as_ref(),
         _ => return None,
     };
     let Expr::Name(n) = target else { return None };
-    let call = outer(stmt)?;
-    (matches!(member(call), Some("Group" | "CLI" | "commands")) && names.unique(n.id.as_str()))
-        .then_some(n.id.as_str())
+    names.unique(n.id.as_str()).then_some(n.id.as_str())
 }
 
-/// The first positional argument of commands() is setup, never a label.
 pub(super) fn group_label(call: &ExprCall) -> Option<&Expr> {
-    if member(call) == Some("commands") {
-        call.arguments.find_keyword("name").map(|kw| &kw.value)
-    } else {
-        call.arguments.find_argument_value("name", 0)
-    }
+    call.arguments.find_argument_value("name", 0)
 }
 
 pub(super) fn method(call: &ExprCall) -> Option<&'static str> {
@@ -39,9 +50,56 @@ pub(super) fn method(call: &ExprCall) -> Option<&'static str> {
 }
 
 pub(super) fn bare_cli(expression: &Expr) -> Option<&str> {
+    group_attribute(expression, "cli")
+}
+
+fn group_attribute<'a>(expression: &'a Expr, method: &str) -> Option<&'a str> {
     let attr = expression.as_attribute_expr()?;
     let owner = attr.value.as_name_expr()?.id.as_str();
-    (owner != "hug" && attr.attr.as_str() == "cli").then_some(owner)
+    (owner != "hug" && attr.attr.as_str() == method).then_some(owner)
+}
+
+// A callback is setup, not an inferred command or form. Only recognize
+// direct references on a known Hug group; never evaluate the expression.
+fn callback<'a>(
+    call: &'a ExprCall,
+    groups: &BTreeMap<&str, TextSize>,
+    constructors: &BTreeMap<&str, &str>,
+) -> Option<&'a str> {
+    let constructor = |c: &ExprCall| {
+        if let Some(name) = c.func.as_name_expr() {
+            constructors.contains_key(name.id.as_str())
+        } else if groups.contains_key("hug") {
+            matches!(member(c), Some("commands" | "CLI" | "Group"))
+        } else {
+            false
+        }
+    };
+    let setup = |c: &'a ExprCall| {
+        constructor(c)
+            .then(|| c.arguments.find_keyword("callback").map(|kw| &kw.value))
+            .flatten()
+    };
+    let value = setup(call).or_else(|| {
+        let (owner, method) = receiver(call)?;
+        if *groups.get(owner)? > call.start() {
+            return None;
+        }
+        match (owner, method) {
+            ("hug", "mount") | (_, "include") => {
+                let child = call
+                    .arguments
+                    .find_argument_value("group", 0)?
+                    .as_call_expr()?;
+                setup(child)
+            }
+            ("hug", _) => None,
+            (_, "callback") => call.arguments.find_argument_value("function", 0),
+            (_, "cli") => Some(&call.arguments.find_keyword("callback")?.value),
+            _ => None,
+        }
+    })?;
+    Some(value.as_name_expr()?.id.as_str())
 }
 
 fn kind(expression: &Expr, groups: &BTreeMap<&str, TextSize>) -> Option<&'static str> {
@@ -92,7 +150,7 @@ fn binding<'a>(
 }
 
 pub(super) fn collect<'a>(body: &'a [Stmt], bindings: &mut Option<Names<'a>>) -> Surfaces<'a> {
-    registrations(body, bindings, false, BTreeMap::new())
+    registrations(body, bindings, false, BTreeMap::new()).surfaces
 }
 
 /// A lifespan may use globals() while the module still declares pages.
@@ -104,7 +162,8 @@ pub(super) fn registration(path: &Path, body: &[Stmt], inputs: Inputs<'_>) -> su
         &mut None,
         true,
         imported_groups(path, body, inputs, None),
-    );
+    )
+    .surfaces;
     if surfaces.values().any(|kinds| kinds.contains(&"page")) {
         Registration::Page
     } else if surfaces.values().any(|kinds| !kinds.is_empty())
@@ -143,35 +202,93 @@ pub(super) fn registrations<'a>(
     bindings: &mut Option<Names<'a>>,
     launch_only: bool,
     mut groups: BTreeMap<&'a str, TextSize>,
-) -> Surfaces<'a> {
-    let mut result = Surfaces::new();
+) -> Registrations<'a> {
+    let mut result = Registrations::default();
+    let mut aliases = BTreeMap::new();
     let import = hug_import(body, bindings, launch_only).unwrap_or(usize::MAX);
     let ui = ui_import(body);
-    if import == usize::MAX && groups.is_empty() && ui.is_none() {
+    if import == usize::MAX
+        && groups.is_empty()
+        && ui.is_none()
+        && !body.iter().any(
+            |stmt| matches!(stmt, Stmt::ImportFrom(i) if i.level == 0 && i.module.as_deref() == Some("hug"))
+        )
+    {
         return result;
     };
     let names = bindings.get_or_insert_with(|| Names::collect(body));
+    // Imported constructors can withhold setup from inference, but only
+    // canonical registrations may establish authored surfaces.
+    let mut constructors = BTreeMap::new();
+    let mut callback_groups = groups.clone();
     for (index, stmt) in body.iter().enumerate() {
+        if let Stmt::ImportFrom(i) = stmt {
+            if i.level == 0 && i.module.as_deref() == Some("hug") {
+                for alias in &i.names {
+                    let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
+                    let kind = alias.name.as_str();
+                    if matches!(kind, "commands" | "CLI" | "Group") && names.unique(local) {
+                        constructors.insert(local, kind);
+                    }
+                }
+            }
+        }
+        if let Some(name) = outer(stmt).and_then(|c| c.func.as_name_expr()) {
+            if constructors.contains_key(name.id.as_str()) {
+                if let Some(group) = assigned_name(stmt, names) {
+                    callback_groups.insert(group, stmt.end());
+                }
+            }
+        }
         if index == import {
+            callback_groups.insert("hug", stmt.end());
             groups.insert("hug", stmt.end());
         }
         if index > import {
             if let Some(name) = group_name(stmt, names) {
+                callback_groups.insert(name, stmt.end());
                 groups.insert(name, stmt.end());
+            }
+        }
+        // Follow stable local aliases only to withhold inferred access. An
+        // alias never grants an authored surface to the original function.
+        if let Stmt::Assign(a) = stmt {
+            if let ([Expr::Name(alias)], Expr::Name(target)) =
+                (a.targets.as_slice(), a.value.as_ref())
+            {
+                let key = target.id.as_str();
+                if names.unique(alias.id.as_str()) && names.unique(key) {
+                    aliases.insert(alias.id.as_str(), aliases.get(key).copied().unwrap_or(key));
+                }
             }
         }
         match stmt {
             Stmt::FunctionDef(f) => {
-                let entry = result.entry(f.name.as_str()).or_default();
+                let entry = result.surfaces.entry(f.name.as_str()).or_default();
                 let imported_ui = ui.is_some_and(|i| i < index) && names.unique("ui");
                 if (launch_only || !names.dynamic) && f.decorator_list.iter().any(|d| {
                     matches!(&d.expression, Expr::Call(c) if component_page(c, imported_ui, index > import))
                 }) {
                     entry.push("page");
                 }
-                if !groups.is_empty() {
+                if !callback_groups.is_empty() {
                     for decorator in &f.decorator_list {
-                        if let Some(surface) = kind(&decorator.expression, &groups) {
+                        let expression = &decorator.expression;
+                        if group_attribute(expression, "callback")
+                            .and_then(|name| callback_groups.get(name))
+                            .is_some_and(|start| *start <= expression.start())
+                        {
+                            result.callbacks.insert(f.name.as_str());
+                        }
+                        if let Some(name) = expression
+                            .as_call_expr()
+                            .and_then(|c| callback(c, &callback_groups, &constructors))
+                        {
+                            result
+                                .callbacks
+                                .insert(aliases.get(name).copied().unwrap_or(name));
+                        }
+                        if let Some(surface) = kind(expression, &groups) {
                             if !entry.contains(&surface) {
                                 entry.push(surface);
                             }
@@ -179,14 +296,38 @@ pub(super) fn registrations<'a>(
                     }
                 }
             }
-            _ if !groups.is_empty() => {
+            _ if !callback_groups.is_empty() || !constructors.is_empty() => {
+                if let Some(call) = outer(stmt) {
+                    if index > import && publishes_cli(call) {
+                        for arg in &call.arguments.args {
+                            let Expr::Name(n) = arg else { continue };
+                            let key = n.id.as_str();
+                            let Some(entry) = result.surfaces.get_mut(key) else {
+                                continue;
+                            };
+                            if names.unique(key) && !entry.contains(&"cli") {
+                                entry.push("cli");
+                            }
+                        }
+                    }
+                    if let Some(name) =
+                        callback(call, &callback_groups, &constructors).or_else(|| {
+                            callback(call.func.as_call_expr()?, &callback_groups, &constructors)
+                        })
+                    {
+                        let original = aliases.get(name).copied().unwrap_or(name);
+                        if result.surfaces.contains_key(original) {
+                            result.callbacks.insert(original);
+                        }
+                    }
+                }
                 let Some((name, surface)) = binding(stmt, &groups) else {
                     continue;
                 };
                 if !names.unique(name) {
                     continue;
                 }
-                if let Some(entry) = result.get_mut(name) {
+                if let Some(entry) = result.surfaces.get_mut(name) {
                     if !entry.contains(&surface) {
                         entry.push(surface);
                     }
@@ -267,6 +408,9 @@ pub(super) fn imported_groups<'a>(
     }
     let mut candidates = BTreeSet::new();
     let mut consider = |expr: &'a Expr| {
+        if let Some(owner) = group_attribute(expr, "callback").or_else(|| bare_cli(expr)) {
+            candidates.insert(owner);
+        }
         if let Expr::Call(call) = expr {
             if let Some((owner, label)) = receiver(call) {
                 if owner != "hug" && group_method(label) {

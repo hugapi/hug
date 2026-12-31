@@ -18,6 +18,35 @@ def adapter_choices(choices):
     )
 
 
+def standalone_assertions(source, name):
+    """Only bare operations and the reviewed example chain can promise a handler error."""
+    functions = [
+        node
+        for node in ast.parse(source).body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == name
+    ]
+    if len(functions) != 1:
+        raise ValueError("Select one standalone function for expected failures.")
+    for expr in functions[0].decorator_list:
+        while (
+            isinstance(expr, ast.Call)
+            and isinstance(expr.func, ast.Attribute)
+            and expr.func.attr in ("named", "raises", "returns")
+        ):
+            expr = expr.func.value
+        if not (
+            isinstance(expr, ast.Call)
+            and isinstance(expr.func, ast.Attribute)
+            and expr.func.attr == "example"
+            and isinstance(expr.func.value, ast.Name)
+            and expr.func.value.id == "hug"
+        ):
+            raise ValueError(
+                "Replay expected failures on a standalone function with only example decorators."
+            )
+
+
 def check_source(source, name, stub, fields):
     """Check suite restrictions without rewriting the source or its line numbers."""
     try:

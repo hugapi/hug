@@ -6,9 +6,12 @@ import time
 import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Protocol
 
 from ._ui import _check
+
+LIMIT = 4096
 
 
 def clusters(text):
@@ -33,9 +36,16 @@ def clip(text, limit, ascii_only=False):
     used = 0
     for part in clusters(text):
         if ascii_only and not part.isascii():
-            part = {"÷": "/", "×": "*", "−": "-", "±": "+/-", "│": "|", "─": "-"}.get(
-                part, "?"
-            )
+            part = {
+                "÷": "/",
+                "×": "*",
+                "−": "-",
+                "±": "+/-",
+                "│": "|",
+                "─": "-",
+                "↵": "\\n",
+                "→": "\\t",
+            }.get(part, "?")
         size = (
             len(part)
             if ascii_only
@@ -46,6 +56,92 @@ def clip(text, limit, ascii_only=False):
         result.append(part)
         used += size
     return "".join(result), used
+
+
+def fold(text, width):
+    """Wrap public messages by cells, splitting only words wider than a row."""
+    rows = [""]
+    for word in str(text).split():
+        joined = (rows[-1] + " " + word).lstrip()
+        if clip(joined, len(joined) * 2)[1] <= width:
+            rows[-1] = joined
+            continue
+        if rows[-1]:
+            rows.append("")
+        for part in clusters(word):
+            if rows[-1] and clip(rows[-1] + part, width)[0] != rows[-1] + part:
+                rows.append("")
+            rows[-1] += part
+    return rows
+
+
+def form_inputs(fields, draft):
+    """Encode selected defaults without changing the draft or its Reset controls."""
+    inputs = dict(draft)
+    for item in fields:
+        name = item["name"]
+        if name in draft:
+            if item["kind"] == "records":
+                inputs[name] = [
+                    form_inputs(item["item_fields"], row) for row in draft[name]
+                ]
+            continue
+        # The form binder treats absent checkboxes as unchecked and requires
+        # an explicit null selection. Other missing values use Python defaults.
+        if item.get("required") is False:
+            if item.get("nullable") and item["default"] is None:
+                inputs[name] = None
+            elif item["kind"] == "bool" and item["default"] is True:
+                inputs[name] = True
+    return inputs
+
+
+class Draft:
+    """Unsent form text. It is never part of a session snapshot."""
+
+    def __init__(self, node):
+        self.binding = node["binding"]
+        self.form = node["props"]
+        self.values = {}
+        self.errors = {}
+        self.message = ""
+
+    def value(self, field):
+        return self.values.get(field["name"], field["default"])
+
+    def null(self, field):
+        """Distinguish a selected null from a required field not yet filled."""
+        return self.value(field) is None and (
+            field["name"] in self.values
+            or (field["nullable"] and not field["required"])
+        )
+
+    def shown(self, field):
+        value = self.value(field)
+        if value is None:
+            if self.null(field):
+                return "null"
+            return "required" if field["required"] else "optional"
+        if field["kind"] == "bool":
+            return "[x]" if str(value).lower() == "true" else "[ ]"
+        return str(value).replace("\n", "↵").replace("\t", "→")
+
+    def change(self, name, value):
+        self.values[name] = value
+        self.errors.pop(name, None)
+        self.message = ""
+
+    def settle(self, reply):
+        """Apply a definite reply and return the field that needs attention."""
+        names = [f["name"] for f in self.form["fields"]]
+        self.errors = {k: v for k, v in reply.get("errors", {}).items() if k in names}
+        other = [v for k, v in reply.get("errors", {}).items() if k not in names]
+        self.message = " ".join([reply.get("error") or reply["result"], *other])
+        if "result" not in reply:
+            return next((n for n in names if n in self.errors), None)
+        for name in self.form["clear_on_success"] or ():
+            self.values.pop(name, None)
+        return self.form["focus_on_success"]
 
 
 @dataclass(frozen=True)
@@ -137,6 +233,11 @@ class View:
         self.root = None
         self.error = ""
         self.notice = ""
+        self.drafts = {}
+        self.editing = None
+        self.text = ""
+        self.pos = 0
+        self.picker = None
         self.explicit_focus = False
         self.too_small = False
         self._accept(session.respond({"action": "open"}))
@@ -148,7 +249,7 @@ class View:
         self.positions = {}
         if (
             root.get("kind") != "components"
-            or root.get("version") != 1
+            or root.get("version") not in (1, 2)
             or (
                 self.root
                 and (
@@ -160,6 +261,8 @@ class View:
             self.error = (
                 "Access ended"
                 if reply.get("denied")
+                else "Action completed, but the view could not refresh. Reopen to check."
+                if reply.get("completed")
                 else "Outcome unknown. Check before reopening."
             )
             self.close()
@@ -169,6 +272,7 @@ class View:
         self.follow = True
         self.interval = None
         live = set()
+        drafts = {}
 
         def collect(node):
             key = node["key"]
@@ -189,7 +293,19 @@ class View:
                         )
                     if node["enabled"]:
                         self.controls[key] = node
-            elif node["kind"] == "button" and node["enabled"]:
+            elif node["kind"] == "form":
+                draft = self.drafts.get(key)
+                if draft is None or draft.binding != node["binding"]:
+                    draft = Draft(node)
+                drafts[key] = draft
+                for name, kind, label, item in self._parts(draft):
+                    self.controls[key, name, kind] = {
+                        "kind": kind,
+                        "label": label,
+                        "shortcuts": [],
+                        "field": item,
+                    }
+            elif node["kind"] in ("button", "checkbox") and node["enabled"]:
                 self.controls[key] = node
             for child in node["children"]:
                 collect(child)
@@ -201,12 +317,26 @@ class View:
         except BaseException:
             self.close()
             raise
+        self.drafts = drafts
+        self.notice = reply.get("correction", "")
         if self.focus not in self.controls:
             self.explicit_focus = False
             self.focus = next(iter(self.controls), None)
 
+    @staticmethod
+    def _parts(draft):
+        for item in draft.form["fields"]:
+            name = item["name"]
+            yield name, "field", item["label"], item
+            if item["nullable"]:
+                yield name, "null", item["label"] + " · null", item
+        yield None, "submit", draft.form["button"], None
+
     def close(self):
         root, self.root = self.root, None
+        self.drafts = {}
+        self.editing = self.picker = None
+        self.text = ""
         self.hits = []
         self.controls = {}
         self.focus = self.query = None
@@ -228,7 +358,11 @@ class View:
     def _activate(self, key, event):
         node = self.controls[key]
         payload = {}
-        if node["kind"] == "custom":
+        if node["kind"] in ("field", "null", "submit"):
+            return self._form(key, node)
+        if node["kind"] == "checkbox":
+            payload = {"checked": not node["props"]["checked"]}
+        elif node["kind"] == "custom":
             props = node["props"]
             payload = self.widgets[key, props["name"]].key(event, dict(props["values"]))
             if payload is None:
@@ -240,6 +374,10 @@ class View:
                 return True
         self.focus = key
         self.follow = True
+        self._send(key, payload)
+        return True
+
+    def _send(self, key, payload):
         self.notice = ""
         message = {
             "action": "change",
@@ -248,10 +386,147 @@ class View:
             "session": self.root["session"],
             "revision": self.root["revision"],
         }
-        self._accept(self.session.respond(message))
+        reply = self.session.respond(message)
+        self._accept(reply)
+        return reply
+
+    def _form(self, key, node):
+        """Edit locally. Only submit sends a draft, once per activation."""
+        form, name, kind = key
+        draft = self.drafts[form]
+        field = node["field"]
+        self.focus = key
+        self.follow = True
+        self.notice = ""
+        if kind == "submit":
+            if prompt := draft.form.get("confirmation"):
+                self._pick(
+                    prompt,
+                    [(False, "Cancel"), (True, node["label"])],
+                    lambda approved: approved and self._submit(form),
+                )
+            else:
+                self._submit(form)
+        elif kind == "null":
+            if draft.null(field):
+                draft.change(name, None)
+                draft.values.pop(name)
+                if field["default"] is None and field["kind"] != "choice":
+                    draft.values[name] = False if field["kind"] == "bool" else ""
+            else:
+                draft.change(name, None)
+        elif field["kind"] == "bool":
+            draft.change(name, str(draft.value(field)).lower() != "true")
+        elif field["choices"]:
+            self._pick(
+                field["label"],
+                [(str(v), str(v)) for v in field["choices"]],
+                partial(draft.change, name),
+            )
+        else:
+            value = draft.value(field)
+            self.editing = key
+            self.text = "" if value is None else str(value)
+            self.pos = len(self.text)
+        return True
+
+    def _submit(self, form):
+        draft = self.drafts[form]
+        reply = self._send(form, form_inputs(draft.form["fields"], draft.values))
+        # The new view may replace or remove a form that just succeeded.
+        draft = self.drafts.get(form)
+        if draft and "form" in reply:
+            target = (form, draft.settle(reply["form"]), "field")
+            if target in self.controls:
+                self.focus = target
+                self.explicit_focus = True
+
+    def _pick(self, title, choices, done):
+        self.picker = (title, choices, done)
+        self.query = ""
+        self.choice = 0
+
+    def _keep(self):
+        if self.editing is not None:
+            form, name, _ = self.editing
+            draft = self.drafts[form]
+            field = self.controls[self.editing]["field"]
+            old = draft.value(field)
+            if self.text != ("" if old is None else str(old)):
+                draft.change(name, self.text)
+            self.editing = None
+            self.text = ""
+
+    @property
+    def paste_limit(self):
+        """Remaining characters while a field owns text input, otherwise None."""
+        return None if self.editing is None else max(0, LIMIT - len(self.text))
+
+    def paste(self, text):
+        """Insert literal text into the active field. Never run it as keys."""
+        if self.editing is None:
+            return
+        text = text and text.replace("\r\n", "\n").replace("\r", "\n")
+        if (
+            text is None
+            or len(text) > self.paste_limit
+            or not all(ch.isprintable() or ch in "\t\n" for ch in text)
+        ):
+            self.notice = "Paste rejected. Check length and controls."
+            return
+        self.notice = ""
+        self.text = self.text[: self.pos] + text + self.text[self.pos :]
+        self.pos += len(text)
+
+    def _edit(self, key):
+        before, after = self.text[: self.pos], self.text[self.pos :]
+        self.notice = ""
+        if key == "Escape":
+            self.editing = None
+            self.text = ""
+        elif key == "Enter":
+            keys = list(self.controls)
+            following = keys[keys.index(self.editing) + 1]
+            if self.controls[following]["kind"] == "null":
+                following = keys[keys.index(following) + 1]
+            self._keep()
+            self.focus = following
+            self.explicit_focus = self.follow = True
+        elif key == "Backspace" and before:
+            self.pos -= len(list(clusters(before))[-1])
+            self.text = self.text[: self.pos] + after
+        elif key == "Delete" and after:
+            self.text = before + after[len(next(clusters(after))) :]
+        elif key == "Left" and before:
+            self.pos -= len(list(clusters(before))[-1])
+        elif key == "Right" and after:
+            self.pos += len(next(clusters(after)))
+        elif key == "Home":
+            self.pos = before.rfind("\n") + 1
+        elif key == "End":
+            self.pos += len(after.partition("\n")[0])
+        elif key == "Up" and "\n" in before:
+            above, _, line = before.rpartition("\n")
+            start = above.rfind("\n") + 1
+            self.pos = min(start + len(line), len(above))
+        elif key == "Down" and "\n" in after:
+            column = len(before) - before.rfind("\n") - 1
+            start = self.pos + after.index("\n") + 1
+            line = self.text[start:].partition("\n")[0]
+            self.pos = start + min(column, len(line))
+        elif key == "F4" or (len(key) == 1 and key.isprintable()):
+            if len(self.text) >= LIMIT:
+                self.notice = "Maximum text length reached."
+            else:
+                self.text = before + ("\n" if key == "F4" else key) + after
+                self.pos += 1
         return True
 
     def matches(self):
+        if self.picker:
+            return [
+                value for value, label in self.picker[1] if fuzzy(self.query, label)
+            ]
         return [
             key
             for key, node in self.controls.items()
@@ -259,6 +534,15 @@ class View:
                 self.query or "", node["label"] + " " + " ".join(node["shortcuts"])
             )
         ]
+
+    def _choose(self, value):
+        picker, self.picker = self.picker, None
+        self.query = None
+        self.explicit_focus = self.follow = True
+        if picker:
+            picker[2](value)
+        else:
+            self.focus = value
 
     def key(self, key, *, embedded=False):
         """True consumes a key, None bubbles to the host, False requests exit."""
@@ -269,12 +553,9 @@ class View:
         if self.query is not None:
             matches = self.matches()
             if key == "Escape":
-                self.query = None
+                self.query = self.picker = None
             elif key == "Enter" and matches:
-                self.explicit_focus = True
-                self.focus = matches[self.choice % len(matches)]
-                self.follow = True
-                self.query = None
+                self._choose(matches[self.choice % len(matches)])
             elif key in ("Up", "Down", "Tab"):
                 self.choice += -1 if key == "Up" else 1
             elif key == "Backspace":
@@ -284,6 +565,10 @@ class View:
                 self.query = (self.query + key)[:128]
                 self.choice = 0
             return True
+        if self.editing is not None:
+            if key not in ("Tab", "BackTab"):
+                return self._edit(key)
+            self._keep()
         if key in ("F1", "Ctrl+p"):
             self.query = ""
             self.choice = 0
@@ -314,7 +599,7 @@ class View:
         if (
             self.focus
             and key in ("Enter", " ")
-            and self.controls[self.focus]["kind"] == "button"
+            and self.controls[self.focus]["kind"] != "custom"
         ):
             return self._activate(self.focus, key)
         if key in ("PageUp", "PageDown"):
@@ -369,20 +654,84 @@ class View:
         for left, row, size, key, event in reversed(self.hits):
             if row == y and left <= x < left + size:
                 self.notice = ""
-                self.explicit_focus = True
                 if self.query is not None:
-                    self.focus = key
-                    self.query = None
-                    self.follow = True
-                elif event is None:
+                    self._choose(key)
+                    return
+                self._keep()
+                self.explicit_focus = True
+                if event is None:
                     self.focus = key
                     self.follow = True
                 else:
                     self._activate(key, event)
                 return
 
+    def _caret(self, width):
+        """Keep the insertion point visible and distinct without color."""
+        text = self.text.replace("\n", "↵").replace("\t", "→")
+        before = list(clusters(text[: self.pos]))
+        room = width - 1
+        start = len(before)
+        while start:
+            room -= clip(before[start - 1], 4, self.ascii_only)[1]
+            if room < 0:
+                break
+            start -= 1
+        return "".join(before[start:]) + "│" + text[self.pos :]
+
+    def _form_layout(self, form, x, y, w):
+        draft = self.drafts[form]
+        start = y
+
+        def write(text, tone="normal", key=None):
+            nonlocal y
+            if key:
+                self.positions[key] = (x + w // 2, y)
+                self.regions.append((x, y, w, key, "Enter"))
+            text, size = clip(text, w, self.ascii_only)
+            self.lines.append(Span(x, y, text + " " * (w - size), tone))
+            y += 1
+
+        def prose(text, tone="normal"):
+            for line in fold(text, w):
+                write(line, tone)
+
+        write(draft.form["title"], "strong")
+        if draft.form["description"]:
+            prose(draft.form["description"], "muted")
+        for name, kind, label, item in self._parts(draft):
+            key = (form, name, kind)
+            focused = key == self.focus
+            mark = "> " if focused else "  "
+            tone = "focus" if focused else "normal"
+            if kind == "submit":
+                text = ">" + label + "<" if focused else "[" + label + "]"
+                write(text, "focus" if focused else "button", key)
+            elif kind == "null":
+                checked = "[x] " if draft.null(item) else "[ ] "
+                write(mark + checked + label, tone, key)
+            else:
+                if unit := item.get("duration_unit"):
+                    label += f" ({unit})"
+                # A long label must not push the value off a small screen.
+                label, size = clip(mark + label, max(8, w // 2), self.ascii_only)
+                if key == self.editing:
+                    shown = self._caret(w - size - 2)
+                else:
+                    shown = draft.shown(item)
+                write(label + ": " + shown, tone, key)
+                if item["hint"]:
+                    prose(item["hint"], "muted")
+                if error := draft.errors.get(name):
+                    prose("! " + error, "strong")
+        if draft.message:
+            prose(draft.message, "accent")
+        return y - start
+
     def _layout(self, node, x, y, w):
         kind, key, props = node["kind"], node["key"], node["props"]
+        if kind == "form":
+            return self._form_layout(key, x, y, w)
         children = node["children"]
         if kind in ("row", "column", "grid"):
             cols = self.options.columns.get(
@@ -436,6 +785,14 @@ class View:
                 else:
                     label = time.strftime("%H:%M:%S")
                 tone = "accent"
+            elif kind == "checkbox":
+                tone = "focus" if focused else "normal" if node["enabled"] else "muted"
+                align = node["style"].get("align", "start")
+                left, right = "[]" if node["enabled"] else "()"
+                mark = "x" if props["checked"] else " "
+                label = f"{'>' if focused else ' '} {left}{mark}{right} {label}"
+                if key in self.controls:
+                    self.regions.append((x, y, w, key, "Enter"))
             elif kind == "button":
                 tone = "focus" if focused else "button" if node["enabled"] else "muted"
                 if key in self.controls:
@@ -465,7 +822,8 @@ class View:
         canvas = Canvas(width, height, self.ascii_only)
         self.too_small = height < 4 or width < 10
         if not self.root or self.too_small:
-            canvas.write(0, 0, self.error or "Resize")
+            for y, line in enumerate(fold(self.error or "Resize", max(1, width))):
+                canvas.write(0, y, line)
             return canvas.spans
         self.now = time.monotonic()
         self.positions = {}
@@ -474,26 +832,47 @@ class View:
         self.spacious = height >= 16 and not self.options.compact
         edge = int(self.options.border)
         w = width - 2 * edge
-        space = height - 2
         if self.query is not None:
-            canvas.write(0, 0, "Find > " + self.query, "accent")
+            title, choices, _ = self.picker or ("Find", (), None)
+            heading = fold(title, width)[: max(1, height - 3)]
+            for y, line in enumerate(heading):
+                canvas.write(0, y, line, "accent")
+            head = len(heading)
+            if self.picker is None:
+                canvas.write(0, 0, "Find > " + self.query, "accent")
+            elif self.query:
+                canvas.write(0, head, "Filter > " + self.query, "accent")
+                head += 1
+            space = height - head - 1
+            labels = dict(choices)
             keys = self.matches()
             index = self.choice % max(1, len(keys))
             offset = max(0, index - space + 1)
             for j, k in enumerate(keys[offset : offset + space]):
-                node = self.controls[k]
+                node = self.controls.get(k) if self.picker is None else None
                 canvas.write(
                     0,
-                    j + 1,
+                    j + head,
                     ("> " if k == keys[index] else "  ")
-                    + node["label"]
-                    + "   "
-                    + " ".join(node["shortcuts"]),
+                    + (
+                        node["label"] + "   " + " ".join(node["shortcuts"])
+                        if node
+                        else labels[k]
+                    ),
                     "focus" if k == keys[index] else "normal",
                 )
-                self.hits.append((0, j + 1, width, k, None))
-            canvas.write(0, height - 1, "Enter jump   Esc back   Tab next", "accent")
+                self.hits.append((0, j + head, width, k, None))
+            canvas.write(
+                0,
+                height - 1,
+                ("Enter choose" if self.picker else "Enter jump")
+                + "   Esc back   Tab next",
+                "accent",
+            )
             return canvas.spans
+        notice = fold(self.notice, width)[: max(1, height // 4)]
+        bottom = height - len(notice)
+        space = bottom - 1
         total = self._layout(self.root["tree"], edge, 0, w)
         if self.follow and self.focus:
             row = self.positions[self.focus][1]
@@ -501,7 +880,7 @@ class View:
         self.top = max(0, min(self.top, total - space))
         dy = 1 - self.top
         if edge:
-            for row in range(1, height - 1):
+            for row in range(1, bottom):
                 canvas.write(0, row, "│", "muted")
                 canvas.write(width - 1, row, "│", "muted")
         title = " " + self.options.title + " "
@@ -509,13 +888,13 @@ class View:
             title += f" {self.top + 1}-{self.top + space}/{total} "
         canvas.write(0, 0, title + "─" * width, "accent")
         for s in self.lines:
-            if 1 <= s.y + dy < height - 1:
+            if 1 <= s.y + dy < bottom:
                 canvas.write(s.x, s.y + dy, s.text, s.tone)
         self.lines.clear()
         self.hits = [
             (x, y + dy, size, k, event)
             for x, y, size, k, event in self.regions
-            if 1 <= y + dy < height - 1
+            if 1 <= y + dy < bottom
         ]
         hint = " ".join(
             [
@@ -523,10 +902,11 @@ class View:
                 *(k for k, v in self.options.keys.items() if v == self.focus),
             ]
         )
-        canvas.write(
-            0,
-            height - 1,
-            self.notice or " F1 Find  Tab Move  q Quit  " + hint,
-            "accent",
-        )
+        if self.notice:
+            for y, line in enumerate(notice, bottom):
+                canvas.write(0, y, line, "accent")
+        elif self.editing is not None:
+            canvas.write(0, bottom, " Enter Keep  Esc Undo  F4 New line", "accent")
+        else:
+            canvas.write(0, bottom, " F1 Find  Tab Move  q Quit  " + hint, "accent")
         return canvas.spans

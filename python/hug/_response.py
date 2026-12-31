@@ -497,7 +497,9 @@ def _encoding(public, media, headers, *, empty, download):
     raise ProjectionError("Use a JSON media type for structured data.")
 
 
-def compile_response(annotation, include, ensure, binding, bridge=None, telemetry=None):
+def compile_response(
+    annotation, include, ensure, binding, bridge=None, telemetry=None, *, mcp=False
+):
     """Compile the body contract once and check it while providers are open."""
     if getattr(binding, "kind", None) == "cli":
         binding = command_contract(annotation, binding)
@@ -535,6 +537,7 @@ def compile_response(annotation, include, ensure, binding, bridge=None, telemetr
             include=include,
             structural=getattr(binding, "response_model", None) is not None,
             exclude_unset=getattr(binding, "exclude_unset", False),
+            declared_local_datetime=mcp and not dynamic,
             local_datetime=(binding is not None and not command and not dynamic),
         )
     )

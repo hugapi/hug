@@ -18,7 +18,7 @@ from ._terminal_view import Canvas as Canvas  # noqa: PLC0414
 from ._terminal_view import Options as Options  # noqa: PLC0414
 from ._terminal_view import View as View  # noqa: PLC0414
 from ._terminal_view import Widget as Widget  # noqa: PLC0414
-from ._terminal_view import clusters
+from ._terminal_view import clusters, form_inputs
 from ._terminal_view import configure as configure  # noqa: PLC0414
 
 
@@ -1036,27 +1036,6 @@ def flatten(node):
         yield node
 
 
-def form_inputs(fields, draft):
-    """Encode selected defaults without changing the draft or its Reset controls."""
-    inputs = dict(draft)
-    for field in fields:
-        name = field["name"]
-        if name in draft:
-            if field["kind"] == "records":
-                inputs[name] = [
-                    form_inputs(field["item_fields"], row) for row in draft[name]
-                ]
-            continue
-        # The form binder treats absent checkboxes as unchecked and requires
-        # an explicit null selection. Other missing values use Python defaults.
-        if field.get("required") is False:
-            if field.get("nullable") and field["default"] is None:
-                inputs[name] = None
-            elif field["kind"] == "bool" and field["default"] is True:
-                inputs[name] = True
-    return inputs
-
-
 class Application:
     title = "Terminal"
 
@@ -1770,7 +1749,7 @@ def _components(screen, view):
         win.timeout(delay)
         while True:
             try:
-                event = _read(win, delay)
+                event = _read(win, delay, paste_limit=view.paste_limit)
                 break
             except curses.error:
                 # A resize may arrive between painting and entering wget_wch.
@@ -1782,7 +1761,9 @@ def _components(screen, view):
             return 1
         if event == curses.KEY_RESIZE:
             continue
-        if event == curses.KEY_MOUSE:
+        if isinstance(event, _Paste):
+            view.paste(event.text)
+        elif event == curses.KEY_MOUSE:
             pointer = mouse()
             if pointer:
                 kind, x, y = pointer

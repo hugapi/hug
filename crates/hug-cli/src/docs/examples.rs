@@ -1,6 +1,6 @@
 //! Explicit examples are reference HTML only, never Markdown, assets or search keywords.
 use super::{escape, project};
-use crate::static_tools::{example_call, literal};
+use crate::static_tools::{example_call, typed_literal};
 use hug_source::{read_examples, ExampleCatalog, ExampleExpectation, Symbol};
 use std::{fmt::Write, path::Path};
 
@@ -93,7 +93,11 @@ pub(super) fn render(root: &Path, symbol: &Symbol) -> Result<String, String> {
             ExampleExpectation::Returns(value) => write!(
                 html,
                 "<p>Expected result <code>{}</code></p>",
-                escape(&literal(&value))
+                escape(&typed_literal(
+                    &value,
+                    example.typed_return,
+                    symbol.return_type.as_deref()
+                ))
             )
             .unwrap(),
             ExampleExpectation::Raises(name) => write!(

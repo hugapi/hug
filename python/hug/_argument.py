@@ -4,15 +4,17 @@ import inspect
 import math
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field, replace
+from dataclasses import fields as dataclass_fields
 from datetime import datetime
-from typing import Annotated, Literal, TypeVar
+from typing import Annotated, Literal, Never, TypeVar, overload
 from weakref import WeakValueDictionary
 
 from ._unset import UNSET
 
 _PYDANTIC_DATETIME = object()
 PydanticDatetime = Annotated[datetime, _PYDANTIC_DATETIME]
+_SLASH_FLAG = re.compile(r"/[A-Za-z][A-Za-z0-9-]*")
 
 # Detect declarations made outside the defining module without retaining
 # applications or adding attributes to ordinary library functions. Only
@@ -24,6 +26,58 @@ _grouped_cli = WeakValueDictionary()
 
 
 _Limits = tuple[int | float | None, int | float | None]
+
+# Shared capability boundaries between standalone hug.Command and Group/hug.run.
+SHARED_OPTION_FIELDS = frozenset(
+    {"names", "short", "aliases", "negative", "positive", "help", "panel"}
+)
+STANDALONE_ONLY_OPTION_FIELDS = frozenset({"group", "exclusive", "implicit", "choices"})
+STANDALONE_OPTION_FIELDS = SHARED_OPTION_FIELDS | STANDALONE_ONLY_OPTION_FIELDS
+SHARED_ARGUMENT_FIELDS = frozenset({"help", "panel"})
+
+
+def _check_standalone_fields(marker, key, supported):
+    for setting in dataclass_fields(type(marker)):
+        if (
+            setting.name not in supported
+            and getattr(marker, setting.name) != setting.default
+        ):
+            raise TypeError(
+                f"{key}: {setting.name} requires hug.run or hug.CLI/hug.Group "
+                "(not supported by standalone hug.Command)."
+            )
+
+
+def resolve_option_names(
+    name: str,
+    marker: "Option",
+    *,
+    is_bool: bool,
+    required: bool,
+    default_true: bool,
+) -> "Option":
+    """Validate and expand option spellings consistently for standalone commands."""
+    names = marker.names or tuple(
+        filter(None, (marker.short, "--" + name.replace("_", "-"), *marker.aliases))
+    )
+    if is_bool and (marker.choices or marker.implicit is not None):
+        raise ValueError(f"{name}: boolean switches take no values.")
+    if marker.negative is not None and (not is_bool or required):
+        raise ValueError(f"{name}: negative requires an optional boolean.")
+    if is_bool and default_true and marker.negative is None:
+        marker = replace(marker, negative="--no-" + name.replace("_", "-"))
+    names = (
+        (*names, *marker.negative_names) if marker.positive else marker.negative_names
+    )
+    if not marker.names or marker.negative_names:
+        marker = replace(
+            marker,
+            names=names,
+            positive=True,  # names now contains every accepted spelling
+            short=None,
+            aliases=(),
+        )
+    return marker
 
 
 def _env_names(env):
@@ -63,7 +117,88 @@ def _validate_hook(hook):
         raise TypeError("Use synchronous factories and parsers.")
 
 
-def _input_metadata(marker):
+def _suggestion_inputs(callback):
+    """Only explicit diagnostic requests may invoke this function."""
+    if (
+        not inspect.isfunction(callback)
+        or inspect.iscoroutinefunction(callback)
+        or inspect.isasyncgenfunction(callback)
+        or inspect.isgeneratorfunction(callback)
+    ):
+        raise TypeError("Use a synchronous Python function for on_suggest.")
+    parameters = inspect.signature(callback, follow_wrapped=False).parameters
+    unknown = [
+        key for key in parameters if key not in ("ctx", "param", "args", "incomplete")
+    ]
+    if unknown:
+        raise TypeError("Unknown on_suggest parameters: " + ", ".join(unknown))
+    if any(
+        p.kind not in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+        for p in parameters.values()
+    ):
+        raise TypeError("Use named parameters for on_suggest.")
+    return parameters
+
+
+def _numeric_limits(marker, minimum, maximum):
+    # Canonicalize once so the planner only sees endpoints or a clamp pair.
+    for key, limit, inclusive, exclusive in (
+        ("minimum", minimum, "ge", "gt"),
+        ("maximum", maximum, "le", "lt"),
+    ):
+        if limit is None:
+            continue
+        for other in (inclusive, exclusive):
+            if getattr(marker, other) is not None:
+                raise ValueError(f"Choose {key} or {other}, not both.")
+        object.__setattr__(marker, inclusive, limit)
+    if marker.clamp is False:
+        object.__setattr__(marker, "clamp", None)
+    elif marker.clamp is True:
+        if marker.gt is not None or marker.lt is not None:
+            exclusive = "gt" if marker.gt is not None else "lt"
+            raise ValueError(
+                f"Choose clamp or {exclusive}. Clamping needs inclusive limits."
+            )
+        if marker.ge is marker.le is None:
+            raise ValueError("Supply a minimum or maximum with clamp=True.")
+        object.__setattr__(marker, "clamp", (marker.ge, marker.le))
+        object.__setattr__(marker, "ge", None)
+        object.__setattr__(marker, "le", None)
+    if marker._has_endpoints:
+        if marker.bounds is not None or marker.clamp is not None:
+            setting = "bounds" if marker.bounds is not None else "clamp"
+            endpoint = next(
+                key
+                for key, value in (
+                    ("minimum", minimum),
+                    ("maximum", maximum),
+                    ("ge", marker.ge),
+                    ("gt", marker.gt),
+                    ("le", marker.le),
+                    ("lt", marker.lt),
+                )
+                if value is not None
+            )
+            raise ValueError(f"Choose {setting} or {endpoint}, not both.")
+        if marker.ge is not None and marker.gt is not None:
+            raise ValueError("Choose ge or gt for the lower bound.")
+        if marker.le is not None and marker.lt is not None:
+            raise ValueError("Choose le or lt for the upper bound.")
+        low = marker.ge if marker.gt is None else marker.gt
+        high = marker.le if marker.lt is None else marker.lt
+        _validate_limits((low, high), "bounds")
+        if low == high and (marker.gt is not None or marker.lt is not None):
+            raise ValueError("No value satisfies these bounds.")
+    if marker.bounds is not None:
+        _validate_limits(marker.bounds, "bounds")
+        if marker.clamp is not None:
+            raise ValueError("Choose bounds to reject values or clamp to adjust them.")
+    if marker.clamp is not None:
+        _validate_limits(marker.clamp, "clamp")
+
+
+def _input_metadata(marker, minimum, maximum):
     if marker.lazy is not None and type(marker.lazy) is not bool:
         raise TypeError("Use a boolean lazy setting.")
     if type(marker.show_in_errors) is not bool:
@@ -75,8 +210,7 @@ def _input_metadata(marker):
             _validate_hook(hook)
     if marker.parser is not None and (marker.formats or not marker.case_sensitive):
         raise ValueError("Use one CLI converter per parameter.")
-    if marker.clamp is not None:
-        _validate_limits(marker.clamp, "clamp")
+    _numeric_limits(marker, minimum, maximum)
     if any(
         type(value) is not bool
         for value in (
@@ -122,6 +256,12 @@ def _input_metadata(marker):
             r"[A-Za-z0-9_.-]+(?:[/:][A-Za-z0-9_.-]+)*", word
         ):
             raise ValueError("Supply simple public suggestion words.")
+    if marker.on_suggest is not None:
+        _suggestion_inputs(marker.on_suggest)
+        if not marker.suggest or getattr(marker, "trace_suggestions", False):
+            raise ValueError(
+                "Use on_suggest with public suggestions and without trace_suggestions."
+            )
     object.__setattr__(marker, "suggest", tuple(marker.suggest))
     if type(marker.formats) is not tuple or any(
         type(fmt) is not str or not fmt for fmt in marker.formats
@@ -129,8 +269,25 @@ def _input_metadata(marker):
         raise ValueError("Use a tuple of nonempty date formats.")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Endpoints:
+    """Accept inclusive count limits and the endpoint names used by Range."""
+
+    minimum: InitVar[int | float | None] = None
+    maximum: InitVar[int | float | None] = None
+
+    ge: int | float | None = None
+    gt: int | float | None = None
+    le: int | float | None = None
+    lt: int | float | None = None
+
+    @property
+    def _has_endpoints(self):
+        return not (self.ge is self.gt is self.le is self.lt is None)
+
+
 @dataclass(frozen=True, slots=True)
-class Option:
+class Option(_Endpoints):
     """Make a parameter a named option. Set names to replace the generated spelling."""
 
     short: str | None = None
@@ -157,7 +314,7 @@ class Option:
     metavar: str | None = None
     default_label: str | None = None
     case_sensitive: bool = True
-    clamp: _Limits | None = None
+    clamp: _Limits | bool | None = None
     default_factory: Callable[[], object] | None = None
     parser: Callable[[str], object] | None = None
     panel: str | None = None
@@ -177,6 +334,8 @@ class Option:
     check_before_version: bool = False
     trace_suggestions: bool = False
     suggest_stem: str | None = None
+    bounds: _Limits | None = None
+    on_suggest: Callable[..., None] | None = None
 
     @property
     def negative_names(self):
@@ -187,12 +346,19 @@ class Option:
         return (self.negative,)
 
     def check_group(self, key):
-        if self.group or self.exclusive or self.implicit is not None or self.choices:
-            raise ValueError(
-                f"{key}: standalone option settings cannot be used in a group. Use short, aliases or Literal."
-            )
+        for setting in STANDALONE_ONLY_OPTION_FIELDS:
+            value = getattr(self, setting)
+            if (setting == "implicit" and value is not None) or (
+                setting != "implicit" and value
+            ):
+                raise ValueError(
+                    f"{key}: standalone option settings cannot be used in a group. Use short, aliases or Literal."
+                )
 
-    def __post_init__(self):
+    def check_standalone(self, key):
+        _check_standalone_fields(self, key, STANDALONE_OPTION_FIELDS)
+
+    def __post_init__(self, minimum, maximum):
         if type(self.check_before_version) is not bool:
             raise TypeError("Use a boolean check_before_version setting.")
         if self.check_before_version and self.check is None:
@@ -221,9 +387,10 @@ class Option:
             raise ValueError("Use exact names or short and aliases.")
         if any(
             not re.fullmatch(r"-[A-Za-z]|--[A-Za-z][A-Za-z0-9-]*", name)
+            and not _SLASH_FLAG.fullmatch(name)
             for name in self.names
         ):
-            raise ValueError("Use short or long flags such as -n or --number.")
+            raise ValueError("Use flags such as -n, --number or /number.")
         if (
             self.default is not UNSET
             and self.default is not None
@@ -232,7 +399,7 @@ class Option:
             raise TypeError("Use a scalar or None for an option default.")
         if len(set(self.names)) != len(self.names):
             raise ValueError("Use distinct option names.")
-        _input_metadata(self)
+        _input_metadata(self, minimum, maximum)
         if type(self.count) is not bool:
             raise TypeError("Use count=True for a repeatable switch.")
         if self.count and (
@@ -287,7 +454,7 @@ class Option:
 
 
 @dataclass(frozen=True, slots=True)
-class Argument:
+class Argument(_Endpoints):
     """Describe a positional parameter and optional environment fallbacks."""
 
     help: str = ""
@@ -305,7 +472,7 @@ class Argument:
     metavar: str | None = None
     default_label: str | None = None
     case_sensitive: bool = True
-    clamp: _Limits | None = None
+    clamp: _Limits | bool | None = None
     default_factory: Callable[[], object] | None = None
     parser: Callable[[str], object] | None = None
     panel: str | None = None
@@ -315,9 +482,28 @@ class Argument:
     empty_is_false: bool = False
     show_in_errors: bool = False
     lazy: bool | None = None
+    bounds: _Limits | None = None
+    suggest_files: bool = False
+    on_suggest: Callable[..., None] | None = None
+    # Diagnose this mistake once the parameter name is available. Neither
+    # Annotated's cache nor a public error should retain the supplied value.
+    default: InitVar[Never] = field(default=UNSET, kw_only=True)
+    _has_default: bool = field(default=False, init=False, repr=False)
 
-    def __post_init__(self):
-        _input_metadata(self)
+    def check_standalone(self, key):
+        if self._has_default:
+            raise TypeError(f"{key}: Argument cannot declare a default.")
+        _check_standalone_fields(self, key, SHARED_ARGUMENT_FIELDS)
+
+    def __post_init__(self, minimum, maximum, default):
+        object.__setattr__(self, "_has_default", default is not UNSET)
+        _input_metadata(self, minimum, maximum)
+        if type(self.suggest_files) is not bool:
+            raise TypeError("Use a boolean suggest_files setting.")
+        if self.suggest_files and (self.path or self.exists or self.suggest):
+            raise ValueError(
+                "Choose suggest_files, path checks or explicit suggestions."
+            )
         if type(self.empty_is_false) is not bool:
             raise TypeError("Use a boolean empty_is_false setting.")
         if self.empty_is_false and self.parser is not None:
@@ -350,23 +536,36 @@ def _input_decorator(markers):
     return decorate
 
 
+@overload
+def option(name: _Function, /) -> _Function: ...
+
+
+@overload
 def option(
     name: str | None = None, *flags: str, **settings
-) -> Callable[[_Function], _Function]:
+) -> Callable[[_Function], _Function]: ...
+
+
+def option(
+    name: str | _Function | None = None, *flags: str, **settings
+) -> _Function | Callable[[_Function], _Function]:
     """Declare exact flags. Omit the parameter name for a single input.
 
     Use "--force" for a single spelling, "--accept/--reject" for a
     boolean pair or "/--demo" to expose only the negative switch.
+    An exact slash option such as "/last-name" names the last_name input.
     For named inputs, option("in_prod", "--demo", positive=False) also
     declares a negative-only switch.
     """
+    if inspect.isfunction(name) and not flags and not settings:
+        return option()(name)
     inferred = isinstance(name, str) and name.startswith(("-", "/"))
     if inferred:
         flags = (name, *flags)
-        name = None
+        name = name[1:].replace("-", "_") if _SLASH_FLAG.fullmatch(name) else None
     if not all(isinstance(flag, str) for flag in flags):
         raise TypeError("Supply each flag as a string.")
-    paired = any("/" in flag for flag in flags)
+    paired = any("/" in flag and not _SLASH_FLAG.fullmatch(flag) for flag in flags)
     if inferred or paired:
         if settings.keys() & {"names", "short", "aliases", "positive", "negative"}:
             raise TypeError("Use only the positional flags to declare these spellings.")
@@ -409,52 +608,58 @@ def option(
     return _input_decorator({name: Option(**settings)})
 
 
-def prompts(**labels: str) -> Callable[[_Function], _Function]:
-    """Label several public CLI options. Use option for hidden input."""
+@overload
+def prompts(**labels: str) -> Callable[[_Function], _Function]: ...
+
+
+@overload
+def prompts(
+    name: str, label: str, /, *, hide_input: bool = False, confirmation: bool = False
+) -> Callable[[_Function], _Function]: ...
+
+
+def prompts(*args, **labels) -> Callable[[_Function], _Function]:
+    """Label public options, or give one name and label with explicit prompt settings."""
     from ._signatures import _hide_default
 
+    settings = {}
+    if args:
+        if len(args) != 2 or not isinstance(args[0], str):
+            raise ValueError("Supply a parameter name and prompt label.")
+        if labels.keys() - {"hide_input", "confirmation"} or any(
+            type(value) is not bool for value in labels.values()
+        ):
+            raise ValueError("Use booleans for hide_input and confirmation only.")
+        settings, labels = labels, {args[0]: args[1]}
     if not labels:
         raise ValueError("Supply at least one prompt label.")
     for name, label in labels.items():
-        if _hide_default(name):
-            raise ValueError(
-                f"{name}: use option with hide_input=True for sensitive input."
-            )
+        if _hide_default(name) and not settings.get("hide_input"):
+            raise ValueError(f"{name}: use hide_input=True for sensitive input.")
         if type(label) is not str or not label.strip() or not label.isprintable():
             raise ValueError(f"{name}: use a printable, single-line prompt label.")
     return _input_decorator(
-        {name: Option(prompt=label) for name, label in labels.items()}
+        {name: Option(prompt=label, **settings) for name, label in labels.items()}
     )
 
 
-def argument(name: str | None = None, **settings) -> Callable[[_Function], _Function]:
+@overload
+def argument(name: _Function, /) -> _Function: ...
+
+
+@overload
+def argument(
+    name: str | None = None, **settings
+) -> Callable[[_Function], _Function]: ...
+
+
+def argument(
+    name: str | _Function | None = None, **settings
+) -> _Function | Callable[[_Function], _Function]:
     """Describe a positional CLI input without changing the Python signature."""
+    if inspect.isfunction(name) and not settings:
+        return argument()(name)
     return _input_decorator({name: Argument(**settings)})
-
-
-_PUBLIC_CHOICE = object()
-
-
-def show_in_errors(*names: str) -> Callable[[_Function], _Function]:
-    """Include rejected command-line choices for these public parameters only."""
-    if (
-        not names
-        or any(type(name) is not str for name in names)
-        or len(set(names)) != len(names)
-    ):
-        raise ValueError("Name each public choice parameter once.")
-    return _input_decorator(dict.fromkeys(names, _PUBLIC_CHOICE))
-
-
-def show_argument_default(
-    name: str | None = None, *, help: str = "", **settings
-) -> Callable[[_Function], _Function]:
-    """Request a public positional default in help, subject to normal redaction."""
-    if not isinstance(help, str):
-        raise TypeError("Supply argument help as a string.")
-    if help == "{default}" or help.endswith(" {default}"):
-        raise ValueError("Omit the trailing {default} with show_argument_default.")
-    return argument(name, help=help + " {default}" if help else "{default}", **settings)
 
 
 @dataclass(frozen=True, slots=True)

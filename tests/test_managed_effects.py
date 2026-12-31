@@ -23,10 +23,14 @@ class Checkout(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         shutil.copytree(EXAMPLE, self.root, dirs_exist_ok=True)
-        self.enterContext(patch.dict(sys.modules))
+        # Restore only the two fixture imports. Rolling back dependency imports
+        # can leave SDK models referencing a different Pydantic class.
         self.enterContext(patch.object(sys, "path", [str(self.root), *sys.path]))
         for name in ("app", "gateway"):
-            sys.modules.pop(name, None)
+            if name in sys.modules:
+                self.addCleanup(sys.modules.__setitem__, name, sys.modules.pop(name))
+            else:
+                self.addCleanup(sys.modules.pop, name, None)
         import app
 
         self.app = app
