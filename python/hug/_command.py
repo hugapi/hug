@@ -420,6 +420,8 @@ class Command:
         raise SystemExit(2)
 
     def _switch(self, word):
+        if word.startswith("/"):
+            return word.partition("=")[0] in self.flags
         if (
             not word.startswith("-")
             or word == "-"

@@ -13,6 +13,7 @@ from ._unset import UNSET
 
 _PYDANTIC_DATETIME = object()
 PydanticDatetime = Annotated[datetime, _PYDANTIC_DATETIME]
+_SLASH_FLAG = re.compile(r"/[A-Za-z][A-Za-z0-9-]*")
 
 # Detect declarations made outside the defining module without retaining
 # applications or adding attributes to ordinary library functions. Only
@@ -221,9 +222,10 @@ class Option:
             raise ValueError("Use exact names or short and aliases.")
         if any(
             not re.fullmatch(r"-[A-Za-z]|--[A-Za-z][A-Za-z0-9-]*", name)
+            and not _SLASH_FLAG.fullmatch(name)
             for name in self.names
         ):
-            raise ValueError("Use short or long flags such as -n or --number.")
+            raise ValueError("Use flags such as -n, --number or /number.")
         if (
             self.default is not UNSET
             and self.default is not None
@@ -357,16 +359,17 @@ def option(
 
     Use "--force" for a single spelling, "--accept/--reject" for a
     boolean pair or "/--demo" to expose only the negative switch.
+    An exact slash option such as "/last-name" names the last_name input.
     For named inputs, option("in_prod", "--demo", positive=False) also
     declares a negative-only switch.
     """
     inferred = isinstance(name, str) and name.startswith(("-", "/"))
     if inferred:
         flags = (name, *flags)
-        name = None
+        name = name[1:].replace("-", "_") if _SLASH_FLAG.fullmatch(name) else None
     if not all(isinstance(flag, str) for flag in flags):
         raise TypeError("Supply each flag as a string.")
-    paired = any("/" in flag for flag in flags)
+    paired = any("/" in flag and not _SLASH_FLAG.fullmatch(flag) for flag in flags)
     if inferred or paired:
         if settings.keys() & {"names", "short", "aliases", "positive", "negative"}:
             raise TypeError("Use only the positional flags to declare these spellings.")

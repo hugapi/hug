@@ -67,6 +67,7 @@ __all__ = [
     "context_factory",
     "count",
     "debug",
+    "debug_with_context",
     "default_input_format",
     "default_output_format",
     "delete",
@@ -318,6 +319,7 @@ if TYPE_CHECKING:
     from ._commands import CliRunner as CliRunner
     from ._commands import ParameterConflict as ParameterConflict
     from ._commands import debug as debug
+    from ._commands import debug_with_context as debug_with_context
     from ._commands import run as run
     from ._commands import run_args as run_args
     from ._commands import run_public_choices as run_public_choices
@@ -472,6 +474,7 @@ else:
             "CliRunner",
             "ParameterConflict",
             "debug",
+            "debug_with_context",
             "run",
             "run_args",
             "run_public_choices",

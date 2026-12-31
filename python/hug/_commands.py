@@ -125,22 +125,27 @@ def _literal_parameter(param):
     return get_origin(annotation) is Literal
 
 
+def _private_input(key, option):
+    if _hide_default(key):
+        return True
+    if option is None:
+        return False
+    return any(
+        _hide_default(name.removeprefix("/").replace("-", "_"))
+        for name in (*option.names, *option.aliases, *option.negative_names)
+    )
+
+
 def _public_hint(key, option):
     return not (
         option.hidden
         or option.hide_input
         or option.confirmation
         or not option.show_choices
-        or _hide_default(key)
+        or _private_input(key, option)
         or any(
             _hide_default(name.replace("-", "_"))
-            for name in (
-                *option.names,
-                *option.aliases,
-                *option.negative_names,
-                *_env_names(option.env),
-                *getattr(option, "sources", ()),
-            )
+            for name in (*_env_names(option.env), *getattr(option, "sources", ()))
         )
     )
 
@@ -1292,19 +1297,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         before_version = hint and hint.check_before_version
         trace = hint and hint.trace_suggestions
         if (show_extra or show_value or before_version or trace) and (
-            _hide_default(key)
-            or (
-                hint
-                and (
-                    hint.hidden
-                    or hint.hide_input
-                    or not hint.show_choices
-                    or any(
-                        _hide_default(flag.replace("-", "_"))
-                        for flag in (*hint.names, *hint.aliases, *hint.negative_names)
-                    )
-                )
-            )
+            _private_input(key, hint)
+            or (hint and (hint.hidden or hint.hide_input or not hint.show_choices))
         ):
             setting = "show_extra" if show_extra else "show_in_errors"
             if before_version:
@@ -1474,7 +1468,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 or hint.format
                 or choices
                 or hint.hide_input
-                or _hide_default(key)
+                or _private_input(key, hint)
             ):
                 raise _Usage(
                     f"{key}: only public free-text options accept suggestions."
@@ -1744,11 +1738,7 @@ def _public_default(param, option, conversion):
     """Only show declared, literal data. Never stringify application objects."""
     if (
         param is None
-        or _hide_default(param.name)
-        or any(
-            _hide_default(flag.replace("-", "_"))
-            for flag in (*option.names, *option.aliases)
-        )
+        or _private_input(param.name, option)
         or option.hide_input
         or not option.show_choices
         or option.default_factory is not None
@@ -1974,12 +1964,12 @@ def _labels(
             and choices
             and option.show_choices
             and type(default) is str
-            and not _hide_default(key)
+            and not _private_input(key, option)
             and not option.hide_input
         ):
             label += " [default: " + _choice_label([default]) + "]"
         elif (
-            not _hide_default(key)
+            not _private_input(key, option)
             and not option.hide_input
             and (default is None or type(default) in (int, float, bool))
         ):
@@ -2231,7 +2221,7 @@ def _passthrough_args(args, fields, options, aliases):
     words = []
     for arg in args[:stop]:
         name, equals, value = arg.partition("=")
-        if name.startswith("--"):
+        if name.startswith(("--", "/")):
             if aliases.get(name, name) in switches:
                 flags.append(arg)
                 continue
@@ -2251,7 +2241,9 @@ def _passthrough_args(args, fields, options, aliases):
 
 
 def _expand(arg, aliases, switches):
-    if arg.startswith("--"):
+    # Resolve only explicitly declared slash spellings. A path cannot be
+    # a cluster or a value attached to a shorter slash option.
+    if arg.startswith(("--", "/")):
         name, equals, value = arg.partition("=")
         canonical = aliases.get(name, name)
         if canonical is None:
@@ -2576,7 +2568,7 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
                 conversion = conversions.get(key)
                 if isinstance(conversion, _Scalar) and conversion.choices:
                     values = conversion.choices
-                if not option.hide_input and not _hide_default(key):
+                if not option.hide_input and not _private_input(key, option):
                     if kind in ("str", "strings") and values and option.show_choices:
                         choices = [v for v in values if inert(v)]
                         if choices and not option.case_sensitive:
@@ -2705,7 +2697,9 @@ def _split_root(args, plan, aliases, options):
     for counter in _counters(options):
         flags[counter] = True
     index = 0
-    while index < len(args) and args[index].startswith("-"):
+    while index < len(args) and (
+        args[index].startswith("-") or args[index].partition("=")[0] in aliases
+    ):
         if args[index] in ("--help", "-h"):
             break
         flag, equals, _ = _expand(args[index], aliases, switches)[-1].partition("=")
@@ -3288,19 +3282,17 @@ def _program_name():
 def _check_debug_fields(names, fields, options):
     public = {field[0] for field in fields}
     for name in names:
-        if name not in public or _hide_default(name):
-            raise _Usage("Only public command inputs may be shown in a traceback.")
         marker = options.get(name)
+        if name not in public or _private_input(name, marker):
+            raise _Usage("Only public command inputs may be shown in a traceback.")
         if marker is None:
             continue
-        flags = (*marker.names, *marker.aliases, *marker.negative_names)
         if (
             marker.hidden
             or marker.hide_input
             or not marker.show_choices
             or marker.env
             or getattr(marker, "sources", ())
-            or any(_hide_default(flag.replace("-", "_")) for flag in flags)
         ):
             raise _Usage("Only public command inputs may be shown in a traceback.")
 
@@ -3800,6 +3792,15 @@ def run(command, /) -> Never:
     if not inspect.isfunction(command) and not isinstance(command, Group):
         raise TypeError("Pass a Python function or a Group to hug.run.")
     raise SystemExit(main(command))
+
+
+def debug_with_context(command, /) -> Never:
+    """Debug a trusted script and include one preceding handler source line.
+
+    The extra line may contain sensitive code or comments. Local values
+    remain private. Use debug() to show just the failing line.
+    """
+    debug(command, context=1)
 
 
 def debug(

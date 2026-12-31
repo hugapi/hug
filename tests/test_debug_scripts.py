@@ -11,7 +11,7 @@ import hug
 
 
 class DebugScripts(unittest.TestCase):
-    def invoke(self, fn, *argv, status=1, **settings):
+    def invoke(self, fn, *argv, status=1, with_context=False, **settings):
         out, err = io.StringIO(), io.StringIO()
         hook = sys.excepthook
         with (
@@ -21,7 +21,10 @@ class DebugScripts(unittest.TestCase):
             redirect_stderr(err),
             self.assertRaises(SystemExit) as stopped,
         ):
-            hug.debug(fn, **settings)
+            if with_context:
+                hug.debug_with_context(fn)
+            else:
+                hug.debug(fn, **settings)
         self.assertIs(sys.excepthook, hook)
         self.assertEqual(stopped.exception.code, status, err.getvalue())
         return out.getvalue(), err.getvalue()
@@ -78,6 +81,7 @@ class DebugScripts(unittest.TestCase):
             raise ValueError("stop")
 
         err = self.invoke(fail, context=1)[1]
+        self.assertEqual(self.invoke(fail, with_context=True)[1], err)
         self.assertIn("Public explanation", err)
         self.assertNotIn("Private neighboring", err)
         self.assertNotIn("Public explanation", self.invoke(fail)[1])

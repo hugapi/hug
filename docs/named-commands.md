@@ -328,6 +328,12 @@ the generated long one. When there is exactly one parameter, you can
 omit its name, as in `@hug.option(prompt="Email")`. Give the name when
 adding a second parameter.
 
+For a slash spelling, `@hug.option("/last-name")` selects the Python
+parameter `last_name` and accepts `/last-name Roe` or `/last-name=Roe`.
+It replaces the generated `--last-name`. Only an exact declared option
+matches, so `/last-name/data` remains a path. Use `--` before positional
+paths that would otherwise match an option.
+
 These decorators return the original function. They neither register
 a command nor alter its Python defaults. `greet("Ada")` always uses
 `"guest"`. The CLI reads `TEAM_PROFILE` when no option was supplied.
@@ -1462,7 +1468,9 @@ Hug rejects hidden, masked, sensitive and environment-backed inputs before
 dispatch. It only displays simple built-in scalar values in the first
 handler frame. This does not sanitize the source line or exception message.
 
-Use `context=1` to include the preceding source line in the handler.
+Use `hug.debug_with_context(main)` to include one preceding handler line.
+This is equivalent to `hug.debug(main, context=1)`. Check that line for
+private data before sharing a traceback.
 Larger counts may reveal other code or comments. The default is zero.
 Use `full=True` to include the script call and dispatch frames. With Rich
 installed, Hug styles the selected lines. Without it the same information

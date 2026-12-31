@@ -1055,12 +1055,127 @@ class CompactSwitches(unittest.TestCase):
             self.assertNotIn("private", result.stderr)
             self.assertEqual(result.stdout, "")
 
+    def test_exact_slash_spelling_with_hidden_and_negative_options(self):
+        seen = []
+
+        @hug.cli(env_prefix="TEST")
+        @hug.option("name", hidden=True)
+        @hug.option("/last-name", default_label="Mr. Doe")
+        @hug.option("in_prod", "/--demo")
+        def hello(name: str = "John", last_name: str = "Doe", in_prod: bool = True):
+            seen.append((name, last_name, in_prod))
+
+        runner = hug.CliRunner(hello)
+        help_text = runner.invoke(["--help"]).stdout
+        for text in ("/last-name", "Mr. Doe", "TEST_LAST_NAME", "--demo"):
+            self.assertIn(text, help_text)
+        for text in ("--last-name", "--name", "TEST_NAME", "John"):
+            self.assertNotIn(text, help_text)
+        for argv in (["--last-name", "Roe"], ["/last-name"], ["/last-name/child"]):
+            result = runner.invoke(argv)
+            self.assertEqual(result.exit_code, 2, result)
+        self.assertEqual(seen, [])
+        hello()
+        for argv, expected in (
+            ([], ("Jane", "Smith", True)),
+            (["/last-name", "Roe", "--demo"], ("Jane", "Roe", False)),
+            (["/last-name=Roe"], ("Jane", "Roe", True)),
+        ):
+            result = runner.invoke(
+                argv, env={"TEST_NAME": "Jane", "TEST_LAST_NAME": "Smith"}
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(seen.pop(), expected)
+        self.assertEqual(seen, [("John", "Doe", True)])
+
+    def test_slash_options_do_not_consume_paths_or_terminated_words(self):
+        seen = []
+
+        def show(
+            path: Annotated[str, hug.Argument()],
+            value: Annotated[str, hug.Option(names=("/a",))] = "default",
+        ):
+            seen.append((path, value))
+
+        runner = hug.CliRunner(show)
+        command = hug.Command(show)
+        for args, expected in (
+            (["/absolute"], ("/absolute", "default")),
+            (["/a/child"], ("/a/child", "default")),
+            (["/a", "/tmp/value", "/absolute"], ("/absolute", "/tmp/value")),
+            (["/a=/tmp/value", "/a/child"], ("/a/child", "/tmp/value")),
+            (["--", "/a"], ("/a", "default")),
+            (["--", "/a=value"], ("/a=value", "default")),
+        ):
+            result = runner.invoke(args)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(command.main(args), 0)
+            self.assertEqual(seen, [expected, expected])
+            seen.clear()
+
+    def test_only_declared_slash_options_select_a_root_flag(self):
+        seen = []
+
+        @hug.option("/profile")
+        def setup(profile: str = "default"):
+            seen.append(profile)
+
+        app = hug.commands(setup)
+
+        @app.cli
+        def read(path: str):
+            seen.append(path)
+
+        runner = hug.CliRunner(app)
+        for args in (["/profile", "work"], ["/profile=work"]):
+            result = runner.invoke([*args, "read", "/profile/child"])
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(seen, ["work", "/profile/child"])
+            seen.clear()
+        result = runner.invoke(["read", "--", "/profile"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(seen, ["default", "/profile"])
+
+    def test_private_flag_names_protect_neutrally_named_parameters(self):
+        for flag in ("/key", "--key"):
+            with self.subTest(flag=flag):
+
+                @hug.option("value", flag, help="Access {default}")
+                def number(value: int = 24680):
+                    self.fail("help must not call the handler")
+
+                result = hug.test.invoke(number, "--help")
+                self.assertEqual(result.exit_code, 0, result)
+                self.assertIn(flag, result.stdout)
+                self.assertNotIn("24680", result.stdout)
+
+                @hug.option("value", flag)
+                def choose(value: Literal["red", "blue"] = "red"):
+                    self.fail("completion must not call the handler")
+
+                result = hug.test.invoke(choose, "--completion", "bash")
+                self.assertEqual(result.exit_code, 0, result)
+                self.assertIn(flag, result.stdout)
+                self.assertNotIn('"blue"', result.stdout)
+
+                @hug.option("value", flag, show_in_errors=True)
+                def invalid(value: Literal["red", "blue"]):
+                    self.fail("invalid declaration must stop dispatch")
+
+                result = hug.test.invoke(invalid, flag, "private-canary")
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertIn("public command-line input", result.stderr)
+                self.assertNotIn("private-canary", result.stderr)
+
     def test_invalid_spellings(self):
         for flags in (
             ("--force/",),
             ("--force//--disable",),
             ("--force/--disable/",),
             ("/",),
+            ("/path/to",),
+            ("/path=value",),
+            ("//path",),
             ("--force/--disable", "-f"),
             ("/--demo", "-f/-F"),
             ("--force/--force",),
