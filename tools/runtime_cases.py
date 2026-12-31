@@ -192,7 +192,9 @@ def terminal():
         )
 
     def tasks(state):
-        return ui.checkbox("Task", state.get("checked", False), state.update, key="task")
+        return ui.checkbox(
+            "Task", state.get("checked", False), state.update, key="task"
+        )
 
     session = ui.session(tasks, state=dict)
     view = View(session)
