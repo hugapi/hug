@@ -57,6 +57,7 @@ def invoke(
     color=False,
     overrides=None,
     capture_fds=False,
+    positional_collections=False,
 ):
     """Run a trusted function or group once, passing each CLI word separately.
 
@@ -67,7 +68,12 @@ def invoke(
 
     if not all(isinstance(arg, str) for arg in args):
         raise TypeError("Pass each CLI argument as a string. Use *argv for a list.")
-    return CliRunner(command, overrides=overrides, capture_fds=capture_fds).invoke(
+    return CliRunner(
+        command,
+        overrides=overrides,
+        capture_fds=capture_fds,
+        positional_collections=positional_collections,
+    ).invoke(
         args,
         input=input,
         env=env,

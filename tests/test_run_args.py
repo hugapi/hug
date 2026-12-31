@@ -55,6 +55,9 @@ class RunArgs(unittest.TestCase):
         result = runner.invoke(["a", "b", "title"])
         self.assertEqual((result.exit_code, result.stdout), (0, "title a\n"))
         self.assertEqual(runner.invoke(["title"]).exit_code, 2)
+        once = hug.test.invoke(show, "a", "b", "title", positional_collections=True)
+        self.assertEqual((once.exit_code, once.stdout), (0, "title a\n"))
+        self.assertEqual(hug.test.invoke(show, "a", "b", "title").exit_code, 2)
         self.assertEqual(hug.CliRunner(show).invoke(["a", "b", "title"]).exit_code, 2)
         with self.assertRaises(TypeError):
             hug.CliRunner(hug.commands(), positional_collections=True)

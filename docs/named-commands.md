@@ -369,7 +369,9 @@ Use a keyword-only parameter or an explicit option for repeated flags.
 Two positional collections of variable length are ambiguous and fail
 before the function runs. The choice applies only to this invocation.
 Use `hug.CliRunner(show, positional_collections=True)` in tests of this
-entry point. A runner with no setting uses normal `hug.run` rules.
+entry point. For a single call, use
+`hug.test.invoke(show, "a.txt", "Report", positional_collections=True)`.
+A runner with no setting uses normal `hug.run` rules.
 
 Use a homogeneous fixed tuple,
 such as `names: tuple[str, str, str]`, to require an exact count. A list
