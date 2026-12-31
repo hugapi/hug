@@ -8,6 +8,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
+from ._ui import _check
+
 
 def clusters(text):
     current = ""
@@ -134,6 +136,8 @@ class View:
         self.height = 0
         self.root = None
         self.error = ""
+        self.notice = ""
+        self.too_small = False
         self._accept(session.respond({"action": "open"}))
 
     def _accept(self, reply):
@@ -168,7 +172,7 @@ class View:
         def collect(node):
             key = node["key"]
             if node["kind"] == "clock":
-                self.interval = 1
+                self.interval = min(1, self.interval or 1)
             if node["kind"] == "custom":
                 props = node["props"]
                 name = props["name"]
@@ -221,14 +225,20 @@ class View:
 
     def _activate(self, key, event):
         node = self.controls[key]
-        self.focus = key
-        self.follow = True
         payload = {}
         if node["kind"] == "custom":
             props = node["props"]
             payload = self.widgets[key, props["name"]].key(event, dict(props["values"]))
             if payload is None:
-                return
+                return False
+            try:
+                payload = _check(node["change"], payload)
+            except ValueError:
+                self.notice = "Invalid widget event"
+                return True
+        self.focus = key
+        self.follow = True
+        self.notice = ""
         message = {
             "action": "change",
             "id": key,
@@ -237,6 +247,7 @@ class View:
             "revision": self.root["revision"],
         }
         self._accept(self.session.respond(message))
+        return True
 
     def matches(self):
         return [
@@ -247,7 +258,10 @@ class View:
             )
         ]
 
-    def key(self, key):
+    def key(self, key, *, embedded=False):
+        """True consumes a key, None bubbles to the host, False requests exit."""
+        if self.too_small:
+            return False if key in ("q", "Escape") else None
         if not self.root:
             return False
         if self.query is not None:
@@ -271,6 +285,24 @@ class View:
             self.query = ""
             self.choice = 0
             return True
+        if self.focus:
+            if self.controls[self.focus]["kind"] == "custom":
+                if self._activate(self.focus, key):
+                    return True
+            elif key in ("Enter", " "):
+                return self._activate(self.focus, key)
+        target = self.options.keys.get(key)
+        if target is None:
+            target = next(
+                (
+                    k
+                    for k, n in self.controls.items()
+                    if any(s.casefold() == key.casefold() for s in n["shortcuts"])
+                ),
+                None,
+            )
+        if target in self.controls:
+            return self._activate(target, key)
         if key in ("PageUp", "PageDown"):
             self.top += (-1 if key == "PageUp" else 1) * max(1, self.height - 3)
             self.follow = False
@@ -283,6 +315,10 @@ class View:
             and keys
         ):
             i = keys.index(self.focus)
+            if embedded and (
+                (key == "Tab" and i == len(keys) - 1) or (key == "BackTab" and i == 0)
+            ):
+                return None
             step = -1 if key in ("BackTab", "Left", "Up") else 1
             if key in ("Up", "Down") and self.focus in self.positions:
                 x, y = self.positions[self.focus]
@@ -309,25 +345,9 @@ class View:
                 ]
             self.follow = True
             return True
-        target = self.options.keys.get(key)
-        if target is None:
-            target = next(
-                (
-                    k
-                    for k, n in self.controls.items()
-                    if any(s.casefold() == key.casefold() for s in n["shortcuts"])
-                ),
-                None,
-            )
-        if target in self.controls:
-            self._activate(target, key)
-        elif key in ("q", "Escape"):
+        if key in ("q", "Escape"):
             return False
-        elif self.focus and (
-            key in ("Enter", " ") or self.controls[self.focus]["kind"] == "custom"
-        ):
-            self._activate(self.focus, key)
-        return True
+        return None
 
     def click(self, x, y):
         for left, row, size, key, event in reversed(self.hits):
@@ -425,7 +445,8 @@ class View:
         self.hits = []
         self.height = height
         canvas = Canvas(width, height, self.ascii_only)
-        if not self.root or height < 4 or width < 10:
+        self.too_small = height < 4 or width < 10
+        if not self.root or self.too_small:
             canvas.write(0, 0, self.error or "Resize")
             return canvas.spans
         self.now = time.monotonic()
@@ -478,6 +499,16 @@ class View:
             for x, y, size, k, event in self.regions
             if 1 <= y + dy < height - 1
         ]
-        hint = " ".join(self.controls.get(self.focus, {}).get("shortcuts", []))
-        canvas.write(0, height - 1, " F1 Find  Tab Move  q Quit  " + hint, "accent")
+        hint = " ".join(
+            [
+                *self.controls.get(self.focus, {}).get("shortcuts", []),
+                *(k for k, v in self.options.keys.items() if v == self.focus),
+            ]
+        )
+        canvas.write(
+            0,
+            height - 1,
+            self.notice or " F1 Find  Tab Move  q Quit  " + hint,
+            "accent",
+        )
         return canvas.spans

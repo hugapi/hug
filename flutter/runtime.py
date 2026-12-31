@@ -2306,7 +2306,8 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
                     "Install matching hug[ui] wheels with component version 1."
                 )
             session.terminal_options = getattr(view, "__hug_terminal__", None)
-            session.windows = hug.ui.windows(view, state=binding.function.__hug_state__)
+            factory = hug.ui.session if session.widget_host == "tui" else hug.ui.windows
+            session.windows = factory(view, state=binding.function.__hug_state__)
             return
         if params:
             raise Unsupported(

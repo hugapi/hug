@@ -2,8 +2,13 @@
 
 import asyncio
 import importlib.util
+import os
 import runpy
+import select
+import subprocess
 import sys
+import termios
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -80,6 +85,68 @@ class Components(unittest.TestCase):
         app.key("Enter")
         self.assertIn("Choose a ritual to start", labels(app))
 
+    def test_paste_is_text_even_in_masked_input(self):
+        source = """
+import curses
+from hug.tui import Screen
+
+def ask(window):
+    screen=Screen(window)
+    assert screen.ask("Note",limit=5)=="abcde"
+    assert screen.ask("Token",secret=True)=="synthetic"
+    assert screen.ask("Lines")=="one\\ntwo"
+curses.wrapper(ask)
+"""
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        termios.tcsetwinsize(slave, (24, 80))
+        before = termios.tcgetattr(slave)
+        with subprocess.Popen(
+            [sys.executable, "-I", "-c", source],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            env={"TERM": "xterm-256color", "LC_ALL": "C.UTF-8"},
+        ) as child:
+            try:
+                transcript = b""
+                for prompt, data in [
+                    (b"Note", b"\x1b[200~ab\rcdef\x1b[201~\r"),
+                    (b"Masked", b"\x1b[200~synthetic\x1b[201~\r"),
+                    (b"Lines", b"one\x1bOStwo\r"),
+                ]:
+                    deadline = time.monotonic() + 6
+                    while prompt not in transcript:
+                        self.assertTrue(
+                            select.select(
+                                [master], [], [], max(0, deadline - time.monotonic())
+                            )[0],
+                            transcript,
+                        )
+                        transcript += os.read(master, 65536)
+                    os.write(master, data)
+                self.assertEqual(child.wait(5), 0)
+                self.assertNotIn(b"synthetic", transcript)
+                self.assertEqual(termios.tcgetattr(slave), before)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+
+    def test_focus_wins_and_only_handled_input_is_consumed(self):
+        app = self.open(self.calc, tui.Options(vim=True, keys={"j": "7"}))
+        app.frame(40, 16)
+        self.assertIsNone(app.key("s", embedded=True))
+        self.assertIsNone(app.key("BackTab", embedded=True))
+        app.key("j")
+        app.key("Enter")
+        self.assertIn("77", labels(app))
+        app.frame(9, 3)
+        self.assertIsNone(app.key("Enter"))
+        self.assertIn("77", labels(app))
+        app.key("End")
+        self.assertIsNone(app.key("Tab", embedded=True))
+
     def test_one_accepted_revision(self):
         session = ui.session(self.calc)
         self.addCleanup(session.close)
@@ -142,8 +209,9 @@ class Components(unittest.TestCase):
             def change(x):
                 state.append(x)
 
-            return ui.custom(
-                extension, {"x": sum(state)}, key="meter", on_change=change
+            return ui.column(
+                ui.custom(extension, {"x": sum(state)}, key="meter", on_change=change),
+                ui.clock(),
             )
 
         painter = Mock(interval=0.3)
@@ -160,26 +228,56 @@ class Components(unittest.TestCase):
         self.assertIn("[2J0", labels(app))
         app.click(2, 1)
         self.assertIn("[2J3", labels(app))
+        self.assertEqual(app.interval, 0.3)
+        self.assertTrue(app.key("Left"))
+        self.assertTrue(app.key("q"))
+        painter.key.return_value = {"x": "bad"}
+        self.assertTrue(app.key("+"))
+        self.assertIn("Invalid widget event", labels(app))
+        self.assertIn("[2J9", labels(app))
         app.close()
         painter.close.assert_called_once()
+
+    @unittest.skipUnless(importlib.util.find_spec("rich"), "optional Rich")
+    def test_overlapping_writes(self):
+        from hug.terminal_interop import rich_frame
+
+        canvas = tui.Canvas(10, 1)
+        canvas.write(0, 0, "##########")
+        canvas.write(2, 0, "X")
+        app = Mock()
+        app.frame.return_value = canvas.spans
+        self.assertEqual(rich_frame(app, 10, 1).plain, "##X#######")
 
     @unittest.skipUnless(importlib.util.find_spec("textual"), "optional Textual")
     def test_embedded(self):
         from textual.app import App
+        from textual.widgets import Input
 
         from hug.terminal_interop import textual_view
 
         session = ui.session(self.calc)
 
         class Shell(App):
+            BINDINGS = [("s", "record", "Record")]  # noqa: RUF012
+            recorded = False
+
+            def action_record(self):
+                self.recorded = True
+
             def compose(self):
                 yield textual_view(session)
+                yield Input()
 
         async def run():
             async with Shell().run_test(size=(40, 16)) as pilot:
                 await pilot.press("1", "2", "plus", "3", "equals_sign")
                 await pilot.pause()
                 self.assertIn("15", pilot.app.focused.render().plain)
+                await pilot.press("s", "end", "tab")
+                await pilot.pause()
+                self.assertTrue(pilot.app.recorded)
+                self.assertIsInstance(pilot.app.focused, Input)
 
         asyncio.run(run())
         self.assertEqual(session.respond({"action": "open"}), {"denied": True})

@@ -636,7 +636,11 @@ class Screen:
                     curses.curs_set(1)
             win.refresh()
             try:
-                key = _read(win)
+                key = _read(win, paste_limit=limit - len(text) if editing else 0)
+                if isinstance(key, _Paste):
+                    text = text[:pos] + key.text + text[pos:]
+                    pos += len(key.text)
+                    continue
             except curses.error:
                 continue
             finally:
@@ -705,7 +709,7 @@ class Screen:
                     return "session" if remember else "once"
                 return text if editing else text.lower() == "yes"
             if key in (curses.KEY_BACKSPACE, "\b", "\x7f") and pos:
-                start = pos - len(list(clusters(text[:pos]))[-1])
+                start = max(0, pos - len(list(clusters(text[:pos]))[-1]))
                 text = text[:start] + text[pos:]
                 pos = start
             elif key == curses.KEY_DC:
@@ -718,9 +722,9 @@ class Screen:
             elif key in (curses.KEY_END, "\x05"):
                 pos = len(text)
             elif key == curses.KEY_LEFT:
-                pos -= len(list(clusters(text[:pos]))[-1]) if pos else 0
+                pos = max(0, pos - len(list(clusters(text[:pos]))[-1])) if pos else 0
             elif key == curses.KEY_RIGHT:
-                pos += len(next(clusters(text[pos:]), ""))
+                pos = min(len(text), pos + len(next(clusters(text[pos:]), "")))
             elif key == curses.KEY_F4 and editing and not secret and len(text) < limit:
                 text = text[:pos] + "\n" + text[pos:]
                 pos += 1
@@ -1659,7 +1663,12 @@ class Application:
         self.jump = node["id"]
 
 
-def _read(window, delay=1000):
+class _Paste:
+    def __init__(self, text):
+        self.text = text
+
+
+def _read(window, delay=1000, *, paste_limit=0):
     """Drain bracketed paste without treating its contents as commands."""
     key = window.get_wch()
     if key != "\x1b" or not isinstance(window, curses.window):
@@ -1676,18 +1685,25 @@ def _read(window, delay=1000):
             if ch != expected:
                 break
         else:
-            window.timeout(3000)
+            window.timeout(1000)
+            pasted = []
             tail = ""
             while not tail.endswith("\x1b[201~"):
                 try:
                     ch = window.get_wch()
                 except curses.error:
-                    raise KeyboardInterrupt from None
+                    continue
                 if isinstance(ch, str):
+                    if (
+                        len(tail) == 6
+                        and len(pasted) < paste_limit
+                        and tail[0].isprintable()
+                    ):
+                        pasted.append(tail[0])
                     tail = tail[-5:] + ch
-            return curses.KEY_RESIZE
+            return _Paste("".join(pasted)) if paste_limit else curses.KEY_RESIZE
         for part in reversed(pending):
-            curses.unget_wch(part)
+            (curses.ungetch if isinstance(part, int) else curses.unget_wch)(part)
         return key
     finally:
         window.timeout(delay)
@@ -1759,7 +1775,7 @@ def _components(screen, view):
                 return 0
         else:
             key = mapping.get(event, event)
-            if isinstance(key, str) and not view.key(key):
+            if isinstance(key, str) and view.key(key) is False:
                 return 0
 
 

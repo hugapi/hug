@@ -764,6 +764,9 @@ def main(state):
     let before = read();
     assert_eq!(before["page"]["component_version"], 1);
     assert!(!before.to_string().contains("private"));
+    let control = &before["page"]["root"]["children"][1];
+    assert_eq!(control["kind"], "opaque");
+    assert_eq!(control["properties"]["preview_kind"]["value"], "button");
     let revision = before["revision"].as_str().unwrap();
     let edit = [layout::Edit::Text {
         path: vec![0],
