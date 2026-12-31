@@ -1730,11 +1730,18 @@ def _components(screen, view):
             with suppress(curses.error):
                 win.addstr(span.y, span.x, span.text, attr)
         win.refresh()
-        win.timeout(int(view.interval * 1000) if view.interval else -1)
-        try:
-            event = _read(win, int(view.interval * 1000) if view.interval else -1)
-        except curses.error:
-            continue
+        delay = int(view.interval * 1000) if view.interval else 500
+        win.timeout(delay)
+        while True:
+            try:
+                event = _read(win, delay)
+                break
+            except curses.error:
+                # A resize may arrive between painting and entering wget_wch.
+                # Let ncurses consume the pending signal without idle repaints.
+                if view.interval or win.getmaxyx() != (h, w):
+                    event = curses.KEY_RESIZE
+                    break
         if view.error:
             return 1
         if event == curses.KEY_RESIZE:

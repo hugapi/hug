@@ -25,6 +25,8 @@ def clusters(text):
 
 
 def clip(text, limit, ascii_only=False):
+    if isinstance(text, str) and text.isascii() and text.isprintable():
+        return text[:limit], min(limit, len(text))
     result = []
     used = 0
     for part in clusters(text):
@@ -138,6 +140,7 @@ class View:
         root = reply.get("root", {})
         self.hits = []
         self.controls = {}
+        self.positions = {}
         if (
             root.get("kind") != "components"
             or root.get("version") != 1
