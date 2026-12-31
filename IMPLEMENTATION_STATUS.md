@@ -14,6 +14,10 @@ output receives the staged stream after authorization. An explicit
 rejection discards the temporary file before repeating a prompted input.
 Arguments and environment values fail without a retry.
 
+**Filename suggestions.** A free-text option can use `suggest_stem` to
+offer the stem of an explicitly supplied public file or path. Completion
+uses only the argument spelling and runs no application hooks.
+
 **Shell completion.** On POSIX, an explicit `--install-completion`
 writes a user autoload file for Fish or Bash with bash-completion.
 It never updates a profile or replaces an existing file. While waiting

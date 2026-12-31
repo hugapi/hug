@@ -172,6 +172,7 @@ class Option:
     lazy: bool | None = None
     check_before_version: bool = False
     trace_suggestions: bool = False
+    suggest_stem: str | None = None
 
     @property
     def negative_names(self):
@@ -192,6 +193,14 @@ class Option:
             raise TypeError("Use a boolean check_before_version setting.")
         if self.check_before_version and self.check is None:
             raise ValueError("Supply a check with check_before_version.")
+        if self.suggest_stem is not None:
+            if (
+                type(self.suggest_stem) is not str
+                or not self.suggest_stem.isidentifier()
+            ):
+                raise ValueError("Use a parameter name for suggest_stem.")
+            if self.suggest:
+                raise ValueError("Use either suggest or suggest_stem.")
         if type(self.trace_suggestions) is not bool:
             raise TypeError("Use a boolean trace_suggestions setting.")
         if self.trace_suggestions and not self.suggest:

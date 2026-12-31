@@ -12,6 +12,29 @@ import hug
 
 
 class CommandFiles(unittest.TestCase):
+    def test_output_metadata_leaves_unopened_destinations_untouched(self):
+        with TemporaryDirectory() as directory:
+            target = Path(directory, "original.txt")
+            target.write_bytes(b"original")
+            seen = []
+            for stream in (hug.TextOutput, hug.BinaryOutput):
+
+                def inspect_output(*, output: stream):
+                    seen.append((output.name, output.writable(), output))
+                    self.assertNotIn(output.name, repr(output))
+
+                for name in ("./original.txt", "missing/dest", "-"):
+                    result = hug.test.invoke(
+                        inspect_output, "--output", name, cwd=directory
+                    )
+                    self.assertEqual(result.exit_code, 0, result)
+                    self.assertEqual(seen[-1][:2], (name, True))
+                    self.assertTrue(seen[-1][2].closed)
+                    with self.assertRaises(ValueError):
+                        seen[-1][2].writable()
+                self.assertEqual(target.read_bytes(), b"original")
+                self.assertEqual(list(target.parent.iterdir()), [target])
+
     def test_owned_streams_and_direct_calls(self):
         seen = []
 

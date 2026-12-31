@@ -780,6 +780,29 @@ def _collection(param, hint):
     return _Collection(item, container, default, count, members, limit=limit)
 
 
+def _path_option(key, option, conversions, files):
+    conversion = conversions.get(key)
+    return (
+        option.path
+        or key in files
+        or (isinstance(conversion, _Scalar) and conversion.path)
+    )
+
+
+def _check_stem_source(key, source, fields, options, conversions, files):
+    marker = options.get(source)
+    if (
+        marker is None
+        or isinstance(marker, _Positional)
+        or not _public_hint(source, marker)
+        or not _path_option(source, marker, conversions, files)
+        or marker.path == "directory"
+        or marker.parser is not None
+        or not any(name == source and kind == "str" for name, kind, *_ in fields)
+    ):
+        raise _Usage(f"{key}: suggest_stem needs a public named file or path option.")
+
+
 def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     from ._worker import _handler
 
@@ -1309,6 +1332,17 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 )
             ):
                 raise _Usage(f"{key}: use a check on a plain scalar or list option.")
+            if hint.suggest_stem and (
+                entry is None
+                or not named
+                or kind != "str"
+                or choices
+                or hint.format
+                or key in conversions
+                or hint.path
+                or not _public_hint(key, hint)
+            ):
+                raise _Usage(f"{key}: suggest_stem needs a public free-text option.")
             if hint.suggest_once and kind != "strings":
                 raise _Usage(f"{key}: suggest_once requires a repeated text option.")
             if hint.suggest and (
@@ -1371,6 +1405,11 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                     raise _Usage(f"Conflicting {label} {alias}.")
                 aliases[alias] = inverse if alias in hint.negative_names else flag
         fields[index] = key, kind, choices, default, keyword, nullable, required
+    for key, option in options.items():
+        if option.suggest_stem:
+            _check_stem_source(
+                key, option.suggest_stem, fields, options, conversions, files
+            )
     plan = (handler, name, doc, fields)
     if error := _native.check_plan(plan, True):
         raise _Usage(error)
@@ -2343,6 +2382,16 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
                         choices = [v for v in values if inert(v)]
                         if choices and not option.case_sensitive:
                             choices = {"words": choices, "ignore_case": True}
+                    elif option.suggest_stem:
+                        source = option.suggest_stem
+                        marker = options[source]
+                        spellings = list(
+                            marker.names or ("--" + source.replace("_", "-"),)
+                        )
+                        spellings.extend(marker.aliases)
+                        if marker.short:
+                            spellings.append(marker.short)
+                        choices = {"words": [], "stem_from": spellings}
                     elif option.suggest:
                         labels = {}
                         for item in option.suggest:
@@ -2363,11 +2412,7 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
                             if option.trace_suggestions:
                                 choices["trace"] = public
                                 trace = True
-                    elif (
-                        option.path
-                        or key in files
-                        or (isinstance(conversion, _Scalar) and conversion.path)
-                    ):
+                    elif _path_option(key, option, conversions, files):
                         choices = ["/"]
                 if not _named(kind, keyword, nullable, required, option):
                     positional.append(choices)

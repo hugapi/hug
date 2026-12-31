@@ -99,6 +99,17 @@ class _Output:
         self._stream = None
         self.closed = False
 
+    @property
+    def name(self) -> str:
+        """The supplied CLI spelling, including '-' for standard output."""
+        return self._path
+
+    def writable(self) -> bool:
+        """Report the stream mode without probing or creating its destination."""
+        if self.closed:
+            raise ValueError("I/O operation on closed command output.")
+        return True
+
     def __repr__(self):
         if self._stream is None:
             return "<unopened file>"

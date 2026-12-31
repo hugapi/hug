@@ -1186,7 +1186,11 @@ CLI inputs open after command checks and providers succeed, before the
 handler runs. A text or binary output opens on its first write and truncates
 an existing destination. Use `hug.TextAppend` to append UTF-8 text or
 `hug.TextExclusive` to create a new text file without overwriting one.
-By default an unused output stays untouched. On `hug.TextAppend` only,
+By default an unused output stays untouched. On a lazy CLI output,
+`output.name` is the supplied spelling (including `-`) and
+`output.writable()` reports the stream mode. Neither checks filesystem
+permissions or opens the destination. A direct caller supplies its own
+stream, which may lack a name. On `hug.TextAppend` only,
 use `@hug.option(lazy=False)` or `@hug.argument(lazy=False)` if opening
 must succeed before calling the handler. This happens after authorization,
 providers and input opening. An open failure exits 2 without calling the
@@ -1589,6 +1593,32 @@ short plain descriptions and the first line of public command help when
 it fits the same format. Use up to 240 ASCII letters, digits, spaces or
 `.,!?_:/-` in a description. Words may include colons and slashes between
 segments. Case-insensitive choices retain their declared spelling.
+
+Use `suggest_stem` to offer a name from a public file option already
+on the command line. With `--output reports/April.csv --name Ap`, Tab
+offers `April`. The user can still supply any other name.
+
+```python
+import hug
+
+
+@hug.option("name", suggest_stem="output")
+def main(*, output: hug.TextOutput, name: str):
+    output.write(name)
+
+
+if __name__ == "__main__":
+    hug.run(main)
+```
+
+The setting names a Python parameter. The installed completion script
+recognizes its public flags and aliases. It strips directories and the
+last extension without opening the file, running validators or calling
+Python on Tab. Use a named file stream or path as the source and a
+public text option as the destination. Omitted and repeated sources,
+hidden paths and unsafe filenames yield no stem. Only opt in when
+showing the filename is appropriate. Defaults and environment values
+never supply the suggestion.
 
 For a repeated text option, `suggest_once=True` omits hints already
 selected under any alias of that option. It does not prohibit duplicate

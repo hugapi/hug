@@ -542,6 +542,12 @@ impl Reader<'_> {
             }
             fields.push(field);
         }
+        // Resolve references after binding every flag. Only argv order matters.
+        for target in &fields {
+            if let Some(source) = target["suggest_stem"].as_str() {
+                validate_stem(&fields, target, source)?;
+            }
+        }
         if fields.len() > 1 && fields.iter().any(|field| field["passthrough"] == true) {
             return Err("Passthrough must be the only public command input.".into());
         }
@@ -557,6 +563,47 @@ impl Reader<'_> {
         }
         Ok(report)
     }
+}
+
+fn validate_stem(fields: &[Value], target: &Value, source: &str) -> Result<()> {
+    let public = |field: &Value| {
+        field["positional"] == false
+            && field["hidden"] != true
+            && field["hide_input"] != true
+            && field["show_choices"] != false
+            && field["parser"] != true
+            && field["confirmation"] != true
+            && ["name", "flag", "short", "aliases", "env"]
+                .iter()
+                .flat_map(|key| {
+                    let value = &field[key];
+                    value
+                        .as_array()
+                        .map_or(std::slice::from_ref(value), Vec::as_slice)
+                })
+                .filter_map(Value::as_str)
+                .all(|name| !super::hide_default(&name.replace(['-', '.'], "_")))
+    };
+    if !public(target)
+        || target["type"] != "str"
+        || target["path"] == true
+        || target["path"].is_string()
+        || target["format"].is_string()
+        || target["suggest"].as_array().is_some_and(|v| !v.is_empty())
+    {
+        return Err("Use suggest_stem on a public text option without other suggestions.".into());
+    }
+    if !fields.iter().any(|field| {
+        field["name"] == source
+            && public(field)
+            && field["path"] != "directory"
+            && (field["file_mode"].is_string()
+                || field["type"] == "Path"
+                || (field["type"] == "str" && (field["path"] == true || field["path"] == "file")))
+    }) {
+        return Err("Use a public file or path option as the suggest_stem source.".into());
+    }
+    Ok(())
 }
 
 /// The binder keeps canonical names even for positional inputs and renamed
@@ -1071,6 +1118,10 @@ fn marked_field(
         }
         if field.get(key).is_some() {
             return Err(format!("Supply {key} only once."));
+        }
+        if key == "suggest_stem" && !positional {
+            field[key] = json!(text(&keyword.value)?);
+            continue;
         }
         if positional
             && matches!(

@@ -598,6 +598,8 @@ enum Choices {
         once: Option<String>,
         #[serde(default)]
         trace: Option<String>,
+        #[serde(default)]
+        stem_from: Vec<String>,
     },
 }
 
@@ -713,6 +715,27 @@ fn complete_stdin(extensions: bool, describe: bool) -> Result<u8, String> {
     Ok(0)
 }
 
+/// Only use a single, explicit filename. Never inspect the filesystem or
+/// echo a directory, a dotfile, or text that could become a shell expression.
+fn suggested_stem<'a>(sources: &[String], supplied: &[(&str, &'a str)]) -> Option<&'a str> {
+    let mut matching = supplied
+        .iter()
+        .filter(|(flag, _)| sources.iter().any(|s| s == flag));
+    let (_, path) = *matching.next()?;
+    if matching.next().is_some() || path.ends_with(['/', '\\']) {
+        return None;
+    }
+    let mut parts = path.split(['/', '\\']);
+    let file = parts.next_back()?;
+    if parts.any(|part| part.starts_with('.') && part != ".")
+        || file.starts_with(['.', '-'])
+        || !inert(file)
+    {
+        return None;
+    }
+    Path::new(file).file_stem()?.to_str()
+}
+
 fn app_words(
     root: &Path,
     commands: BTreeMap<String, Command>,
@@ -745,7 +768,8 @@ fn app_words(
             continue;
         }
         let mut positional = 0;
-        let mut pending: Option<&Choices> = None;
+        let mut pending: Option<(&str, &Choices)> = None;
+        let mut filenames = Vec::new();
         let mut used = BTreeSet::new();
         let mut previous = Vec::new();
         // Bound trace work independently of request length. An ambiguous
@@ -754,7 +778,10 @@ fn app_words(
         let mut options = true;
         let mut args = context[parts.len()..].iter().peekable();
         while let Some(arg) = args.next() {
-            if let Some(choices) = pending.take() {
+            if let Some((flag, choices)) = pending.take() {
+                if matches!(choices, Choices::Words(words) if words == &["/"]) {
+                    filenames.push((flag, arg.as_str()));
+                }
                 if arg.starts_with('-') {
                     traceable = false;
                 }
@@ -781,6 +808,9 @@ fn app_words(
                 };
                 if let Some(Some(choices)) = command.flags.get(flag) {
                     if let Some(value) = attached {
+                        if matches!(choices, Choices::Words(words) if words == &["/"]) {
+                            filenames.push((flag, value));
+                        }
                         if let Choices::Detailed { once, trace, .. } = choices {
                             if let Some(key) = once {
                                 used.insert((key.as_str(), value));
@@ -793,7 +823,7 @@ fn app_words(
                         if args.peek().is_some_and(|word| word.as_str() == "=") {
                             args.next();
                         }
-                        pending = Some(choices);
+                        pending = Some((flag, choices));
                     }
                 } else if attached.is_some() || !command.flags.contains_key(flag) {
                     traceable = false;
@@ -806,7 +836,11 @@ fn app_words(
         let mut value = prefix;
         if options && pending.is_none() {
             if let Some((key, start)) = prefix.split_once('=') {
-                pending = command.flags.get(key).and_then(Option::as_ref);
+                pending = command
+                    .flags
+                    .get(key)
+                    .and_then(Option::as_ref)
+                    .map(|c| (key, c));
                 attach = format!("{key}=");
                 value = start;
             } else if prefix.starts_with('-') || positional >= command.positional.len() {
@@ -814,7 +848,10 @@ fn app_words(
                 out.insert("--help".into());
             }
         }
-        if let Some(choices) = pending.or_else(|| command.positional.get(positional)) {
+        if let Some(choices) = pending
+            .map(|(_, choices)| choices)
+            .or_else(|| command.positional.get(positional))
+        {
             let (words, labels, ignore_case, once) = match choices {
                 Choices::Words(words) => (words, None, false, None),
                 Choices::Detailed {
@@ -823,8 +860,14 @@ fn app_words(
                     ignore_case,
                     once,
                     trace,
+                    stem_from,
                 } => {
                     if traceable && pending.is_some() {
+                        if let Some(stem) = suggested_stem(stem_from, &filenames)
+                            .filter(|stem| stem.starts_with(value))
+                        {
+                            out.insert(format!("{attach}{stem}"));
+                        }
                         if let Some(flag) = trace {
                             trace_suggestions(flag, words, &previous);
                         }
@@ -901,6 +944,33 @@ fn paths(root: &Path, value: &str, attach: &str, out: &mut BTreeSet<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filename_stems_require_one_explicit_public_path() {
+        let sources = ["--output".into(), "-o".into()];
+        let stem = |values| suggested_stem(&sources, values);
+        assert_eq!(
+            stem(&[("-o", "parent dir/report.en.txt")]),
+            Some("report.en")
+        );
+        assert_eq!(stem(&[("--output", r"C:\folder\item.txt")]), Some("item"));
+        assert_eq!(stem(&[("--output", "./draft")]), Some("draft"));
+        assert_eq!(stem(&[("--other", "private.txt")]), None);
+        assert_eq!(
+            stem(&[("-o", "first.txt"), ("--output", "second.txt")]),
+            None
+        );
+        for path in [
+            "dir/",
+            ".env",
+            ".private/file",
+            "-bad.txt",
+            "x;bad.txt",
+            "a$(b).txt",
+        ] {
+            assert_eq!(suggested_stem(&sources, &[("-o", path)]), None);
+        }
+    }
 
     #[test]
     fn positional_completion_waits_for_a_dash_before_offering_flags() {

@@ -1108,3 +1108,72 @@ fn inspect_literal_counter_decorators_without_running_code() {
         );
     }
 }
+
+#[test]
+fn stem_suggestions_resolve_only_public_named_file_references() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |markers: &str, params: &str| {
+        fs::write(dir.path().join(file), format!(
+            "import hug\nfrom typing import Annotated\nfrom pathlib import Path\nraise AssertionError\napp = hug.CLI()\n@app.cli\n{markers}\ndef save({params}): raise AssertionError\n"
+        )).unwrap();
+        commands(dir.path(), file)
+    };
+    let marker = "@hug.option('name', suggest_stem='output')";
+    for params in [
+        "*, output: hug.TextOutput, name: str",
+        "*, output: hug.BinaryInput, name: str",
+        "*, output: Path, name: str",
+        "*, output: Annotated[str, hug.Option(path='file')], name: str",
+    ] {
+        let report = inspect(marker, params).unwrap();
+        assert_eq!(
+            report["commands"][0]["parameters"][1]["suggest_stem"],
+            "output"
+        );
+    }
+    let report = inspect(
+        "@hug.option('output', '--destination', '-o')",
+        "name: Annotated[str, hug.Option(suggest_stem='output')], output: hug.BinaryOutput",
+    )
+    .unwrap();
+    assert_eq!(
+        report["commands"][0]["parameters"][0]["suggest_stem"],
+        "output"
+    );
+
+    for params in [
+        "*, name: str",
+        "output: Path, *, name: str",
+        "*, output: str, name: str",
+        "*, output: Path, name: int",
+        "*, output: Annotated[str, hug.Option(path='directory')], name: str",
+        "*, output: Annotated[Path, hug.Option(hidden=True)], name: str",
+        "*, output: Annotated[Path, hug.Option(hide_input=True)], name: str",
+        "*, output: Annotated[Path, hug.Option(env=('FILE', 'SECRET'))], name: str",
+        "*, output: Annotated[Path, hug.Option(aliases=['--api-key'])], name: str",
+    ] {
+        assert!(inspect(marker, params).is_err(), "{params}");
+    }
+    for setting in [
+        "compute()",
+        "'missing'",
+        "'secret'",
+        "'output', hidden=True",
+        "'output', show_choices=False",
+        "'output', suggest=['red']",
+        "'output', path=True",
+        "'output', parser=convert",
+        "'output', confirmation=True",
+        "'output', env='ACCESS_TOKEN'",
+    ] {
+        assert!(
+            inspect(
+                &format!("@hug.option('name', suggest_stem={setting})"),
+                "*, output: Path, secret: Path, name: str"
+            )
+            .is_err(),
+            "{setting}"
+        );
+    }
+}

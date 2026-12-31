@@ -339,8 +339,149 @@ done
         self.assertEqual(proc.returncode, 0, proc)
         self.assertEqual(proc.stdout.splitlines(), ["latest", "latest"], proc)
 
+    @unittest.skipUnless(shutil.which("bash"), "bash unavailable")
+    def test_generated_stem_completion_needs_no_app_or_output_file(self):
+        @hug.option("name", suggest_stem="output")
+        def save(*, output: hug.TextOutput, name: str):
+            self.fail("completion dispatched the command")
+
+        exported = hug.test.invoke(save, "--completion", "bash", prog_name="save")
+        self.assertEqual(exported.exit_code, 0, exported)
+        result = subprocess.run(
+            ["bash", "--noprofile", "--norc"],
+            check=False,
+            cwd=self.root,
+            env=self.env,
+            input=exported.stdout
+            + r"""
+COMP_WORDS=(save --output = report.txt --name re)
+COMP_CWORD=5
+_hug_save
+printf '%s\n' "${COMPREPLY[@]}"
+""",
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr), (0, "report\n", "")
+        )
+        self.assertFalse((self.root / "report.txt").exists())
+
 
 class CompletionQueryTests(unittest.TestCase):
+    def test_stem_uses_only_the_explicit_file_word_without_opening_it(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory, "output.v2.txt")
+            target.write_bytes(b"original")
+            for stream, atomic in (
+                (hug.TextOutput, False),
+                (hug.TextOutput, True),
+                (hug.BinaryOutput, False),
+            ):
+                with self.subTest(stream=stream, atomic=atomic):
+
+                    @hug.option("output", atomic=atomic)
+                    @hug.option("name", suggest_stem="output")
+                    def save(*, output: stream, name: str):
+                        calls.append(name)
+
+                    result = hug.test.invoke(
+                        save,
+                        "--completion",
+                        "bash",
+                        "--stdin",
+                        cwd=directory,
+                        input=f"--output\n{target}\n--name\nout\n",
+                    )
+                    self.assertEqual(
+                        (result.exit_code, result.stdout, result.stderr),
+                        (0, "output.v2\n", ""),
+                    )
+                    self.assertEqual(target.read_bytes(), b"original")
+                    self.assertEqual(list(target.parent.iterdir()), [target])
+        self.assertEqual(calls, [])
+
+    def test_stem_aliases_prefix_filtering_and_ambiguous_inputs(self):
+        calls = []
+        app = hug.commands(lambda: calls.append("setup"))
+
+        @app.cli
+        def save(
+            *,
+            output: Annotated[Path, hug.Option("-o", aliases=("--dest",))],
+            name: Annotated[str, hug.Option("-n", suggest_stem="output")],
+        ):
+            calls.append(name)
+
+        def query(*words):
+            result = hug.test.invoke(
+                app,
+                "--completion",
+                "bash",
+                "--stdin",
+                prog_name="reporter",
+                input="\n".join(("save", *words)) + "\n",
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(result.stderr, "")
+            return result.stdout
+
+        self.assertEqual(query("--dest", "missing/report.csv", "-n", "rep"), "report\n")
+        self.assertEqual(query("-oreport.csv", "--name=re"), "--name=report\n")
+        self.assertEqual(query("--output=report.csv", "--name", "x"), "")
+        for words in (
+            (),
+            ("-o", ".hidden.txt"),
+            ("--dest", "bad;word.txt"),
+            ("--output", "one.csv", "-o", "two.csv"),
+            ("--output", "-"),
+        ):
+            with self.subTest(words=words):
+                self.assertEqual(query(*words, "--name", ""), "")
+        self.assertEqual(calls, [])
+
+    def test_stem_suggestion_does_not_validate_or_supply_a_default(self):
+        @hug.option("name", suggest_stem="output")
+        def save(*, name: str, output: Path):
+            print(name)
+
+        result = hug.test.invoke(save, "--output", "draft.md", "--name", "final")
+        self.assertEqual((result.exit_code, result.stdout), (0, "final\n"))
+        missing = hug.test.invoke(save, "--output", "draft.md")
+        self.assertEqual(missing.exit_code, 2)
+        self.assertIn("--name", missing.stderr)
+        with self.assertRaises(ValueError):
+            hug.Option(suggest_stem="--output")
+        with self.assertRaises(ValueError):
+            hug.Option(suggest_stem="output", suggest=["example"])
+
+    def test_stem_needs_a_public_named_path_and_public_text_target(self):
+        for source, target in (
+            (str, hug.Option(suggest_stem="output")),
+            (Path, hug.Option(suggest_stem="missing")),
+            (
+                Annotated[Path, hug.Option(hidden=True)],
+                hug.Option(suggest_stem="output"),
+            ),
+            (
+                Annotated[Path, hug.Option(aliases=("--token",))],
+                hug.Option(suggest_stem="output"),
+            ),
+            (Path, hug.Option(hidden=True, suggest_stem="output")),
+            (Path, hug.Option(aliases=("--password",), suggest_stem="output")),
+        ):
+            with self.subTest(source=source, target=target):
+
+                def command(*, output: source, name: Annotated[str, target]):
+                    self.fail("invalid declaration ran a command")
+
+                result = hug.test.invoke(command, "--completion", "bash")
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("suggest_stem", result.stderr)
+
     def test_labels_aliases_and_explicit_duplicates(self):
         seen = []
         app = hug.Group(callback=lambda: seen.append("setup"))
