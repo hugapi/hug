@@ -11,6 +11,16 @@ require("@VERSION@")
 __all__ = ["Argument", "Command", "Flag", "Group", "InputError", "Option"]
 
 
+class _Member(Command):
+    def __init__(self, name, handler, result, settings):
+        super().__init__(handler, **settings)
+        self.name = name
+        self.result_policy = result
+
+    def _usage(self, prog, width):
+        return super()._usage(f"{prog} {self.name}", width)
+
+
 class Group:
     """Explicitly select one synchronous command. No implicit handler fallback."""
 
@@ -28,8 +38,7 @@ class Group:
                 or name in self.commands
             ):
                 raise ValueError("Use a unique command name.")
-            self.commands[name] = Command(handler, **settings)
-            self.commands[name].result_policy = result
+            self.commands[name] = _Member(name, handler, result, settings)
             return handler
 
         return register

@@ -264,6 +264,16 @@ def mixed():
     else:
         raise AssertionError("Full route policy lost")
 
+    @hug.post("/twice")
+    def full_double(value: int) -> int:
+        return twice(value)
+
+    for value, status in ((21, 200), (True, 400), (2**90, 400)):
+        response = hug.test.post(sys.modules[__name__], "/twice", {"value": value})
+        assert response.status_code == status
+        if status == 200:
+            assert response.data == 42
+
     def deploy():
         raise AssertionError
 

@@ -58,7 +58,11 @@ def audit(folder, full, root):
                 == (ROOT / "LICENSE").read_bytes()
             )
             source = stage(name, root / "expected") / module
-            expected = {f"{module}/{p.name}": p.read_bytes() for p in source.iterdir()}
+            expected = {
+                f"{module}/{p.relative_to(source)}": p.read_bytes()
+                for p in source.rglob("*")
+                if p.is_file()
+            }
             assert {
                 path: archive.read(path) for path in files if not path.startswith(info)
             } == expected
@@ -207,7 +211,9 @@ def launch():
     return form(count)
 raise SystemExit(Command(launch).main())
 """
-    interact([python, "-I", "-c", workflow], root, b"Submit", b"\n\x151234\n\t\n", b"2468")
+    interact(
+        [python, "-I", "-c", workflow], root, b"Submit", b"\n\x151234\n\t\n", b"2468"
+    )
     remove("counter", "hug-cli")
     case("tui")
     install(wheels["cli"])

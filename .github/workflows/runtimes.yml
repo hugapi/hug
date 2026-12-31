@@ -33,6 +33,10 @@ jobs:
         run: python tools/check_runtimes.py target/runtimes
       - if: matrix.python == '3.12'
         run: |
+          python tools/build_runtimes.py target/repeat
+          for file in target/runtimes/*.whl target/runtimes/*.tar.gz; do
+            cmp "$file" "target/repeat/${file##*/}"
+          done
           python -m build --no-isolation -o target/platform
           python -m pip download --only-binary=:all: -d target/fast 'orjson>=3.10,<4'
           python tools/check_runtimes.py target/runtimes --full target/platform --fast target/fast

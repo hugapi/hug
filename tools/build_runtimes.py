@@ -13,7 +13,14 @@ VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["versi
 MODULES = {
     "core": ("_errors", "_sensitive"),
     "cli": ("_command", "_argument", "_unset", "console"),
-    "tui": ("_ui", "_ui_session", "_terminal_view", "tui"),
+    "tui": (
+        "_ui",
+        "_ui_session",
+        "_terminal_view",
+        "tui",
+        "terminal_interop",
+        "surface/extensions",
+    ),
     "http": (),
     "mcp": (),
 }
@@ -25,6 +32,11 @@ def stage(name, folder):
     package.mkdir(parents=True)
     for path in (ROOT / "runtimes" / name).glob("*.py"):
         shutil.copyfile(path, package / path.name)
+    if name == "tui":
+        (package / "surface").mkdir()
+        shutil.copyfile(
+            ROOT / "runtimes/tui/surface/__init__.py", package / "surface/__init__.py"
+        )
     for module in MODULES[name]:
         shutil.copyfile(SOURCE / f"{module}.py", package / f"{module}.py")
     shutil.copyfile(SOURCE / "py.typed", package / "py.typed")
@@ -47,6 +59,8 @@ dependencies = {dependencies!r}
 """
     if name in ("http", "mcp"):
         metadata += '\n[project.optional-dependencies]\nfast = ["orjson>=3.10,<4"]\n'
+    if name == "tui":
+        metadata += '\n[project.optional-dependencies]\nrich = ["rich>=13"]\ntextual = ["textual>=1"]\n'
     (project / "pyproject.toml").write_text(metadata)
     return project
 
@@ -59,6 +73,10 @@ if __name__ == "__main__":
     for name in args.names or MODULES:
         if name not in MODULES:
             parser.error(f"Unknown runtime {name}")
+        if (args.output / "source" / name).exists():
+            parser.error(
+                f"Choose a fresh output directory. The staged {name} project already exists."
+            )
         path = stage(name, args.output / "source")
         subprocess.run(
             [
