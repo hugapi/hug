@@ -1,7 +1,5 @@
 # Implementation status
 
-**Level Zero · local draft.** [One unchanged script](docs/level-zero.md) exercises an explicitly targeted file through run, serve, web, ui, tui, MCP and static docs. See [installed tests](tests/test_level_zero.py). The proposal is under review and the beta is unchanged.
-
 **CLI integration.** The [function walkthrough](docs/first-class.md#start-with-a-function)
 and [Cruft comparison](research/cli-consumer.md) apply HOPE 306 and the
 Explicit API and Command Groups draft at inventory revision `30f647bc`.
@@ -397,6 +395,19 @@ Historical Hug 2 comparisons under `tools/hug2` describe an earlier revision.
 They are not an acceptance test for the current HTTP API.
 
 **Project discovery · local rehearsal.** [Selection and migration](docs/project-discovery.md) extend the proposed file rules per module. Installed checks in `tests/test_project_discovery.py` cover static boundaries, collisions, CLI, HTTP, reload and optional MCP. The shop returned 50.0 on an isolated native display, headless Chromium and a terminal PTY during development. Integration and beta activation remain separate.
+
+**30 December 2026 · [Level Zero](docs/level-zero.md), local draft.**
+The [proposal](../HOPE/drafts/HOPE-9999--Level-Zero-Python-Scripts-as-Applications.md)
+at HOPE `0bc19f4` remains separate from the accepted inventory. The
+[installed checks](tests/test_level_zero.py) exercise direct-file selection,
+CLI isolation, HTTP and MCP stdio. Chromium, a private Linux Wayland display
+and a terminal PTY returned the one-line greeting. The browser also disabled
+Run while busy, withheld an exception and accepted another submission.
+Linux CPython 3.12 warm-cache median wall time over 20 paired subprocesses
+after three warmups was 13.2 ms for Python and 128.5 ms for hug run on
+the development machine. The extra worker reviews the source, checks
+project policy and supervises a fresh interpreter. These are local
+measurements on a shared host. No Windows, mobile or release qualification.
 
 **Local candidate · [One file, six interfaces](docs/six-interfaces.md).**
 File discovery uses independent registrations, an optional explicit pin and

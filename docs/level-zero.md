@@ -1,7 +1,7 @@
 # Level Zero — Python Scripts as Applications
 
-This is a local implementation of a [draft HOPE](../../HOPE/drafts/HOPE-9999--Level-Zero-Python-Scripts-as-Applications.md).
-It extends [Progressive Complexity](../../HOPE/all/HOPE-331--Progressive-Complexity.md).
+This local trial implements the Level Zero draft (HOPE revision `0bc19f4`).
+It proposes a step before the first function in HOPE 331, Progressive Complexity.
 Use a matched local wheel pair with the MCP extra as in the
 [installation guide](../README.md#one-file-six-interfaces).
 

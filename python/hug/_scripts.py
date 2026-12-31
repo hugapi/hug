@@ -199,13 +199,20 @@ class Script:
     def execute(self):
         from .extensions import check_cancelled
 
+        def check_active():
+            from concurrent.futures import CancelledError
+
+            check_cancelled()
+            if _native.cancelled():
+                raise CancelledError
+
         _check_path(self.path)
         if (
             Path(os.path.abspath(self.argument)) != self.path
             or self.path.read_bytes() != self.data
         ):
             raise ValueError("Script changed. Review the new source and restart.")
-        check_cancelled()
+        check_active()
         child = subprocess.Popen(
             [sys.executable, "--", self.argument],
             stdin=subprocess.DEVNULL,
@@ -230,7 +237,7 @@ class Script:
             for thread in readers:
                 thread.start()
             while True:
-                check_cancelled()
+                check_active()
                 finished = not any(t.is_alive() for t in readers)
                 if any(len(stream) > LIMIT for stream in output):
                     raise ValueError("Script output exceeded 1 MiB per stream.")

@@ -134,7 +134,12 @@ class Scripts(unittest.TestCase):
         self.assertIn(b"stdout", self.cli("run", "hello.py", "--help").stdout)
         self.cli("inspect", ".", "--discovery")
         self.cli("docs", ".", "--build", "site")
-        self.assertFalse((self.root / "site/reference/hello").exists())
+        # Project docs may describe the module. Never add a synthetic
+        # function page or offer script execution from directory discovery.
+        reference = self.root / "site/reference/hello"
+        self.assertFalse((reference / "hello/index.html").exists())
+        for page in reference.rglob("*.html"):
+            self.assertNotIn("hug run hello.py", page.read_text())
         subprocess.run(
             [HUG, "completion", "--stdin"],
             input=b"null\nrun\nhello.py\n--\n",
@@ -192,6 +197,31 @@ class Scripts(unittest.TestCase):
                     os.kill(int(pid.read_text()), 0)
             finally:
                 process.kill()
+
+    @unittest.skipUnless(os.name == "posix", "POSIX process check")
+    def test_disconnect(self):
+        self.script.write_text(
+            'import os, time\nprint(os.getpid(), file=open("pid", "w"))\ntime.sleep(5)'
+        )
+        with server(self.root, "hello.py", api=True) as host:
+            conn = HTTPConnection(host, timeout=5)
+            try:
+                conn.request("POST", "/", b"{}", {"Content-Type": "application/json"})
+                pid = self.root / "pid"
+                for _ in range(150):
+                    if pid.exists() and pid.read_text():
+                        break
+                    time.sleep(0.02)
+                child = int(pid.read_text())
+            finally:
+                conn.close()
+            for _ in range(100):
+                try:
+                    os.kill(child, 0)
+                except ProcessLookupError:
+                    return
+                time.sleep(0.02)
+            self.fail("Script outlived the disconnected HTTP request")
 
     def test_http(self):
         with server(self.root, "hello.py", api=True) as host:

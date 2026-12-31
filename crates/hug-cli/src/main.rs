@@ -993,11 +993,16 @@ fn dispatch() -> Result<u8, String> {
                 return Err(EMPTY_PROJECT.into());
             }
             if let Some(module) = target.strip_suffix(".py") {
-                if project_review.is_none()
-                    && !source::library::public_identifier(module)
-                    && (page.is_some() || sign_in || !Path::new(&target).is_file())
-                {
-                    return Err("Choose a public module such as file.py. Open an app with hug web FILE.py or a website with hug web --html FILE.py.".into());
+                if project_review.is_none() && !source::library::public_identifier(module) {
+                    const GUIDANCE: &str = "Choose a public module such as file.py. Open an app with hug web FILE.py or a website with hug web --html FILE.py.";
+                    if page.is_some() || sign_in || !Path::new(&target).is_file() {
+                        return Err(GUIDANCE.into());
+                    }
+                    // Only the script planner may accept a non-module filename.
+                    // Keep module guidance when that planner cannot start.
+                    let options = env::args().skip(2).filter(|s| s != "--native");
+                    return flutter::launch(action == "web", options)
+                        .map_err(|error| format!("{error}\n{GUIDANCE}"));
                 }
             } else if target != "." {
                 // Local functions win for plain names. A dotted library target
