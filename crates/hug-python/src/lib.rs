@@ -884,6 +884,35 @@ fn presentation(source: std::path::PathBuf, name: &str, fields: Vec<String>) -> 
         .map_err(PyValueError::new_err)
 }
 
+// Only a closed command tree can complete without the native matcher.
+// Leave single functions, extensions and any option or argument on that path.
+fn command_tree(shell: &str, program: &str, manifest: &str) -> Option<String> {
+    if manifest.len() > 1_048_576 {
+        return None;
+    }
+    let data: Value = serde_json::from_str(manifest).ok()?;
+    let commands = data.as_object()?;
+    for (path, entry) in commands {
+        if path.is_empty()
+            || !entry["flags"].as_object()?.is_empty()
+            || !entry["positional"].as_array()?.is_empty()
+        {
+            return None;
+        }
+    }
+    hug_launch::completion::command_script(
+        shell,
+        program,
+        commands.iter().map(|(path, entry)| {
+            (
+                path.as_str(),
+                entry["description"].as_str().unwrap_or_default(),
+                entry["help_option"] != false,
+            )
+        }),
+    )
+}
+
 #[pyfunction(signature = (shell, program, manifest, *, extensions=false, trace=false))]
 fn completion_script(
     shell: &str,
@@ -897,7 +926,8 @@ fn completion_script(
     } else if trace {
         hug_launch::completion::traced_script(shell, program, manifest)
     } else {
-        hug_launch::completion::script(shell, program, manifest)
+        command_tree(shell, program, manifest)
+            .or_else(|| hug_launch::completion::script(shell, program, manifest))
     }
 }
 

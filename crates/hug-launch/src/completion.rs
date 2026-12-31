@@ -192,13 +192,154 @@ pub fn extension_script(shell: &str, manifest: &str) -> Option<String> {
     render(shell, "hug", manifest, " --extensions", false)
 }
 
-fn render(shell: &str, program: &str, manifest: &str, mode: &str, trace: bool) -> Option<String> {
-    if !program.starts_with(|c: char| c.is_ascii_alphanumeric())
-        || !program
+fn valid_program(program: &str) -> bool {
+    program.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && program
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
-        || manifest.contains(['\'', '\r', '\n', '\\'])
-    {
+}
+
+/// A tool manager may expose the application without exposing its dependencies.
+/// For a tree with no parameter grammar, compile each edge once at export.
+/// The adapters only look up an exact parent and a literal word prefix.
+pub fn command_script<'a>(
+    shell: &str,
+    program: &str,
+    commands: impl Iterator<Item = (&'a str, &'a str, bool)>,
+) -> Option<String> {
+    use std::collections::BTreeMap;
+    use std::fmt::Write;
+
+    if !valid_program(program) {
+        return None;
+    }
+    let mut edges = BTreeMap::new();
+    for (path, label, help) in commands {
+        if label.len() > 240
+            || !label
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || " .,!?_:/-".contains(c))
+            || path.split(' ').count() > 32
+        {
+            return None;
+        }
+        let mut parent = "";
+        for word in path.split(' ') {
+            if !valid_program(word) {
+                return None;
+            }
+            let end = parent.len() + usize::from(!parent.is_empty()) + word.len();
+            let next = &path[..end];
+            let edge = edges.entry((parent, word)).or_insert("");
+            if next == path {
+                *edge = label;
+            }
+            parent = next;
+        }
+        if help {
+            edges.insert((path, "--help"), "");
+        }
+    }
+    let mut table = String::new();
+    for ((parent, word), label) in edges {
+        writeln!(table, "{parent}|{word}|{label}").ok()?;
+        if table.len() > 1_048_576 {
+            return None;
+        }
+    }
+    if table.is_empty() {
+        return None;
+    }
+    let template = match shell {
+        "bash" => {
+            r#"_hug_@id@() {
+    local parent word label context= current="${COMP_WORDS[COMP_CWORD]-}" i
+    COMPREPLY=()
+    for ((i=1; i<COMP_CWORD; i++)); do
+        [[ ${COMP_WORDS[i]} != *' '* && -n ${COMP_WORDS[i]} ]] || return 0
+        context+=${context:+" "}${COMP_WORDS[i]}
+    done
+    while IFS='|' read -r parent word label; do
+        if [[ $parent == "$context" && $word == "$current"* ]]; then COMPREPLY+=("$word"); fi
+    done <<< '@data@'
+}
+complete -F _hug_@id@ @prog@"#
+        }
+        "zsh" => {
+            r#"_hug_@id@() {
+    local -a replies labels
+    local parent word label context= i
+    local -i described=0
+    for ((i=2; i<CURRENT; i++)); do
+        [[ $words[i] != *' '* && -n $words[i] ]] || return 1
+        context+=${context:+" "}$words[i]
+    done
+    while IFS='|' read -r parent word label; do
+        if [[ $parent == "$context" && $word == "$PREFIX"* ]]; then
+            replies+=("$word")
+            labels+=("$word${label:+ -- $label}")
+            if [[ -n $label ]]; then described=1; fi
+        fi
+    done <<< '@data@'
+    (( ${#replies} )) || return 1
+    if (( described )); then compadd -d labels -- "${replies[@]}"; else compadd -- "${replies[@]}"; fi
+}
+compdef _hug_@id@ @prog@"#
+        }
+        "fish" => {
+            r#"function _hug_@id@
+    set -l args (commandline -opc)
+    set -l current (commandline -ct)
+    set -l length (string length -- "$current")
+    set -l context ''
+    if test (count $args) -gt 1
+        string match -qr ' |^$' -- $args[2..-1]; and return
+        set context (string join ' ' -- $args[2..-1])
+    end
+    for row in (string split \n -- '@data@')
+        set -l fields (string split '|' -- "$row")
+        if test "$fields[1]" = "$context"
+            if test "$length" -gt 0
+                test (string sub -l "$length" -- "$fields[2]") = "$current"; or continue
+            end
+            if test -n "$fields[3]"
+                printf '%s\t%s\n' "$fields[2]" "$fields[3]"
+            else
+                printf '%s\n' "$fields[2]"
+            end
+        end
+    end
+end
+complete -c @prog@ -f -a '(_hug_@id@)'"#
+        }
+        "powershell" => {
+            r#"Register-ArgumentCompleter -Native -CommandName '@prog@' -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+    $prior = foreach ($item in ($commandAst.CommandElements | Select-Object -Skip 1)) {
+        if ($item.Extent.EndOffset -lt $cursorPosition) { $item.Extent.Text }
+    }
+    $context = $prior -join ' '
+    foreach ($row in ('@data@' -split '\r?\n')) {
+        $parent, $word, $label = $row.Split('|')
+        if ($parent -ceq $context -and $word.StartsWith([string]$wordToComplete, [StringComparison]::Ordinal)) {
+            if (!$label) { $label = $word }
+            [System.Management.Automation.CompletionResult]::new($word, $word, 'ParameterValue', $label)
+        }
+    }
+}"#
+        }
+        _ => return None,
+    };
+    Some(
+        template
+            .replace("@id@", &program.replace(['-', '.'], "_"))
+            .replace("@prog@", program)
+            .replace("@data@", table.trim_end_matches('\n')),
+    )
+}
+
+fn render(shell: &str, program: &str, manifest: &str, mode: &str, trace: bool) -> Option<String> {
+    if !valid_program(program) || manifest.contains(['\'', '\r', '\n', '\\']) {
         return None;
     }
     // Preserve the core Bash adapter's word breaks and destination filtering.

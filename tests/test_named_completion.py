@@ -73,9 +73,12 @@ class ShellCompletion(unittest.TestCase):
             timeout=20,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
+        first = "run"
+        if shell in ("fish", "zsh"):
+            first += "\tRun a command with positional arguments and named options"
         self.assertEqual(
             proc.stdout.splitlines(),
-            ["run", "users", "fast", "data.csv", "data.csv"],
+            [first, "users", "fast", "data.csv", "data.csv"],
             proc,
         )
         self.assertFalse((self.root / "imported").exists())
@@ -189,7 +192,16 @@ $ast = [System.Management.Automation.Language.Parser]::ParseInput($line, [ref]$n
             ["-f", "-c", 'compdef() { :; }; source "$1"', "test"],
             "zsh",
             r"""
-compadd() { shift; print -rl -- "$@"; }
+compadd() {
+    if [[ $1 == -d ]]; then
+        [[ $2 == labels && $3 == -- && $# == 4 && $labels[1] == "$4 -- "* ]] || exit 1
+        printf '%s\t%s\n' "$4" "${labels[1]#* -- }"
+    else
+        [[ $1 == -- ]] || exit 1
+        shift
+        print -rl -- "$@"
+    fi
+}
 check() {
     words=("$@")
     CURRENT=$#
@@ -203,6 +215,126 @@ check inventory users list --source data
 check inventory users list data
 """,
         )
+
+    def test_command_tree_can_complete_with_only_the_installed_app(self):
+        app = hug.CLI()
+        users = hug.CLI("users")
+
+        @users.cli("list", aliases=("ls",))
+        def show():
+            """View users!\fPrivate notes."""
+            self.fail("completion must not dispatch")
+
+        @users.cli(help_option=False)
+        def ping():
+            self.fail("completion must not dispatch")
+
+        @users.cli(hidden=True)
+        def hidden():
+            self.fail("completion must not dispatch")
+
+        @app.cli
+        def status():
+            """$(echo unsafe)"""
+            self.fail("completion must not dispatch")
+
+        app.include(users)
+        runner = hug.CliRunner(app)
+        for shell in ("bash", "zsh", "fish", "powershell"):
+            result = runner.invoke(["--completion", shell], prog_name="user-tool")
+            self.assertEqual(result.exit_code, 0, result)
+            for public in ("users", "list", "ls", "ping", "status", "View users!"):
+                self.assertIn(public, result.stdout)
+            for excluded in ("Private", "unsafe", "hidden", "hug completion --stdin"):
+                self.assertNotIn(excluded, result.stdout)
+
+        bash = shutil.which("bash")
+        if bash:
+            script = runner.invoke(["--completion", "bash"], prog_name="user-tool")
+            proc = subprocess.run(
+                [
+                    bash,
+                    "--noprofile",
+                    "--norc",
+                    "-c",
+                    script.stdout
+                    + r"""
+check() {
+    COMP_WORDS=(user-tool "$@")
+    COMP_CWORD=$#
+    _hug_user_tool
+    printf '<%s>\n' "${COMPREPLY[*]}"
+}
+check ''
+check users l
+check users ls --h
+check users ping ''
+check users L
+check users '*'
+check users hidden ''
+check users ls extra ''
+""",
+                ],
+                cwd=self.root,
+                env={"PATH": str(self.root)},
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=True,
+            )
+            self.assertEqual(proc.stderr, "")
+            self.assertEqual(
+                proc.stdout.splitlines(),
+                [
+                    "<status users>",
+                    "<list ls>",
+                    "<--help>",
+                    "<>",
+                    "<>",
+                    "<>",
+                    "<>",
+                    "<>",
+                ],
+            )
+
+        @app.cli
+        def find(query: str):
+            self.fail("completion must not dispatch")
+
+        dynamic = runner.invoke(["--completion", "bash"], prog_name="user-tool")
+        self.assertEqual(dynamic.exit_code, 0, dynamic)
+        self.assertIn("hug completion --stdin", dynamic.stdout)
+
+    @unittest.skipUnless(shutil.which("zsh"), "requires Zsh")
+    def test_command_tree_omits_labels_for_undocumented_commands(self):
+        app = hug.CLI()
+
+        @app.cli
+        def create():
+            self.fail("completion must not dispatch")
+
+        script = hug.CliRunner(app).invoke(
+            ["--completion", "zsh"], prog_name="inventory"
+        )
+        self.assertEqual(script.exit_code, 0, script)
+        proc = subprocess.run(
+            [
+                shutil.which("zsh"),
+                "-f",
+                "-c",
+                'compdef() { :; }\ncompadd() { print -rl -- "$@"; }\n'
+                + script.stdout
+                + "\nwords=(inventory '')\nCURRENT=2\nPREFIX=\n_hug_inventory",
+            ],
+            cwd=self.root,
+            env={"PATH": str(self.root)},
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        self.assertEqual(proc.stdout.splitlines(), ["--", "create"])
+        self.assertFalse(proc.stderr)
 
     def test_bare_export_uses_only_the_login_shell_name(self):
         def greet(name: str):

@@ -1862,8 +1862,8 @@ application help and command output alone.
 ## Completion without imports on Tab
 
 Generate scripts once from trusted code. Replace `inventory --completion`
-with `hug completion` for Hug itself. Keep the installed native `hug`
-executable on PATH. Regenerate the application script after changing commands.
+with `hug completion` for Hug itself. Regenerate the application script
+after changing commands or options.
 
 | Shell | Load for this session |
 | --- | --- |
@@ -1879,8 +1879,18 @@ uses the same offline command guide as the installed executable.
 On POSIX, run `hug --install-completion SHELL` to install completion for
 the launcher itself, or `inventory --install-completion SHELL` for a trusted command.
 Choose `fish`, `bash`, `zsh` or `powershell`. Hug never edits shell profiles.
-The native `hug` executable must be on PATH when pressing Tab. If a tool
-manager exposed only your application, also install the Hug launcher.
+An application with only named commands and no public parameters can
+complete from the exported command list alone. For example, an isolated
+`uv tool install` can expose just your command. Its completion script
+includes names, aliases, descriptions and available help flags. An unknown
+command path or extra arguments stop suggestions.
+
+For commands with parameters, the shell uses the native `hug` executable
+on PATH to match values. If a tool manager exposes only your application,
+also expose the launcher. With uv, use
+`uv tool install --with-executables-from hug your-package`.
+Single functions, extensions, version switches and large or unsupported
+command lists also use the launcher.
 
 With launcher completion enabled, type `hug run inventory.py list --name `
 and press Tab. A registered command can offer literal public `suggest=`
