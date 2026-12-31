@@ -47,6 +47,12 @@ def run(source, name, case, stub, extensions):
             ) from None
     if reply is None:
         raise AdapterFailure("MCP did not list the selected tool")
+    if "error" in case:
+        from ._fixtures import matches_errors
+
+        return reply.isError and matches_errors(
+            case, (reply.structuredContent or {}).get("errors", [])
+        )
     if reply.isError:
         raise AdapterFailure("MCP tool returned an error")
     if not _equal(reply.structuredContent, {"result": case["expect"]}):

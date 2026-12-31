@@ -9,7 +9,8 @@ import sys
 import typing
 
 from ._async import AsyncBridge
-from ._fixtures import _assertion_args, _equal, _scalar
+from ._examples import matches_correction, matches_result, typed_inputs
+from ._fixtures import _assertion_args
 from ._signatures import shape
 
 
@@ -20,6 +21,7 @@ def run(path, name, load, select):
     with os.fdopen(os.dup(1), "wb") as receipt:
         os.dup2(2, 1)
         fields, inputs, expected, *options = json.load(sys.stdin.buffer)
+        metadata = options.pop(0) if options and isinstance(options[0], dict) else {}
         disclose = options == ["show-result"]
         observed = {"kind": "withheld"}
         module = load(path)
@@ -44,11 +46,15 @@ def run(path, name, load, select):
             fields = fields["fields"]
         else:
             signature = shape(function)
+        typed_inputs(function, inputs, metadata.get("typed"))
         positional = _assertion_args(signature, fields, inputs)
 
         kind = expected["kind"]
         value = expected["value"]
-        if kind == "raises":
+        detail = metadata.get("correction")
+        if detail is not None:
+            from ._errors import InputError as error_type
+        elif kind == "raises":
             error_type = vars(module).get(value, vars(builtins).get(value))
             if not isinstance(error_type, type) or not issubclass(
                 error_type, Exception
@@ -62,6 +68,8 @@ def run(path, name, load, select):
                 result = await_result(function(*positional, **inputs))
             except Exception as exc:  # noqa: BLE001 - compare declared exception classes only
                 passed = kind == "raises" and isinstance(exc, error_type)
+                if detail is not None:
+                    passed = matches_correction(exc, detail, signature.parameters)
                 if disclose:
                     for cls in (
                         ValueError,
@@ -80,7 +88,9 @@ def run(path, name, load, select):
                             observed = {"kind": "raises", "value": cls.__name__}
                             break
             else:
-                passed = kind == "returns" and _scalar(result) and _equal(result, value)
+                passed = kind == "returns" and matches_result(
+                    function, result, value, metadata.get("typed_return")
+                )
                 if disclose and (
                     result is None
                     or type(result) is bool

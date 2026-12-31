@@ -8,7 +8,7 @@ use std::path::Path;
 
 mod adjacent;
 pub use adjacent::inspect_adjacent;
-mod aliases;
+pub(crate) mod aliases;
 mod bindings;
 mod bounds;
 mod checks;
@@ -365,6 +365,7 @@ fn select_body(
                 docstring,
                 text,
                 hug_import.is_some_and(|start| start < function.start()),
+                hints,
                 &mut warnings,
             )
         } else {
@@ -734,6 +735,10 @@ fn parameter(
                 .or_else(|| annotation(expr))
         }
     });
+    let decimal = base.is_some_and(|e| aliases.constructor(e, "Decimal"));
+    if decimal {
+        hint = Some(format!("Decimal{suffix}"));
+    }
     let enumeration = base
         .filter(|_| !redact)
         .and_then(|expr| aliases.enums.get(expr));
@@ -786,7 +791,13 @@ fn parameter(
         Some(Expr::StringLiteral(lit)) => choices.iter().position(|s| s == lit.value.to_str()),
         _ => None,
     };
+    let decimal_default = visible
+        .filter(|_| decimal)
+        .and_then(|expr| crate::examples::constructor("Decimal", expr, aliases));
     let safe_default = visible.and_then(|expr| {
+        if let Some((_, text)) = &decimal_default {
+            return Some(format!("Decimal({text:?})"));
+        }
         if let (Some(_), Some(_), Expr::Attribute(a)) = (valid_enum, enum_choice, expr) {
             let Expr::Name(n) = a.value.as_ref() else {
                 return None;
@@ -816,6 +827,7 @@ fn parameter(
     // A generic key can select a control by type without revealing its value.
     let literal_default = default.filter(|_| !blocked).and_then(|expr| match expr {
         Expr::NoneLiteral(_) => Some("None"),
+        _ if decimal_default.is_some() => Some("Decimal"),
         _ => literal(expr),
     });
     let kind = if inferred {
@@ -829,6 +841,8 @@ fn parameter(
         match kind.as_deref() {
             Some("bytes") if file.is_some() && required => Some("file"),
             Some(t) if scalar_sequence(t) && required => Some("repeatable_text"),
+            Some("Decimal") if decimal => Some("text"),
+            Some("Decimal | None") if decimal => Some("nullable_text"),
             Some("date") => Some("date"),
             Some("time") => Some("time"),
             Some("datetime") => Some("datetime-local"),

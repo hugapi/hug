@@ -350,6 +350,14 @@ def add(values: tuple[int, ...]) -> str:
             self.expect('"level": 76')
             self.send("q")
 
+    def test_exact_decimal_text_and_default(self):
+        source = Path(__file__).resolve().parents[1] / "examples/fidelity/amount.py"
+        with self.launch("app.py:total", source.read_text()):
+            self.expect("Amount")
+            self.send("\t\r12345678901234567890.01\r\t\r")
+            self.expect("12345678901234567890.03")
+            self.send("q")
+
     def test_shipping_resize_in_editor_and_toggle(self):
         source = (
             "def calculate_shipping(weight: float, international: bool = False):\n"

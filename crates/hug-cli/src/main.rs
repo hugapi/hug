@@ -1849,6 +1849,12 @@ fn runtime_check(file: &Path, strict: bool, json: bool) -> Result<u8, String> {
 
 fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     let words: Vec<_> = options.iter().map(String::as_str).collect();
+    let mut words = words;
+    let failures =
+        words.starts_with(&["--examples"]) && words.get(2) == Some(&"--include-failures");
+    if failures {
+        words.remove(2);
+    }
     let examples = match words.as_slice() {
         ["--examples", adapters] => Some((*adapters, "text")),
         ["--examples", adapters, "--json"] => Some((*adapters, "json")),
@@ -1894,6 +1900,9 @@ fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     }
     if let Some((adapters, mode)) = examples {
         cmd.args([adapters, mode]);
+        if failures {
+            cmd.arg("--include-failures");
+        }
     }
     launch(cmd, std::iter::empty())
 }

@@ -142,6 +142,24 @@ def run(adapter, function, case, source):
                 else _web_client(runtime, session)
             )
             wire = _submit(post, case[adapter], booleans)
+        if "_example" in case and "error" in case:
+            from ._fixtures import matches_errors
+
+            reply = submission.reply
+            return bool(
+                reply
+                and reply["status"] == "invalid"
+                and wire.get("error")
+                and "result" not in wire
+                and wire.get("errors") == reply["errors"]
+                and matches_errors(
+                    case,
+                    [
+                        {"field": k, "code": reply["codes"][k], "message": v}
+                        for k, v in reply["errors"].items()
+                    ],
+                )
+            )
         if submission.reply is not None and isinstance(
             case.get("expect"), (dict, list)
         ):

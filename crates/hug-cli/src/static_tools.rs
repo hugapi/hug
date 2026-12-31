@@ -195,13 +195,34 @@ pub(super) fn literal(value: &ExampleValue) -> String {
     }
 }
 
+pub(super) fn typed_literal(
+    value: &ExampleValue,
+    kind: Option<&str>,
+    annotation: Option<&str>,
+) -> String {
+    let text = literal(value);
+    match kind {
+        Some("enum") => format!(
+            "{}({text})",
+            annotation.unwrap_or_default().trim_end_matches(" | None")
+        ),
+        Some("decimal") => format!("Decimal({text})"),
+        Some("date") => format!("date.fromisoformat({text})"),
+        _ => text,
+    }
+}
+
 pub(super) fn example_call(symbol: &Symbol, example: &source::Example) -> String {
     // Use signature order and omit every argument left to a default.
     let args = symbol
         .fields
         .iter()
         .filter_map(|field| {
-            let value = literal(example.inputs.get(&field.name)?);
+            let value = typed_literal(
+                example.inputs.get(&field.name)?,
+                example.typed.get(&field.name).copied(),
+                field.annotation.as_deref(),
+            );
             Some(if field.binding == "positional_only" {
                 value
             } else {
@@ -304,7 +325,10 @@ pub(super) fn examples(symbol: &Symbol, target: &str) -> Result<(), String> {
                 continue;
             }
             ExampleExpectation::Returns(value) => {
-                println!("    Expected result {}", literal(value))
+                println!(
+                    "    Expected result {}",
+                    typed_literal(value, e.typed_return, symbol.return_type.as_deref())
+                )
             }
             ExampleExpectation::Raises(name) => println!("    Expected exception {name}"),
         }

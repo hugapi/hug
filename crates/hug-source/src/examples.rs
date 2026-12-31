@@ -72,11 +72,88 @@ pub enum ExampleExpectation {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Example {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typed_return: Option<&'static str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub typed: BTreeMap<String, &'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub correction: Option<Correction>,
     pub source: &'static str,
     pub line: usize,
     pub name: Option<String>,
     pub inputs: BTreeMap<String, ExampleValue>,
     pub expectation: ExampleExpectation,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Correction {
+    field: Option<String>,
+    message: Option<String>,
+}
+
+use crate::parse::aliases::Aliases;
+
+fn typed_value(
+    field: &StaticField,
+    expr: &Expr,
+    aliases: &Aliases,
+) -> Option<(&'static str, String)> {
+    let ty = field.annotation.as_deref()?.trim_end_matches(" | None");
+    if let Some(index) = aliases.choice(ty, expr) {
+        return Some(("enum", field.choices.get(index)?.clone()));
+    }
+    constructor(ty, expr, aliases)
+}
+
+pub(crate) fn constructor(
+    ty: &str,
+    expr: &Expr,
+    aliases: &Aliases,
+) -> Option<(&'static str, String)> {
+    let Expr::Call(call) = expr else { return None };
+    let ([arg], []) = (
+        call.arguments.args.as_ref(),
+        call.arguments.keywords.as_ref(),
+    ) else {
+        return None;
+    };
+    let text = match literal(arg).ok()? {
+        ExampleValue::Text(text) => text,
+        ExampleValue::Int(n) if ty == "Decimal" => n.to_string(),
+        _ => return None,
+    };
+    if ty == "Decimal" && aliases.constructor(&call.func, ty) {
+        let digits = text.strip_prefix('-').unwrap_or(&text);
+        let (whole, fraction) = digits.split_once('.').unwrap_or((digits, "0"));
+        if !whole.is_empty()
+            && !fraction.is_empty()
+            && whole
+                .bytes()
+                .chain(fraction.bytes())
+                .all(|b| b.is_ascii_digit())
+        {
+            // Decimal discards leading integer zeros, but retains the sign
+            // of zero and every fractional place. Compare cases accordingly.
+            let normalized = whole.trim_start_matches('0');
+            let sign = if text.starts_with('-') { "-" } else { "" };
+            let prefix = if normalized.is_empty() {
+                "0"
+            } else {
+                normalized
+            };
+            return Some((
+                "decimal",
+                format!("{sign}{prefix}{}", &digits[whole.len()..]),
+            ));
+        }
+    }
+    if ty == "date"
+        && matches!(call.func.as_ref(), Expr::Attribute(a) if a.attr.as_str() == "fromisoformat" && aliases.constructor(&a.value, ty))
+        && hug_core::valid_date(&text)
+    {
+        return Some(("date", text));
+    }
+    None
 }
 
 const TRUST: &str = "Use a direct unshadowed import hug before declaring examples.";
@@ -143,11 +220,29 @@ fn inputs(
     call: &ExprCall,
     fields: &[StaticField],
     positional: bool,
+    aliases: &Aliases,
+    typed: &mut BTreeMap<String, &'static str>,
 ) -> Result<BTreeMap<String, ExampleValue>, &'static str> {
     let mut values = BTreeMap::new();
     let mut add = |field: &StaticField, expr: &Expr| {
-        let value = literal(expr)?;
-        if !accepts(field, &value) {
+        let value = if let Some((kind, text)) = (!positional)
+            .then(|| typed_value(field, expr, aliases))
+            .flatten()
+        {
+            if field.control.is_none()
+                || field.has_file_hint()
+                || field.name.starts_with('_')
+                || hide_default(&field.name)
+                || text.len() > 4096
+            {
+                return Err(PRIVATE);
+            }
+            typed.insert(field.name.clone(), kind);
+            ExampleValue::Text(text)
+        } else {
+            literal(expr)?
+        };
+        if !typed.contains_key(&field.name) && !accepts(field, &value) {
             if field.bounds.is_some() {
                 return Err("Check this example against the current scalar type and bounds. Keep the expected result for review.");
             }
@@ -208,20 +303,30 @@ fn decorated(
     methods: Vec<&ExprCall>,
     fields: &[StaticField],
     line: usize,
+    result_hint: Option<&Expr>,
+    aliases: &Aliases,
 ) -> Result<Example, &'static str> {
     use ExampleExpectation::*;
     let mut name = None;
     let mut expectation = Unspecified;
+    let mut typed_return = None;
+    let mut correction = None;
+    let mut typed = BTreeMap::new();
     for step in methods {
         let Expr::Attribute(method) = step.func.as_ref() else {
             return Err(SHAPE);
         };
-        let ([arg], []) = (
+        let ([arg], keywords) = (
             step.arguments.args.as_ref(),
             step.arguments.keywords.as_ref(),
         ) else {
             return Err(SHAPE);
         };
+        if !keywords.is_empty()
+            && !(method.attr.as_str() == "raises" && matches!(arg, Expr::Attribute(_)))
+        {
+            return Err(SHAPE);
+        }
         match (method.attr.as_str(), arg) {
             ("named", Expr::StringLiteral(s)) if name.is_none() => {
                 let label = s.value.to_str();
@@ -230,12 +335,55 @@ fn decorated(
                 }
                 name = Some(label.trim().to_owned())
             }
-            ("returns", _) if expectation == Unspecified => expectation = Returns(literal(arg)?),
+            ("returns", _) if expectation == Unspecified => {
+                expectation = Returns(
+                    if let Some(text) = result_hint.and_then(|ty| aliases.enum_result(ty, arg)) {
+                        typed_return = Some("enum");
+                        ExampleValue::Text(text)
+                    } else if let Some((kind, text)) = constructor("Decimal", arg, aliases)
+                        .or_else(|| constructor("date", arg, aliases))
+                    {
+                        typed_return = Some(kind);
+                        ExampleValue::Text(text)
+                    } else {
+                        literal(arg)?
+                    },
+                );
+            }
             ("raises", Expr::Attribute(error))
                 if expectation == Unspecified
                     && error.attr.as_str() == "InputError"
                     && matches!(error.value.as_ref(),Expr::Name(n) if n.id=="hug") =>
             {
+                let mut detail = Correction {
+                    field: None,
+                    message: None,
+                };
+                for kw in keywords {
+                    let ExampleValue::Text(text) = literal(&kw.value)? else {
+                        return Err(SHAPE);
+                    };
+                    if !crate::catalog::shareable(&text) {
+                        return Err(PRIVATE);
+                    }
+                    match kw.arg.as_deref() {
+                        Some("field")
+                            if detail.field.is_none() && fields.iter().any(|f| f.name == text) =>
+                        {
+                            detail.field = Some(text)
+                        }
+                        Some("message")
+                            if detail.message.is_none()
+                                && !text.trim().is_empty()
+                                && text.chars().count() <= 512
+                                && !text.chars().any(char::is_control) =>
+                        {
+                            detail.message = Some(text)
+                        }
+                        _ => return Err(SHAPE),
+                    }
+                }
+                correction = Some(detail);
                 expectation = Raises("InputError".into())
             }
             ("raises", Expr::Name(error))
@@ -250,7 +398,10 @@ fn decorated(
         source: "decorator",
         line,
         name,
-        inputs: inputs(call, fields, false)?,
+        inputs: inputs(call, fields, false, aliases, &mut typed)?,
+        typed,
+        correction,
+        typed_return,
         expectation,
     })
 }
@@ -261,6 +412,7 @@ pub(crate) fn collect(
     docstring: &str,
     source: &str,
     trusted_hug: bool,
+    aliases: &Aliases,
     warnings: &mut Vec<String>,
 ) -> Vec<Example> {
     scan(
@@ -269,6 +421,7 @@ pub(crate) fn collect(
         docstring,
         source,
         trusted_hug,
+        aliases,
         |line, correction, _| warnings.push(format!("Example at line {line}: {correction}")),
     )
 }
@@ -279,6 +432,7 @@ pub(crate) fn scan(
     docstring: &str,
     source: &str,
     trusted_hug: bool,
+    aliases: &Aliases,
     mut report: impl FnMut(usize, &'static str, bool),
 ) -> Vec<Example> {
     let mut cases: Vec<Example> = Vec::new();
@@ -312,7 +466,14 @@ pub(crate) fn scan(
         } else if sensitive {
             Err(PRIVATE)
         } else {
-            decorated(call, methods, fields, line)
+            decorated(
+                call,
+                methods,
+                fields,
+                line,
+                function.returns.as_deref(),
+                aliases,
+            )
         };
         let issue = match result {
             Ok(ref c)
@@ -322,7 +483,8 @@ pub(crate) fn scan(
             }
             Ok(case)
                 if cases.iter().any(|other| {
-                    case.inputs == other.inputs || (case.name.is_some() && case.name == other.name)
+                    (case.inputs == other.inputs && case.typed == other.typed)
+                        || (case.name.is_some() && case.name == other.name)
                 }) =>
             {
                 "Give each example distinct inputs and each named case a distinct label."
@@ -382,13 +544,16 @@ pub(crate) fn scan(
             if sensitive {
                 return Err(PRIVATE);
             }
-            let inputs = inputs(call, fields, true)?;
+            let inputs = inputs(call, fields, true, aliases, &mut BTreeMap::new())?;
             if code.contains("# doctest:") {
                 return Err("Keep doctest directives in trusted tests only.");
             }
             let expected = parse_expression(output.trim()).map_err(|_| VALUE)?;
             let value = literal(&expected.syntax().body)?;
             Ok(Example {
+                typed: Default::default(),
+                correction: None,
+                typed_return: None,
                 source: "doctest",
                 line,
                 name: None,

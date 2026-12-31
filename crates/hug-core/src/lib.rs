@@ -12,6 +12,7 @@ pub const MAX_ROWS: usize = 32;
 pub const MAX_COLUMNS: usize = 16;
 pub mod route;
 mod temporal;
+pub use temporal::date as valid_date;
 pub const MAX_ITEMS: usize = 128;
 
 #[derive(Clone, Debug, PartialEq)]
