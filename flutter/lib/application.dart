@@ -144,8 +144,9 @@ class _PageState extends State<ApplicationPage> {
   }
 
   Widget _connectionNotice() {
-    if (_lostPage || _connection == _Connection.ready)
+    if (_lostPage || _connection == _Connection.ready) {
       return const SizedBox.shrink();
+    }
     final connected = _connection == _Connection.restored;
     final checking = _connection == _Connection.checking;
     return Material(
