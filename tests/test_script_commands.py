@@ -863,6 +863,116 @@ if __name__ == "__main__":
             events, ["setup", (IPv4Network("192.0.2.0/24"), "café".encode())]
         )
 
+    def test_infer_immutable_tuple_columns_from_public_defaults(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def show(pair=(1, "private-default")):
+            events.append(pair)
+
+        runner = hug.CliRunner(app)
+        help_result = runner.invoke(["show", "--help"])
+        self.assertEqual(help_result.exit_code, 0, help_result)
+        self.assertIn("exactly 2", help_result.stdout)
+        self.assertNotIn("private-default", help_result.stdout)
+        for args in (["--pair", "x", "word"], ["--pair", "2"]):
+            result = runner.invoke(["show", *args])
+            self.assertEqual(result.exit_code, 2, result)
+        self.assertEqual(events, [])
+        self.assertEqual(runner.invoke(["show"]).exit_code, 0)
+        self.assertEqual(runner.invoke(["show", "--pair", "2", "word"]).exit_code, 0)
+        show()
+        self.assertEqual(
+            events,
+            [
+                "setup",
+                (1, "private-default"),
+                "setup",
+                (2, "word"),
+                (1, "private-default"),
+            ],
+        )
+
+        def flags(settings=(False, 0.5, "hello")):
+            events.append(settings)
+
+        self.assertEqual(
+            hug.test.invoke(flags, "--settings", "yes", "1.5", "ok").exit_code, 0
+        )
+        self.assertEqual(events[-1], (True, 1.5, "ok"))
+        for default in ((), (object(),), ([],), [1]):
+
+            def unsupported(value=default):
+                self.fail("unsupported inference reached handler")
+
+            self.assertEqual(hug.test.invoke(unsupported).exit_code, 2)
+
+    def test_datetime_opt_in_keeps_local_datetime_strict(self):
+        from datetime import datetime
+
+        calls = []
+
+        def local(day: datetime):
+            calls.append(day)
+
+        def show(day: hug.PydanticDatetime):
+            calls.append(day)
+
+        self.assertEqual(hug.test.invoke(local, "2024-02-29").exit_code, 2)
+        with patch.dict(sys.modules, {"pydantic": None}):
+            help_result = hug.test.invoke(show, "--help")
+            self.assertIn("<datetime>", help_result.stdout)
+            result = hug.test.invoke(show, "private-date")
+            self.assertEqual(result.exit_code, 2)
+            self.assertIn("install Pydantic 2", result.stderr)
+            self.assertNotIn("private-date", result.stderr)
+        self.assertEqual(calls, [])
+        show(datetime(2024, 2, 29))
+        self.assertEqual(calls, [datetime(2024, 2, 29)])
+
+    def test_pydantic_datetime_validation_and_typed_defaults(self):
+        from datetime import UTC, datetime
+
+        try:
+            from pydantic import TypeAdapter
+        except ImportError:
+            self.skipTest("requires Pydantic 2")
+
+        calls = []
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        @app.cli
+        def show(day: hug.PydanticDatetime):
+            calls.append(day)
+
+        runner = hug.CliRunner(app)
+        with patch.object(TypeAdapter, "validate_python", side_effect=AssertionError):
+            self.assertIn("<datetime>", runner.invoke(["show", "--help"]).stdout)
+        for word in ("private-date", "2023-02-29"):
+            result = runner.invoke(["show", word])
+            self.assertEqual(result.exit_code, 2)
+            self.assertIn("Invalid value for 'day'", result.stderr)
+            self.assertNotIn(word, result.stderr)
+        self.assertEqual(calls, [])
+        for word, expected in (
+            ("2024-02-29", datetime(2024, 2, 29)),
+            ("0", datetime(1970, 1, 1, tzinfo=UTC)),
+            ("1970-01-01T00:00:00Z", datetime(1970, 1, 1, tzinfo=UTC)),
+        ):
+            result = runner.invoke(["show", word])
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(calls[-2:], ["setup", expected])
+
+        def schedule(day: hug.PydanticDatetime):
+            calls.append(day)
+
+        value = datetime(2024, 2, 29, 12, 34)
+        self.assertEqual(
+            hug.test.invoke(schedule, default_map={"day": value}).exit_code, 0
+        )
+        self.assertIs(calls[-1], value)
+
     def test_constrained_uuid_checks_supplied_and_default_values_before_setup(self):
         from uuid import UUID
 

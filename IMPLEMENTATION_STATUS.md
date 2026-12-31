@@ -1,5 +1,10 @@
 # Implementation status
 
+**CLI input types.** A fixed tuple of plain scalar defaults can supply
+its own column types. Commands can opt in to Pydantic 2 datetime parsing
+with `hug.PydanticDatetime`. Plain `datetime` retains local time rules.
+Help does not require Pydantic or run a validator.
+
 **CLI environment settings.** A command or group can opt in to an
 environment prefix. A named option can override it with an ordered
 tuple of names. Prompts and file streams require explicit names.

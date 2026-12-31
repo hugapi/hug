@@ -32,6 +32,7 @@ __all__ = [
     "Option",
     "Page",
     "Post",
+    "PydanticDatetime",
     "Range",
     "Reference",
     "Response",
@@ -146,6 +147,7 @@ _LAZY = {
     "Flag": ("_command", "Flag"),
     "Option": ("_argument", "Option"),
     "Argument": ("_argument", "Argument"),
+    "PydanticDatetime": ("_argument", "PydanticDatetime"),
     **{
         name: ("_components", name)
         for name in (
@@ -266,6 +268,7 @@ if TYPE_CHECKING:
     from . import store as store
     from ._argument import Argument as Argument
     from ._argument import Option as Option
+    from ._argument import PydanticDatetime as PydanticDatetime
     from ._client import TestClient as TestClient
     from ._command import Command as Command
     from ._command import Flag as Flag

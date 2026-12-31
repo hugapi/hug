@@ -23,7 +23,7 @@ from types import UnionType
 from typing import Annotated, Any, Literal, Never, Union, get_args, get_origin
 
 from . import _native, console
-from ._argument import Argument, Option, _env_names
+from ._argument import _PYDANTIC_DATETIME, Argument, Option, _env_names
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
 from ._lifespan import registered, resources
@@ -137,13 +137,24 @@ class _Scalar:
             if self.convert is not None:
                 values[key] = self.convert(values[key])
             else:
-                from pydantic import TypeAdapter
+                try:
+                    from pydantic import TypeAdapter
+                except ImportError:
+                    raise _Usage(
+                        f"{self.flag or key}: install Pydantic 2 for this input."
+                    ) from None
 
                 values[key] = TypeAdapter(self.annotation).validate_python(values[key])
         except _Usage:
             raise
         except Exception:  # noqa: BLE001 - converter errors can reveal private values
+            from datetime import datetime
+
             label = self.flag or key
+            if self.annotation is datetime and self.convert is None:
+                raise _Usage(
+                    f"Invalid value for '{label}': input should be a valid datetime or date."
+                ) from None
             raise _Usage(
                 f"Invalid value for '{label}': expected {self.label}."
             ) from None
@@ -363,6 +374,17 @@ def _scalar(param, hint):
         base, *metadata = get_args(annotation)
     if not isinstance(base, type):
         return None
+    if len(metadata) == 1 and metadata[0] is _PYDANTIC_DATETIME:
+        from datetime import datetime
+
+        if base is not datetime:
+            raise _Usage(f"{param.name}: use PydanticDatetime for datetime inputs.")
+        return _Scalar(
+            datetime,
+            param.default,
+            "<datetime>",
+            parse_default=param.default is not None,
+        )
     if not metadata:
         if base.__module__ == "datetime":
             from datetime import timedelta
@@ -663,6 +685,15 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             continue
         if entry and param.annotation is list and param.default is None:
             param = param.replace(annotation=list[str] | None)
+        if (
+            entry
+            and param.annotation is param.empty
+            and not param.name.startswith("_")
+            and type(param.default) is tuple
+            and param.default
+            and all(type(item) in (int, float, bool, str) for item in param.default)
+        ):
+            param = param.replace(annotation=tuple[*map(type, param.default)])
         base = param.annotation
         others = []
         if get_origin(base) is Annotated:

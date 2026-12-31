@@ -318,6 +318,11 @@ of string enum members accepts repeated named options. Invalid choices
 and wrong counts stop dispatch before group setup. Collection defaults
 stay out of help.
 
+A nonempty tuple default such as `def show(pair=(1, "book"))` declares a
+fixed group without a separate annotation. Try `--pair 2 pencil`. Each
+item must be a plain string, integer, float or boolean. Use explicit
+annotations for empty or repeated collections.
+
 A required fixed tuple takes positional words by default. Use a keyword-only
 parameter or `hug.Option` to name the group. For example, this script accepts
 `2 vanilla --topping nuts --topping fudge`.
@@ -689,6 +694,13 @@ email-validator. For example, `Annotated[str, AfterValidator(str.upper)]`
 normalizes a supplied value before group setup. Keep validators free of
 effects. They run before command authorization. Help skips validation.
 The CLI suppresses exception details to keep supplied values private.
+
+Use `def report(when: hug.PydanticDatetime)` to opt in to Pydantic 2's
+datetime parser. It accepts dates at midnight, local times with a date,
+UTC offsets and Unix timestamps in seconds or milliseconds. An offset
+produces an aware datetime. A date alone produces a naive datetime.
+Use plain `datetime` when the command requires a local date and time.
+This choice affects CLI parsing. Python callers supply a datetime directly.
 
 Pydantic's versioned UUID types (such as `UUID4`) and `FilePath`,
 `DirectoryPath` and `NewPath` keep their constraints in a script or group.

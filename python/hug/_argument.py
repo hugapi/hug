@@ -5,10 +5,14 @@ import math
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from datetime import datetime
+from typing import Annotated, Literal
 from weakref import WeakValueDictionary
 
 from ._unset import UNSET
+
+_PYDANTIC_DATETIME = object()
+PydanticDatetime = Annotated[datetime, _PYDANTIC_DATETIME]
 
 # Detect declarations made outside the defining module without retaining
 # applications or adding attributes to ordinary library functions. Only
