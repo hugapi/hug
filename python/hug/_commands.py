@@ -2196,7 +2196,7 @@ def _print_options(
                 _help_layout.option(
                     width,
                     "--install-completion [SHELL]",
-                    "Save a Bash or Fish autoload file for this user.",
+                    "Save completion for Bash, Fish, Zsh or PowerShell.",
                 )
             )
     if root:
@@ -2904,15 +2904,14 @@ def _completion(paths, prog, shell, *, query=False, installing=False, default=No
             "Use --completion bash, zsh, fish or powershell on a named console script."
         )
     if installing:
-        from ._completion_install import install
+        from ._completion_install import activation, install
 
         try:
             path = install(shell, prog.removesuffix(".exe"), script + "\n")
         except ValueError as error:
             raise _Usage(str(error)) from None
-        loader = " with bash-completion enabled" if shell == "bash" else ""
         return _output(
-            f"{shell} completion installed in {path}. Restart your shell{loader}."
+            f"{shell} completion installed in {path}. {activation(shell, path)}"
         )
     return (
         _query_completion(manifest, shell, trace=trace, diagnostics=diagnostics)
@@ -3680,7 +3679,7 @@ def _dispatch(
         if root and not group.completion:
             raise _Usage("Completion is disabled for this application.")
         if installing and len(args) > 2:
-            raise _Usage("Use --install-completion [bash|fish].")
+            raise _Usage("Use --install-completion [bash|fish|zsh|powershell].")
         query = args[2:] == ["--stdin"]
         if len(args) > 2 and not query:
             raise _Usage(
@@ -3690,15 +3689,17 @@ def _dispatch(
         shell = (
             args[1] if len(args) > 1 else os.path.basename(os.environ.get("SHELL", ""))
         )
+        if shell in ("pwsh", "pwsh.exe", "powershell.exe"):
+            shell = "powershell"
         if installing:
-            if shell not in ("bash", "fish"):
+            if shell not in ("bash", "fish", "zsh", "powershell"):
                 label = (
                     f"Shell {shell}"
                     if len(args) == 2 and re.fullmatch(r"[a-zA-Z0-9.-]{1,32}", shell)
                     else "Shell"
                 )
                 raise _Usage(
-                    f"{label} is not supported or SHELL is unset. Use --install-completion bash or fish."
+                    f"{label} is not supported or SHELL is unset. Use --install-completion bash, fish, zsh or powershell."
                 )
             # An existing application option must never turn into a file write.
             target = (
@@ -3711,8 +3712,6 @@ def _dispatch(
                 and "install_completion" in inspect.signature(target).parameters
             ):
                 raise _Usage("Reserved option --install-completion.")
-        if shell in ("pwsh", "pwsh.exe", "powershell.exe"):
-            shell = "powershell"
         if len(args) == 1 and shell not in ("bash", "zsh", "fish", "powershell"):
             raise _Usage(
                 "Unsupported or missing SHELL. Use --completion bash, zsh, fish or powershell."

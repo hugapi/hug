@@ -1856,17 +1856,25 @@ executable on PATH. Regenerate the application script after changing commands.
 | Fish | `inventory --completion fish \| source` |
 | PowerShell | `inventory --completion powershell \| Out-String \| Invoke-Expression` |
 
-To keep completion for a trusted command on POSIX, run
-`inventory --install-completion fish` or `inventory --install-completion bash`.
+On POSIX, run `inventory --install-completion SHELL` for a trusted command.
+Choose `fish`, `bash`, `zsh` or `powershell`. Hug never edits shell profiles.
+
 Fish loads the file from `~/.config/fish/completions`. Bash needs
 `bash-completion` enabled and reads `~/.local/share/bash-completion/completions`.
 Hug honors absolute `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and Bash's
 `BASH_COMPLETION_USER_DIR`. Omit the shell to use the basename of `SHELL`.
+
+Zsh and PowerShell need a one-time setup. Hug prints the instructions.
+
+- For Zsh, add `fpath+=("$HOME/.zfunc")` in `.zshrc` before
+  `autoload -Uz compinit && compinit`. This lets Zsh find the installed file.
+- For PowerShell, add `. "$HOME/.config/powershell/completions/inventory.ps1"`
+  to `$PROFILE`. Load only the commands you trust.
+
 Restart the shell after installation. Hug prints the installed path.
 An identical installation is a no-op. To update or remove it, review and
 remove that file first. Hug rejects symbolic links and conflicting files.
-It never edits shell profiles. Use the session commands above for Zsh and
-PowerShell. Set `completion=False` on a group to disable export and installation.
+Set `completion=False` on a group to disable export and installation.
 
 With a named application or a standalone script, bare `--completion` uses
 the last component of `SHELL` as a hint. It accepts bash, zsh, fish,

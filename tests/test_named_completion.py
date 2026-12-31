@@ -273,6 +273,8 @@ check inventory users list data
         for shell, path, args in (
             ("bash", ".local/share/bash-completion/completions/inventory", ()),
             ("fish", "settings/fish/completions/inventory.fish", ("fish",)),
+            ("zsh", ".zfunc/_hug-inventory", ("zsh",)),
+            ("powershell", ".config/powershell/completions/inventory.ps1", ("pwsh",)),
         ):
             target = self.root / path
             expected = invoke("--completion", shell)
@@ -281,7 +283,16 @@ check inventory users list data
             result = invoke("--install-completion", *args)
             self.assertEqual((result.exit_code, result.stderr), (0, ""), result)
             self.assertIn(str(target), result.stdout)
-            self.assertEqual(target.read_text(), expected.stdout)
+            if shell == "zsh":
+                self.assertIn('fpath+=("$HOME/.zfunc")', result.stdout)
+                self.assertEqual(
+                    target.read_text(),
+                    f'#compdef inventory\n{expected.stdout}_hug_inventory "$@"\n',
+                )
+            else:
+                self.assertEqual(target.read_text(), expected.stdout)
+            if shell == "powershell":
+                self.assertIn(f'. "$HOME/{path}"', result.stdout)
             self.assertEqual(target.stat().st_mode & 0o077, 0)
             identity = target.stat().st_ino
             self.assertEqual(invoke("--install-completion", *args).exit_code, 0)
@@ -347,7 +358,8 @@ check inventory users list data
             (main, ["fish"]),
             (main, ["bash", "--stdin"]),
             (main, ["xshell"]),
-            (main, ["zsh"]),
+            (main, ["zsh", "--stdin"]),
+            (main, ["powershell", "--stdin"]),
             (disabled, ["bash"]),
             (conflicting, ["bash"]),
         ):

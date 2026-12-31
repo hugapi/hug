@@ -61,7 +61,8 @@ from the declared words. Tab stays native and cannot run the hook.
 This does not provide arbitrary live Python candidate generation.
 
 **Shell completion.** On POSIX, an explicit `--install-completion`
-writes a user autoload file for Fish or Bash with bash-completion.
+writes a completion file for Fish, Bash with bash-completion, Zsh or
+PowerShell. The last two need the printed profile setup.
 It never updates a profile or replaces an existing file. While waiting
 for a positional value, suggestions offer options once you type a dash.
 

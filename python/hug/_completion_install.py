@@ -18,16 +18,47 @@ def _destination(shell, program):
         else:
             base = _root("XDG_DATA_HOME", ".local/share") / "bash-completion"
         name = program
+        base /= "completions"
     elif shell == "fish":
         base = _root("XDG_CONFIG_HOME", ".config") / "fish"
+        base /= "completions"
         name = f"{program}.fish"
+    elif shell == "zsh":
+        base = Path(os.environ.get("HOME", "")) / ".zfunc"
+        # Namespace autoload files and refuse collisions between commands
+        # that share a generated function name (e.g. a-b and a.b).
+        name = "_hug-" + _identifier(program)
+    elif shell == "powershell":
+        base = Path(os.environ.get("HOME", "")) / ".config/powershell/completions"
+        name = f"{program}.ps1"
     else:
-        raise ValueError("Choose bash or fish to install completion.")
+        raise ValueError("Choose bash, fish, zsh or powershell to install completion.")
     if base.anchor != "/" or ".." in base.parts or not str(base).isprintable():
         raise ValueError(
             "Use an absolute completion directory without '..' or controls."
         )
-    return base / "completions" / name
+    return base / name
+
+
+def _identifier(program):
+    return program.replace("-", "_").replace(".", "_")
+
+
+def activation(shell, path):
+    if shell == "bash":
+        return "Restart your shell with bash-completion enabled."
+    if shell == "zsh":
+        return (
+            'In .zshrc, add fpath+=("$HOME/.zfunc") before compinit. '
+            "If needed, enable completion with autoload -Uz compinit && compinit. "
+            "Restart your shell."
+        )
+    if shell == "powershell":
+        return (
+            "To enable it, add this line to $PROFILE and restart your shell:\n"
+            f'. "$HOME/.config/powershell/completions/{path.name}"'
+        )
+    return "Restart your shell."
 
 
 def _root(key, fallback):
@@ -86,6 +117,10 @@ def install(shell: str, program: str, script: str) -> Path:
             "Completion installation requires POSIX. Use --completion instead."
         )
     target = _destination(shell, program)
+    if shell == "zsh":
+        # compinit reads line one. The first Tab autoloads the file and
+        # must also invoke the function that the session export registers.
+        script = f'#compdef {program}\n{script}_hug_{_identifier(program)} "$@"\n'
     content = script.encode("utf-8")
     try:
         with _directory(target.parent) as parent:
