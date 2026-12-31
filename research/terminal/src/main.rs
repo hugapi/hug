@@ -11,11 +11,26 @@ fn visit(node: &Value, labels: &mut Vec<String>) {
         visit(child, labels)
     }
 }
+fn lookup<'a>(node: &'a Value, shortcut: &str) -> Option<&'a Value> {
+    if node["enabled"] == true
+        && node["shortcuts"]
+            .as_array()?
+            .contains(&Value::from(shortcut))
+    {
+        return Some(&node["key"]);
+    }
+    node["children"]
+        .as_array()?
+        .iter()
+        .find_map(|child| lookup(child, shortcut))
+}
+
 fn main() -> io::Result<()> {
     let mut term = Terminal::new(TestBackend::new(80, 24))?;
     let raw = std::env::args().nth(1).as_deref() == Some("raw");
     for line in io::stdin().lock().lines() {
-        let root: Value = serde_json::from_str(&line?)?;
+        let request: Value = serde_json::from_str(&line?)?;
+        let root = &request["root"];
         let mut labels = vec![];
         visit(&root["tree"], &mut labels);
         if raw {
@@ -31,7 +46,9 @@ fn main() -> io::Result<()> {
                 frame.render_widget(Paragraph::new(labels.join("\n")), frame.area())
             })?;
         }
-        println!("{}", root["revision"]);
+        let key = lookup(&root["tree"], request["shortcut"].as_str().unwrap()).unwrap();
+        let event = serde_json::json!({"action":"change","id":key,"payload":{},"revision":root["revision"],"session":root["session"]});
+        println!("{event}");
     }
     Ok(())
 }

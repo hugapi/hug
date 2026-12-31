@@ -1,5 +1,10 @@
 # Implementation status
 
+**31 December 2026 · [Terminal composition](docs/terminal-composition.md).**
+The curses host renders portable sessions with optional Textual embedding,
+Rich output and explicitly bound widget wheels. The [acceptance record](docs/terminal-acceptance.md)
+separates real PTY, tmux and SSH measurements from simulations and open gates.
+
 **File launcher.** Tab after `hug run team.py ` offers statically
 registered commands and their public flags without importing the file.
 For commands that print their own output, `result="stdout"` suppresses
