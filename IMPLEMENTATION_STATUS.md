@@ -249,6 +249,13 @@ defaulted positional-only parameters can use Option to retain a named flag.
 families and distinguishes measured size from passing behavior. The full
 succinctness goal remains open.
 
+**Component views and Flutter interoperability.** The
+[authoring guide](docs/ui-composition.md) covers the local Linux and web
+clients, public session contract, Studio label edits, extension wheel
+and editable Flutter host. See the [draft HOPE patch](docs/flutter-interop.patch).
+These changes have no release receipt. The SDK wrapper experiment is
+separate and unsuitable for general automatic SDK coverage.
+
 **CLI integration.** The [function walkthrough](docs/first-class.md#start-with-a-function)
 and [Cruft comparison](research/cli-consumer.md) apply HOPE 306 and the
 Explicit API and Command Groups draft at inventory revision `30f647bc`.
