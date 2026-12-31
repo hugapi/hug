@@ -65,6 +65,10 @@ class _Usage(ValueError):
     detail: console.MissingParameter | ParameterConflict | None = None
 
 
+class _Rejected(_Usage):
+    """A check explicitly rejected the value, so a prompt can ask again."""
+
+
 def _conflict(parameter, code, message, *markers):
     # The public error is never raised. Keep the plan and private defaults
     # out of the traceback returned to the caller.
@@ -1283,6 +1287,15 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 kind != "str" or hint.format or key in conversions
             ):
                 raise _Usage(f"{key}: path checks need Path or str.")
+            if hint.check is not None and key in files.atomic:
+                if hint.readable or hint.writable or hint.resolve:
+                    raise _Usage(
+                        f"{key}: check the staged stream without path modifiers."
+                    )
+                # A file check receives the actual stream inside the authorization
+                # boundary, never the untrusted path during scalar validation.
+                files.checks[key] = (hint, key if not named else _flag(key, hint))
+                hint = replace(hint, check=None)
             if hint.check is not None and (
                 key in conversions
                 or hint.path
@@ -2108,6 +2121,7 @@ def _arguments(
     simulated,
     *,
     syntax_only=False,
+    prompted=None,
     defaults=(),
     conversions=None,
 ):
@@ -2218,6 +2232,8 @@ def _arguments(
             and (simulated or sys.stdin.isatty() and sys.stderr.isatty())
         ):
             value = _prompt(option, simulated, kind, choices, default)
+            if prompted is not None:
+                prompted[key] = simulated
         if value is None:
             continue
         if kind in ("strings", "integers", "floats", "booleans"):
@@ -2579,6 +2595,7 @@ def _finite_number(text):
 def _check_option(option, key, value, label, choices=()):
     """A check can reject input. It cannot rewrite a validated value."""
     check = option.check
+    rejected = _Rejected if option.atomic else _Usage
     try:
         parameter = inspect.signature(check).parameters.get("name")
         if parameter and parameter.kind == parameter.KEYWORD_ONLY:
@@ -2609,11 +2626,13 @@ def _check_option(option, key, value, label, choices=()):
                 reason or f"Missing parameter: {key}"
             )
             raise failure from None
-        raise _Usage(f"Invalid value for {hint}: {error}") from None
+        if option.atomic and isinstance(error, console.Abort):
+            raise
+        raise rejected(f"Invalid value for {hint}: {error}") from None
     except Exception:  # noqa: BLE001 - a validator may include private input in an exception
         raise _Usage(f"Invalid value for '{label}'.") from None
     if result is False:
-        raise _Usage(f"Invalid value for '{label}'.")
+        raise rejected(f"Invalid value for '{label}'.")
     if result is not None and result is not True:
         if inspect.iscoroutine(result):
             result.close()
@@ -3241,6 +3260,7 @@ def _dispatch(
             command_aliases,
             simulated,
             defaults=defaults,
+            prompted=files.prompted,
             conversions=conversions,
         )
         silent = False

@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import mkstemp
 from typing import Annotated, BinaryIO, Protocol, TextIO, TypeVar
 
-from .console import CommandError, Exit
+from .console import CommandError, Exit, _diagnostic
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +153,8 @@ class _Files(dict):
         self.atomic = set()
         self.eager = set()
         self.public_paths = set()
+        self.checks = {}
+        self.prompted = {}
         self.pending = []
         self.cleanup = ExitStack()
         self.success_exit = None
@@ -169,7 +171,33 @@ class _Files(dict):
                     self.publish()
                 raise
 
-    def stage(self, key, path):
+    def stage(self, key, path, stack):
+        from ._commands import _check_option, _prompt, _Rejected, _Usage
+
+        while True:
+            # Close and discard an unsuccessful attempt before reading again.
+            # Only an accepted stream joins the command's publication list.
+            with ExitStack() as cleanup, ExitStack() as opened:
+                stream, temporary, target = self._stage(key, path, cleanup)
+                opened.enter_context(stream)
+                try:
+                    if key in self.checks:
+                        option, label = self.checks[key]
+                        _check_option(option, key, stream, label)
+                except _Rejected as error:
+                    if key not in self.prompted:
+                        raise
+                    print(f"Error: {_diagnostic(error)}", file=sys.stderr)
+                else:
+                    stack.enter_context(opened.pop_all())
+                    self.cleanup.enter_context(cleanup.pop_all())
+                    self.pending.append((temporary, target))
+                    return stream
+            path = _prompt(option, self.prompted[key], "str", (), None)
+            if path == "-":
+                raise _Usage(f"{label}: atomic replacement requires a file path.")
+
+    def _stage(self, key, path, cleanup):
         # Pin the destination before the handler can change working directory.
         # Preserve a trailing slash or dot as a directory request.
         if not path or os.path.basename(path) in ("", ".", ".."):
@@ -178,11 +206,13 @@ class _Files(dict):
         if any(destination == target for _, destination in self.pending):
             raise CommandError("Use distinct atomic destinations.")
 
+        temporary = None
+
         def create(_path, _flags):
+            nonlocal temporary
             fd, name = mkstemp(dir=target.parent, prefix=".hug-")
             temporary = Path(name)
-            self.cleanup.callback(temporary.unlink, missing_ok=True)
-            self.pending.append((temporary, target))
+            cleanup.callback(temporary.unlink, missing_ok=True)
             return fd
 
         try:
@@ -194,9 +224,10 @@ class _Files(dict):
                 if not stat.S_ISREG(info.st_mode):
                     raise CommandError(f"Use a regular file for {key}.")
             mode = self[key]
-            return open(
+            stream = open(  # noqa: SIM115 - owned by the command ExitStack
                 path, mode, encoding=None if "b" in mode else "utf-8", opener=create
             )
+            return stream, temporary, target
         except (OSError, ValueError):
             raise CommandError(
                 f"Could not stage output for {key}. Check the destination."
@@ -220,7 +251,7 @@ def _streams(files, values):
         for key, mode in files.items():
             path = values[key]
             if key in files.atomic:
-                values[key] = stack.enter_context(files.stage(key, path))
+                values[key] = files.stage(key, path, stack)
             elif isinstance(path, io.IOBase):
                 if mode.startswith("r"):
                     if not path.readable():

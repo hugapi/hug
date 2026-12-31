@@ -173,6 +173,170 @@ class AtomicOutputs(unittest.TestCase):
         self.assertEqual(self.target.read_text(), "original")
         self.assertEqual(list(self.root.iterdir()), [self.target])
 
+    def test_prompt_rechecks_only_the_staged_output(self):
+        calls = []
+        streams = []
+        stages = []
+        app = hug.CLI()
+
+        def allow(request):
+            self.assert_preserved()
+            calls.append("authorize")
+            return True
+
+        def identify(request):
+            self.assert_preserved()
+            calls.append("provider")
+            return "actor"
+
+        def check_output(out):
+            calls.append("check")
+            self.assertTrue(all(stream.closed for stream in streams))
+            self.assertTrue(all(not path.exists() for path in stages))
+            (stage,) = set(self.root.iterdir()) - {self.target}
+            stages.append(stage)
+            streams.append(out)
+            self.assertEqual(out.name, "output")
+            out.write(f"attempt {len(streams)}")
+            out.flush()
+            self.assertEqual(stage.read_text(), f"attempt {len(streams)}")
+            self.assertEqual(self.target.read_text(), "original")
+            if len(streams) == 1:
+                return False
+            if len(streams) == 2:
+                raise hug.CommandError("Choose another output")
+            return None
+
+        @app.cli(requires=allow, provide={"_actor": identify})
+        @hug.option("out", prompt="Output", atomic=True, check=check_output)
+        def save(out: hug.TextOutput, *, _actor):
+            calls.append(_actor)
+            self.assertIs(out, streams[-1])
+            out.write(" saved")
+            out.flush()
+            self.assertEqual(self.target.read_text(), "original")
+
+        result = hug.CliRunner(app).invoke(
+            ["save"], cwd=self.root, input="output\n" * 3, env={"CI": None}
+        )
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(result.stderr.count("Output: "), 3)
+        self.assertIn("Choose another output", result.stderr)
+        self.assertEqual(
+            calls, ["authorize", "provider", "check", "check", "check", "actor"]
+        )
+        self.assertTrue(all(stream.closed for stream in streams))
+        self.assertEqual(self.target.read_text(), "attempt 3 saved")
+        self.assertEqual(list(self.root.iterdir()), [self.target])
+
+    def test_checked_binary_output_does_not_retry_argv_or_environment(self):
+        streams = []
+        saved = []
+
+        def check_output(out):
+            streams.append(out)
+            out.write(b"\xff")
+            if len(streams) == 1:
+                return False
+            if len(streams) == 2:
+                raise hug.CommandError("Output rejected")
+            return True
+
+        @hug.option(prompt="Output", env="SAVE_TARGET", atomic=True, check=check_output)
+        def save(out: hug.BinaryOutput):
+            saved.append(out)
+            out.write(b"\x00")
+
+        runner = hug.CliRunner(save)
+        for count, (argv, source) in enumerate(
+            [(["--out=output"], None), ([], "output")], start=1
+        ):
+            result = runner.invoke(
+                argv,
+                cwd=self.root,
+                input="unexpected\n",
+                env={"CI": None, "SAVE_TARGET": source},
+            )
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("Output: ", result.stderr)
+            self.assertEqual(len(streams), count)
+            self.assertTrue(streams[-1].closed)
+            self.assertFalse(saved)
+            self.assert_preserved()
+        result = runner.invoke(["--out=output"], cwd=self.root)
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(saved, [streams[2]])
+        self.assertTrue(saved[0].closed)
+        self.assertEqual(self.target.read_bytes(), b"\xff\x00")
+        self.assertEqual(list(self.root.iterdir()), [self.target])
+
+    def test_checked_output_rolls_back_on_failure_or_abandoned_prompt(self):
+        def check_output(out):
+            streams.append(out)
+            out.write("partial")
+            if action == "eof":
+                return False
+            if action == "crash":
+                raise RuntimeError("private")
+            if action == "abort":
+                raise hug.Abort()
+            if action == "interrupt":
+                raise KeyboardInterrupt
+            return True
+
+        @hug.option(prompt="Output", atomic=True, check=check_output)
+        def save(out: hug.TextOutput):
+            saved.append(out)
+            raise RuntimeError("private")
+
+        runner = hug.CliRunner(save)
+        for action, status in (
+            ("eof", 2),
+            ("crash", 2),
+            ("abort", 1),
+            ("interrupt", 130),
+            ("handler", 1),
+        ):
+            with self.subTest(action=action):
+                streams, saved = [], []
+                result = runner.invoke(
+                    [], cwd=self.root, input="output\n", env={"CI": None}
+                )
+                self.assertEqual(result.exit_code, status, result)
+                self.assertNotIn("private", result.stderr)
+                self.assertEqual(
+                    result.stderr.count("Output: "), 2 if action == "eof" else 1
+                )
+                self.assertEqual(len(streams), 1)
+                self.assertTrue(streams[0].closed)
+                self.assertEqual(saved, streams if action == "handler" else [])
+                self.assert_preserved()
+
+    def test_checked_output_requires_authorization_before_staging(self):
+        app = hug.CLI()
+        calls = []
+
+        def deny(request):
+            calls.append("deny")
+            raise PermissionError
+
+        def check_output(out):
+            calls.append("check")
+
+        @app.cli(requires=deny)
+        @hug.option(prompt="Output", atomic=True, check=check_output)
+        def save(out: hug.TextOutput):
+            calls.append("handler")
+
+        with patch("hug._command_files.mkstemp", side_effect=AssertionError) as stage:
+            result = hug.CliRunner(app).invoke(
+                ["save"], cwd=self.root, input="output\n", env={"CI": None}
+            )
+            self.assertEqual(result.exit_code, 1, result)
+            self.assertEqual(calls, ["deny"])
+            stage.assert_not_called()
+        self.assert_preserved()
+
     def test_commit_after_async_return_and_direct_stream(self):
         seen = []
 

@@ -1151,6 +1151,39 @@ from the handler also commits the output. A nonzero exit, interruption or
 failure discards the staged file. Direct Python calls still
 receive the stream supplied by the caller.
 
+To check a staged file before the handler runs, supply a synchronous
+`check` on the atomic output. Here the user can choose a different name
+if the destination already exists.
+
+```python
+from pathlib import Path
+
+import hug
+
+
+def new_file(output):
+    if Path(output.name).exists():
+        raise hug.CommandError("Choose a new file name.")
+
+
+@hug.option(prompt="Output", atomic=True, check=new_file)
+def save(output: hug.TextOutput):
+    output.write("ready\n")
+
+
+if __name__ == "__main__":
+    hug.run(save)
+```
+
+The check runs after authorization and receives the same writable stream
+as the handler. Returning `None` or `True` accepts the stream. Returning
+`False` or raising `hug.CommandError` discards that attempt. Only a value
+entered at the prompt gets another try. Hug closes and removes the rejected
+temporary file first. It never repeats setup or handler effects. Other
+exceptions stop the command. Treat the check's error message as public.
+The example checks existence at one instant. Use `hug.TextExclusive` for
+exclusive creation when another process could create the file concurrently.
+
 Use a trusted directory and distinct destinations. A dash, a borrowed stream,
 a symbolic link, an append or exclusive mode cannot provide this replacement.
 Each rename is independent. Existing permissions and other metadata are not

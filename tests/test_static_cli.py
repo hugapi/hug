@@ -322,6 +322,41 @@ def save(out: Annotated[hug.BinaryOutput, hug.Option(atomic=True)]):
             self.file.write_text(source.replace("BinaryOutput", kind))
             self.cli("inspect", "file.py", "--commands", "--json", status=2)
 
+    def test_stream_checks_require_atomic_output_without_resolving_callbacks(self):
+        source = (
+            SHIPPING
+            + """
+import hug
+from typing import Annotated
+app = hug.CLI()
+
+@app.cli
+@hug.argument("out", check=missing_check, atomic=True)
+def save(out: hug.TextOutput, *, other: Annotated[hug.BinaryOutput, hug.Option(atomic=True, check=missing_check)]):
+    raise AssertionError
+"""
+        )
+        self.file.write_text(source)
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        fields = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertEqual([field["file_mode"] for field in fields], ["w", "wb"])
+        for field in fields:
+            self.assertIs(field["atomic"], True)
+            self.assertIs(field["check"], True)
+        self.assertNotIn("missing_check", result.stdout)
+        for invalid in (
+            source.replace(", atomic=True", ""),
+            source.replace("atomic=True,", "atomic=False,"),
+            source.replace("TextOutput", "TextInput"),
+            source.replace("BinaryOutput", "BinaryInput"),
+            source.replace("TextOutput", "TextAppend"),
+            source.replace("TextOutput", "TextExclusive"),
+            source.replace("check=missing_check", "parser=missing_check"),
+        ):
+            with self.subTest(invalid=invalid):
+                self.file.write_text(invalid)
+                self.cli("inspect", "file.py", "--commands", "--json", status=2)
+
     def test_live_commands_are_not_discarded_decorators(self):
         package = self.root / "pkg"
         package.mkdir()

@@ -1096,6 +1096,7 @@ fn marked_field(
                 key,
                 "short"
                     | "atomic"
+                    | "check"
                     | "names"
                     | "aliases"
                     | "help"
@@ -1209,6 +1210,9 @@ fn marked_field(
         } else {
             value(&keyword.value)?
         };
+    }
+    if field.get("file_mode").is_some() && field["check"] == true && field["atomic"] != true {
+        return Err("Use check with atomic=True on TextOutput or BinaryOutput.".into());
     }
     if decorated && !positional {
         option_flags(call, &mut field)?;

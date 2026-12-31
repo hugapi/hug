@@ -1,5 +1,10 @@
 # Implementation status
 
+**Atomic output checks.** A synchronous `check` on an atomic command
+output receives the staged stream after authorization. An explicit
+rejection discards the temporary file before repeating a prompted input.
+Arguments and environment values fail without a retry.
+
 **Shell completion.** On POSIX, an explicit `--install-completion`
 writes a user autoload file for Fish or Bash with bash-completion.
 It never updates a profile or replaces an existing file. While waiting
