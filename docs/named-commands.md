@@ -81,6 +81,19 @@ omit and disable `--completion`. Use `suggest_commands=False` to keep
 command names out of unknown-command errors. Suggestions never dispatch
 a command. These settings do not restrict access to a command.
 
+Use `@app.cli(hidden=True)` to omit a command and its aliases from help,
+suggestions and completion. For a whole branch, use
+`tools = hug.CLI("tools", hidden=True)` and `app.include(tools)` after
+registering its commands. An explicit `tools --help` lists the visible
+commands inside it. Hiding a command leaves explicit invocation, direct
+Python calls and source inspection available. Use `requires=` for access
+checks and keep sensitive information out of help text.
+
+A subgroup can use `short_help="Manage users"` in its parent’s command
+list and keep a longer explanation in `cli_help=` for its own help.
+Set `options_metavar="[OPTS]"` on a CLI to change the options placeholder
+in that group’s usage line.
+
 ### Run an action when no command is given
 
 Use a zero-argument function as the root default. It can be async.

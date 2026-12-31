@@ -92,6 +92,14 @@ def _validate_help(description, epilog, markup):
 
 
 @dataclass(frozen=True, slots=True)
+class _CommandSection:
+    help: str = ""
+    summary: str | None = None
+    hidden: bool = False
+    options_metavar: str = "[OPTIONS]"
+
+
+@dataclass(frozen=True, slots=True)
 class Registration:
     kind: str
     name: str
@@ -156,7 +164,8 @@ class Registration:
     command_help: str | None = None
     command_epilog: str | None = None
     command_markup: _Markup | None = None
-    command_sections: tuple[str, ...] = ()
+    command_hidden: bool = False
+    command_sections: tuple[_CommandSection, ...] = ()
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
     )
@@ -427,6 +436,7 @@ def _declared_command(function, registration=None, *, rename=False):
         if override
         else original.command_result,
         aliases=registration.aliases or original.aliases,
+        command_hidden=registration.command_hidden or original.command_hidden,
         callbacks=registration.callbacks + original.callbacks,
     )
 
@@ -511,6 +521,7 @@ def _register(
     command_batch=None,
     command_version=None,
     command_panel=None,
+    command_hidden=False,
     command_help=None,
     command_epilog=None,
     command_markup=None,
@@ -520,6 +531,8 @@ def _register(
 ):
     if kind == "cli":
         _validate_help(command_help, command_epilog, command_markup)
+        if type(command_hidden) is not bool:
+            raise TypeError("Use a boolean hidden setting.")
         if type(deprecated) is not bool:
             raise TypeError("Use a boolean deprecated setting.")
         if command_panel is not None and (
@@ -810,6 +823,7 @@ def _register(
             command_version=command_version,
             command_panel=command_panel,
             command_help=command_help,
+            command_hidden=command_hidden,
             command_epilog=command_epilog,
             command_markup=command_markup,
             examples=examples,
@@ -852,6 +866,7 @@ def _register(
                 or formatter is not None
                 or command_version
                 or command_panel
+                or command_hidden
                 or command_help is not None
                 or command_epilog
                 or command_markup
@@ -908,6 +923,7 @@ def cli(
     epilog: str | None = None,
     markup: _Markup | None = None,
     deprecated: bool = False,
+    hidden: bool = False,
     version: str | None = None,
     result: Literal["status", "silent", "data"] | None = None,
 ) -> Callable[[_F], _F]:
@@ -923,6 +939,7 @@ def cli(
         command_version=version,
         command_panel=panel,
         command_help=help,
+        command_hidden=hidden,
         command_epilog=epilog,
         command_markup=markup,
         deprecated=deprecated,
@@ -1460,15 +1477,18 @@ class Group:
             raise ValueError("Declare lifespans before including or mounting a group.")
         return register(function, vars(self))
 
-    def _add(self, entries, prefix="", name="", section=""):
+    def _section(self):
+        return _CommandSection(self.cli_help)
+
+    def _add(self, entries, prefix="", name="", section=None):
         if self._sealed:
             raise ValueError(
                 "Declare all operations before including or mounting a group."
             )
         additions = []
         command = " ".join(filter(None, (self.name, name)))
-        sections = ((self.cli_help,) if self.name else ()) + (
-            (section,) if name else ()
+        sections = ((self._section(),) if self.name else ()) + (
+            (section or _CommandSection(),) if name else ()
         )
         for entry in entries:
             if entry.kind == "cli":
@@ -1525,6 +1545,8 @@ class Group:
                     group_checks=self.group_checks + entry.group_checks,
                     name=nested(entry.name),
                     command_sections=sections + entry.command_sections,
+                    command_hidden=entry.command_hidden
+                    or bool(section and not name and section.hidden),
                     command_markup=entry.command_markup or self.markup,
                     aliases=tuple(map(nested, entry.aliases)),
                     callbacks=self.callbacks + entry.callbacks,
@@ -1568,6 +1590,7 @@ class Group:
                     or registered.command_requires
                     or registered.command_version
                     or registered.command_panel
+                    or registered.command_hidden
                     or registered.command_help is not None
                     or registered.command_epilog
                     or registered.command_markup
@@ -1608,7 +1631,7 @@ class Group:
             selected,
             _prefix(prefix),
             _word(name) if name is not None else "",
-            group.cli_help if not group.name else "",
+            group._section() if not group.name else None,
         )
         if any(entry.http for entry in selected):
             from ._lifespan import include
@@ -1636,6 +1659,7 @@ class Group:
         epilog: str | None = None,
         markup: _Markup | None = None,
         deprecated: bool = False,
+        hidden: bool = False,
         result=None,
         output=None,
         aliases=(),
@@ -1662,6 +1686,7 @@ class Group:
                         requires,
                     )
                 )
+                or hidden is not False
                 or deprecated is not False
                 or aliases
             ):
@@ -1694,6 +1719,7 @@ class Group:
             command_options=options,
             command_panel=panel,
             command_help=help,
+            command_hidden=hidden,
             command_epilog=epilog,
             command_markup=markup,
             deprecated=deprecated,
@@ -1797,6 +1823,9 @@ class CLI(Group):
         callback=None,
         default=None,
         cli_help="",
+        short_help: str | None = None,
+        hidden: bool = False,
+        options_metavar: str = "[OPTIONS]",
         require_command: bool = False,
         suggest_commands: bool = True,
         completion: bool = True,
@@ -1811,6 +1840,21 @@ class CLI(Group):
                 raise ValueError("Choose default= or require_command=True.")
             if not inspect.isfunction(default) or inspect.signature(default).parameters:
                 raise TypeError("Use a function without parameters for default=.")
+        if type(hidden) is not bool:
+            raise TypeError("Use a boolean hidden setting.")
+        if short_help is not None and (
+            not isinstance(short_help, str) or not short_help.isprintable()
+        ):
+            raise ValueError("Use a single printable line for short_help.")
+        if (
+            not isinstance(options_metavar, str)
+            or not options_metavar.strip()
+            or not options_metavar.isprintable()
+        ):
+            raise ValueError("Use a printable options_metavar.")
+        self.hidden = hidden
+        self.short_help = short_help
+        self.options_metavar = options_metavar
         self.default = default
         super().__init__(
             name,
@@ -1825,6 +1869,11 @@ class CLI(Group):
             requires=requires,
             cli_result=cli_result,
             cli_stdout="inherit",
+        )
+
+    def _section(self):
+        return _CommandSection(
+            self.cli_help, self.short_help, self.hidden, self.options_metavar
         )
 
     def __call__(self):

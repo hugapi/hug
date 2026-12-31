@@ -1188,6 +1188,104 @@ if __name__ == "__main__":
         for args in (["bad"], ["2", "3"], ["--quantity", "2"]):
             self.assertEqual(runner.invoke(["quote", *args]).exit_code, 2)
 
+    def test_hidden_commands_omit_discovery_but_keep_checks(self):
+        events = []
+        app = hug.CLI()
+
+        @app.cli
+        def public():
+            events.append("public")
+
+        def deny(request):
+            events.append("deny")
+            return False
+
+        @app.cli(hidden=True, aliases=("concealed",), requires=deny)
+        def classified():
+            """Private operation."""
+            events.append("classified")
+
+        child = hug.CLI(hidden=True, cli_help="Maintenance operations")
+
+        @child.cli
+        def inspect_logs():
+            events.append("inspect")
+
+        @child.cli(hidden=True)
+        def erase():
+            events.append("erase")
+
+        app.include(child, name="admin")
+        runner = hug.CliRunner(app)
+        for argv in (
+            [],
+            ["--help"],
+            ["classifie"],
+            ["conceale"],
+            ["admi"],
+            ["--completion", "bash"],
+        ):
+            result = runner.invoke(argv, prog_name="example")
+            self.assertEqual(
+                result.exit_code,
+                2 if argv and not argv[0].startswith("--") else 0,
+                result,
+            )
+            output = result.stdout + result.stderr
+            self.assertIn("public", output)
+            for word in (
+                "classified",
+                "concealed",
+                "admin",
+                "inspect_logs",
+                "erase",
+                "Maintenance",
+            ):
+                self.assertNotIn(word, output)
+        help_text = runner.invoke(["admin", "--help"]).stdout
+        self.assertIn("inspect_logs", help_text)
+        self.assertNotIn("erase", help_text)
+        self.assertIn(
+            "Private operation.", runner.invoke(["classified", "--help"]).stdout
+        )
+        self.assertEqual(events, [])
+        self.assertEqual(runner.invoke(["concealed"]).exit_code, 1)
+        self.assertEqual(events, ["deny"])
+        self.assertEqual(runner.invoke(["admin", "inspect_logs"]).exit_code, 0)
+        self.assertEqual(runner.invoke(["admin", "erase"]).exit_code, 0)
+        self.assertEqual(events, ["deny", "inspect", "erase"])
+
+    def test_group_summary_and_usage_label(self):
+        app = hug.CLI(options_metavar="[GLOBAL]")
+        users = hug.CLI(
+            "users",
+            short_help="Manage accounts",
+            cli_help="Longer explanation.",
+            options_metavar="[OPTS]",
+        )
+
+        @users.cli
+        def show():
+            self.fail("help invoked the handler")
+
+        app.include(users)
+        top = hug.test.invoke(app, "--help")
+        self.assertIn("[GLOBAL] COMMAND", top.stdout)
+        self.assertIn("users  Manage accounts", top.stdout)
+        self.assertNotIn("Longer explanation.", top.stdout)
+        child = hug.test.invoke(app, "users", "--help")
+        self.assertIn("users [OPTS] COMMAND", child.stdout)
+        self.assertIn("Longer explanation.", child.stdout)
+        self.assertNotIn("Manage accounts", child.stdout)
+        with self.assertRaises(ValueError):
+            hug.CLI(short_help="unsafe\ntext")
+        with self.assertRaises(ValueError):
+            hug.CLI(options_metavar="\x1b[31m")
+        with self.assertRaises(TypeError):
+            hug.CLI(hidden="false")
+        with self.assertRaises(TypeError):
+            app.cli(hidden=1)
+
     def test_nested_group_help(self):
         calls = []
         app = hug.Group()

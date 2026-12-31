@@ -1840,6 +1840,10 @@ def _completion(paths, prog, shell, *, query=False):
     commands = {}
     with AsyncBridge() as bridge:
         for path, entry in paths.items():
+            if entry.command_hidden or any(
+                section.hidden for section in entry.command_sections
+            ):
+                continue
             if not all(map(inert, path)):
                 continue
             plan, options, _, conversions, files = _command_plan(entry, bridge)
@@ -1969,29 +1973,42 @@ def _split_root(args, plan, aliases, options):
 
 
 def _select(paths, args, prog, flags, group, root_panels):
+    from ._registry import _CommandSection
+
     markup = group.markup if group else None
-    sections = {}
+    empty = _CommandSection()
+    sections = {(): group._section() if group else empty}
     for parts, entry in paths.items():
-        for depth, text in enumerate(entry.command_sections, 1):
-            if text:
-                key = parts[:depth]
-                if sections.setdefault(key, text) != text:
-                    raise _Usage(f"Conflicting command help for {' '.join(key)}.")
+        for depth, section in enumerate(entry.command_sections, 1):
+            key = parts[:depth]
+            previous = sections.setdefault(key, section)
+            if previous.hidden != section.hidden or (
+                previous != empty and section != empty and previous != section
+            ):
+                raise _Usage(f"Conflicting command help for {' '.join(key)}.")
+            if previous == empty:
+                sections[key] = section
     prefix = ()
     while prefix not in paths:
         depth = len(prefix)
-        children = {}
+        children = set()
+        visible = {}
         for parts, entry in paths.items():
             if parts[:depth] == prefix:
-                children[parts[depth]] = entry
+                key = parts[depth]
+                children.add(key)
+                # Explicit navigation can enter a hidden group. Once inside,
+                # only its own hidden children should remain unlisted.
+                if not entry.command_hidden and not any(
+                    part.hidden for part in entry.command_sections[depth:]
+                ):
+                    visible[key] = entry
         if len(args) == depth or args[depth] in ("--help", "-h"):
-            description = (
-                sections.get(prefix) if depth else group.cli_help if group else ""
-            )
-            description = _render_help(description, markup)
+            section = sections.get(prefix, empty)
+            description = _render_help(section.help, markup)
             epilog = _render_help(group.epilog, markup) if group and not depth else None
             panels = {"Commands": []}
-            for key, entry in children.items():
+            for key, entry in visible.items():
                 path = (*prefix, key)
                 leaf = path in paths
                 if leaf:
@@ -1999,7 +2016,8 @@ def _select(paths, args, prog, flags, group, root_panels):
                     if doc is None:
                         doc = inspect.getdoc(entry.function)
                 else:
-                    doc = sections.get(path)
+                    child = sections.get(path, empty)
+                    doc = child.help if child.summary is None else child.summary
                 summary = (doc or "").partition("\f")[0].partition("\n")[0]
                 summary = _render_help(
                     summary, entry.command_markup if leaf else markup
@@ -2014,9 +2032,10 @@ def _select(paths, args, prog, flags, group, root_panels):
                 "Usage:",
                 prog,
                 *prefix,
-                "[OPTIONS] [COMMAND [ARGS]...]"
+                section.options_metavar,
+                "[COMMAND [ARGS]...]"
                 if not depth and getattr(group, "default", None) is not None
-                else "[OPTIONS] COMMAND [ARGS]...",
+                else "COMMAND [ARGS]...",
             )
             if description:
                 _output("\n" + description)
@@ -2047,7 +2066,7 @@ def _select(paths, args, prog, flags, group, root_panels):
 
                 suggestions = get_close_matches(
                     args[depth],
-                    [key for key in children if len(key) <= 64],
+                    [key for key in visible if len(key) <= 64],
                     n=3,
                     cutoff=0.7,
                 )
@@ -2055,8 +2074,8 @@ def _select(paths, args, prog, flags, group, root_panels):
                     message += (
                         " Did you mean " + " or ".join(map(repr, suggestions)) + "?"
                     )
-            if not group or group.suggest_commands:
-                message += f" Choose from {', '.join(children)}."
+            if visible and (not group or group.suggest_commands):
+                message += f" Choose from {', '.join(visible)}."
             raise _Usage(message)
         prefix += (args[depth],)
     return paths[prefix], args[len(prefix) :]

@@ -1,5 +1,9 @@
 # Implementation status
 
+**CLI discovery.** A hidden command or mounted CLI stays callable by name
+and keeps its checks. Help, suggestions and completion omit it. A subgroup
+can supply a short summary and a local options placeholder.
+
 **Repeated CLI values.** Numeric lists accept per-item clamp limits.
 A synchronous check can reject a complete list of plain scalar values
 before command setup. Direct Python calls keep their original arguments.
