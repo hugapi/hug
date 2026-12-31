@@ -212,13 +212,28 @@ def style(
     return prefix + str(message) + ("\033[0m" if reset else "")
 
 
-def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=True):
-    """Write and flush one message. Encode text as UTF-8 on buffered binary streams."""
+def echo(
+    message="",
+    *,
+    file=None,
+    err=False,
+    fg=None,
+    bg=None,
+    bold=False,
+    nl=True,
+    color: bool | None = None,
+):
+    """Write and flush one message. Override automatic styling with color=True or False.
+
+    Buffered binary streams receive UTF-8 text. Bytes pass through unchanged.
+    """
     stream = file if file is not None else sys.stderr if err else sys.stdout
     if stream is None:
         return
     if type(bold) is not bool:
         raise TypeError("Use a boolean bold setting.")
+    if color is not None and type(color) is not bool:
+        raise TypeError("Use a boolean or None for color.")
     styled = fg is not None or bg is not None or bold
     if isinstance(message, bytes):
         if styled:
@@ -234,14 +249,15 @@ def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=T
         return
     if styled:
         codes = ["1"] if bold else []
-        for color, offset in ((fg, 0), (bg, 10)):
-            if color is not None:
+        for shade, offset in ((fg, 0), (bg, 10)):
+            if shade is not None:
                 try:
-                    codes.append(_color_code(color, offset))
+                    codes.append(_color_code(shade, offset))
                 except TypeError:
                     raise ValueError("Unknown terminal color.") from None
-        if (
-            (
+        if color or (
+            color is None
+            and (
                 stream.isatty()
                 or (
                     (stream is sys.stdout or stream is sys.stderr)
@@ -253,6 +269,10 @@ def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=T
             and os.getenv("TERM") != "dumb"
         ):
             message = f"\033[{';'.join(codes)}m{message}\033[0m"
+    if color is False and isinstance(message, str) and "\033[" in message:
+        import re
+
+        message = re.sub(r"\033\[[0-9;]*m", "", message)
     if isinstance(stream, BufferedIOBase):
         stream.write(str(message).encode("utf-8") + (b"\n" if nl else b""))
         stream.flush()

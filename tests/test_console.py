@@ -486,6 +486,51 @@ class OutputTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             hug.echo("text", bold=1, file=file)
 
+    def test_echo_color_override_is_per_write(self):
+        from io import BytesIO, StringIO
+
+        def show():
+            hug.echo("yes", fg="green", color=True)
+            hug.echo("auto", fg="green")
+            hug.echo("no", fg="red", color=False, err=True)
+
+        for capture in (False, True):
+            for env, auto in (
+                ({"TERM": "xterm", "NO_COLOR": None}, "\033[32mauto\033[0m"),
+                ({"TERM": "dumb"}, "auto"),
+                ({"NO_COLOR": "1"}, "auto"),
+            ):
+                result = hug.test.invoke(show, env=env, color=True, capture_fds=capture)
+                self.assertEqual(result.exit_code, 0, result)
+                self.assertEqual(result.stdout, f"\033[32myes\033[0m\n{auto}\n")
+                self.assertEqual(result.stderr, "no\n")
+
+        for stream in (StringIO(), BytesIO()):
+            hug.echo("café", fg="green", color=True, file=stream, nl=False)
+            hug.echo(" plain", fg="green", color=None, file=stream)
+            expected = "\033[32mcafé\033[0m plain\n"
+            if isinstance(stream, BytesIO):
+                expected = expected.encode()
+            self.assertEqual(stream.getvalue(), expected)
+
+    def test_echo_color_off_removes_styles_only(self):
+        from io import BytesIO, StringIO
+
+        output = StringIO()
+        decorated = hug.style("café", fg=(1, 2, 3), bold=True) + "\033[2K"
+        hug.echo(decorated, file=output, color=False)
+        self.assertEqual(output.getvalue(), "café\033[2K\n")
+        raw = BytesIO()
+        hug.echo(b"\033[31m", color=False, file=raw)
+        self.assertEqual(raw.getvalue(), b"\033[31m\n")
+        with self.assertRaises(TypeError):
+            hug.echo("bad", color=1, file=output)
+        with self.assertRaises(ValueError):
+            hug.echo("bad", fg="invalid", color=False, file=output)
+        with self.assertRaises(ValueError):
+            hug.echo(b"raw", fg="green", color=True, file=output)
+        self.assertEqual(output.getvalue(), "café\033[2K\n")
+
     def test_echo_text_to_buffered_binary_stream(self):
         from contextlib import redirect_stdout
         from io import BufferedWriter, BytesIO

@@ -1660,7 +1660,14 @@ under a text stream. Write text for terminal color, for example
 background. To style just one word, write the prefix with `nl=False`.
 Hug uses color on terminals and active ipykernel stdout and stderr streams.
 Ordinary redirected output stays plain. `NO_COLOR` and `TERM=dumb` disable
-color in both terminals and notebooks.
+automatic color in both terminals and notebooks.
+
+Use `hug.echo("Done", fg="green", color=True)` when the destination explicitly
+needs ANSI, even on a pipe or with `NO_COLOR` set. The override applies to
+one write. Use `color=False` for plain text, including text previously styled
+with `hug.style`. This removes style codes only. Other terminal controls and
+raw bytes pass through. For a diagnostic showing untrusted text, use
+`hug.echo(repr(value))`.
 
 For a buffered binary destination such as `io.BytesIO`, `hug.echo` writes
 text as UTF-8 and flushes without closing the stream. Pass bytes to preserve
