@@ -175,6 +175,20 @@ class SourcePackage(unittest.TestCase):
             expected.pop("dev-dependencies", None)
             self.assertEqual(manifest(path), expected)
 
+    def test_workspace_accepts_older_release_only_profiles(self):
+        files = source.committed_files("HEAD")
+        for name in ("designer/Cargo.toml", "Cargo.toml"):
+            before, _, rest = files[name].partition(b"[profile.dev]")
+            files[name] = before + rest[rest.index(b"[profile.release]") :]
+        source.stage_workspace(files)
+        self.assertNotIn(
+            "profile", tomllib.loads(files["designer/Cargo.toml"].decode())
+        )
+        self.assertEqual(
+            tomllib.loads(files["Cargo.toml"].decode())["profile"],
+            {"release": {"strip": True}},
+        )
+
     def test_workspace_refuses_unexpected_manifest_layout(self):
         files = {
             name: source.git("show", "HEAD:" + name)
