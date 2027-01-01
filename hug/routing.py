@@ -206,6 +206,12 @@ class LocalRouter(InternalValidation):
     def version(self, supported, **kwargs):
         return self.where(version=supported)
 
+    def where(self, **overrides):
+        # The route only holds these settings when they are turned off
+        overrides.setdefault("directives", "skip_directives" not in self.route)
+        overrides.setdefault("validate", "skip_validation" not in self.route)
+        return super().where(**overrides)
+
     def __call__(self, api_function):
         """Enables exposing a hug compatible function locally"""
         return hug.interface.Local(self.route, api_function)
@@ -623,4 +629,6 @@ class URLRouter(HTTPRouter):
                         use_urls.append(urljoin(existing.rstrip("/") + "/", url))
             overrides["urls"] = tuple(use_urls)
 
+        # The route only holds parse_body when it is turned on, which is the default here
+        overrides.setdefault("parse_body", self.route.get("parse_body", False))
         return super().where(**overrides)

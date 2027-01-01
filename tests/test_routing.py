@@ -165,6 +165,20 @@ class TestLocalRouter(TestInternalValidation):
         route = self.route.directives(False)
         assert "skip_directives" in route.route
 
+    def test_settings_are_kept(self):
+        """Test to ensure directives and validation stay off when other settings are changed"""
+        route = LocalRouter(directives=False, validate=False).version(2).output("output")
+        assert "skip_directives" in route.route
+        assert "skip_validation" in route.route
+
+        route = LocalRouter().directives(False).validate(False)
+        assert "skip_directives" in route.route
+        assert "skip_validation" in route.route
+
+        route = route.directives().validate()
+        assert "skip_directives" not in route.route
+        assert "skip_validation" not in route.route
+
     def test_version(self):
         """Test to ensure changing the version of a LocalRoute on the fly works"""
         assert "version" not in self.route.route
@@ -325,6 +339,13 @@ class TestURLRouter(TestHTTPRouter):
     """Collection of tests to ensure the URLRouter object works as expected"""
 
     route = URLRouter("/here", transform="transform", output="output", requires=("love",))
+
+    def test_parse_body_is_kept(self):
+        """Test to ensure body parsing stays off when other settings are changed"""
+        assert self.route.post().route["parse_body"]
+        assert "parse_body" not in URLRouter("/here", parse_body=False).post().route
+        assert "parse_body" not in self.route.parse_body(False).post().versions(1).route
+        assert self.route.parse_body(False).parse_body().post().route["parse_body"]
 
     def test_urls(self):
         """Test to ensure the url routes can be replaced on the fly"""
