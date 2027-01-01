@@ -303,6 +303,12 @@ running saved jobs. A separately named record can still have nested record
 fields. Installed tests exercise both task environments and verify that
 refusals leave the queue empty and the handler untouched.
 
+The review of `9b151aa7` found that local conversion expanded Python 3.12
+type aliases after the adapter had checked the input declaration. The adapter
+now checks alias targets inside containers too. Tests cover submission and
+saved-job invocation for aliases of records, record lists and bounded file
+inputs. A scalar integer alias still converts successfully.
+
 ## Still open
 
 - Case-insensitive `hug.Unique` records the Unicode version of Python. After an

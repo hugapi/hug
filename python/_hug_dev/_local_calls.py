@@ -15,7 +15,7 @@ from ._marshmallow import UnsupportedSchema, local_dump
 from ._marshmallow import is_schema as marshmallow_schema
 from ._signatures import require_shared_args, signature
 from .exceptions import InvalidTypeData
-from .types import MarshmallowReturnSchema, _convert
+from .types import MarshmallowReturnSchema, _alias_type, _convert
 
 _protocol_target = ContextVar("protocol projection owner", default=(None, None))
 
@@ -206,23 +206,32 @@ def json_parameters(fn):
     from hug._inputs import record_type
     from hug._meaning import File
 
-    def upload(hint):
-        return isinstance(hint, File) or any(upload(arg) for arg in get_args(hint))
-
-    def contains_record(hint):
-        return record_type(hint) or any(contains_record(arg) for arg in get_args(hint))
+    def check(hint, aliases=()):
+        # Local conversion expands aliases at every level. Inspect their targets
+        # before conversion can call a record constructor or bytes().
+        if isinstance(hint, File):
+            raise TypeError("File uploads cannot travel as JSON.")
+        if record_type(hint):
+            raise TypeError("Declare each record as a named input.")
+        if isinstance(hint, _alias_type):
+            if hint in aliases or len(aliases) >= 15:
+                raise TypeError(
+                    "Use a nonrecursive type alias with fewer than 16 layers."
+                )
+            check(hint.__value__, (*aliases, hint))
+        for arg in get_args(hint):
+            check(arg, aliases)
 
     sig = signature(fn)
     for parameter in sig.parameters.values():
         hint = parameter.annotation
-        if upload(hint):
-            raise TypeError("File uploads cannot travel as JSON.")
-        if record_type(hint):
-            if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
-                raise TypeError("Declare each record as a named input.")
+        if record_type(hint) and parameter.kind not in (
+            parameter.VAR_POSITIONAL,
+            parameter.VAR_KEYWORD,
+        ):
             _record_plan(hint)
-        elif any(contains_record(arg) for arg in get_args(hint)):
-            raise TypeError("Declare each record as a named input.")
+        else:
+            check(hint)
     return sig
 
 

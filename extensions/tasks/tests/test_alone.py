@@ -278,6 +278,51 @@ class Alone(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(self.queue.list(), [])
 
+    @unittest.skipUnless(sys.version_info >= (3, 12), "needs PEP 695 aliases")
+    def test_aliases_cannot_hide_records_or_uploads(self):
+        from typing import TypeAliasType
+
+        from hug_tasks._calls import invoke
+
+        @dataclass
+        class Item:
+            sku: Annotated[str, hug.Length(min=1, max=5)]
+
+        single = TypeAliasType("Single", Item)
+        items = TypeAliasType("Items", list[Item])
+        upload = TypeAliasType("Upload", Annotated[bytes, hug.File(max_bytes=4)])
+        calls = []
+        for index, (hint, value) in enumerate(
+            (
+                (single, "too long"),
+                (items, ["too long"]),
+                (list[single], ["too long"]),
+                (upload, 6),
+                (TypeAliasType("Files", list[upload]), [6]),
+            )
+        ):
+            with self.subTest(hint=hint):
+
+                @task(name=f"alias{index}")
+                def take(value: hint) -> str:
+                    calls.append(value)
+                    return "called"
+
+                with self.assertRaises(ValueError):
+                    self.queue.submit(take, value)
+                with self.assertRaises((TypeError, ValueError)):
+                    invoke(take, value)
+        self.assertEqual(calls, [])
+        self.assertEqual(self.queue.list(), [])
+
+        number = TypeAliasType("Number", int)
+
+        @task()
+        def double(value: number) -> int:
+            return value * 2
+
+        self.assertEqual(self.run_all(double, "21").result(), 42)
+
     def test_local_words_survive_storage(self):
         @task()
         @hug.local
