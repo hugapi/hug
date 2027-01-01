@@ -2,7 +2,7 @@
 
 from hug._json_schema import entry, result
 
-from ._routes import BODY, EMPTY, SIZE, UNSAFE
+from ._routes import AGREED, BODY, EMPTY, SIZE, UNSAFE
 
 _ERRORS = {
     "type": "object",
@@ -68,6 +68,16 @@ def _operation(operation):
     takes_body = method in BODY
     if not takes_body:
         parameters += [_query(name, item) for name, item in inside.items()]
+    if operation.confirm:
+        parameters.append(
+            {
+                "in": "header",
+                "name": AGREED,
+                "required": True,
+                "description": f"Send yes once a person agreed: {operation.confirm}",
+                "schema": {"type": "string", "enum": ["yes"]},
+            }
+        )
     if parameters or not takes_body:
         found["parameters"] = parameters
     if takes_body and inside:
@@ -84,6 +94,8 @@ def _operation(operation):
         }
         if operation.limit != SIZE:
             found["requestBody"]["x-hug-max-body-size"] = operation.limit
+    if operation.action:
+        found["x-hug-action"] = operation.action["kind"]
     found["responses"] = _responses(operation, takes_body)
     return found
 
@@ -141,6 +153,11 @@ def _responses(operation, takes_body):
     if takes_body and operation.limit != SIZE:
         text = f"Request body exceeds {operation.limit} bytes."
         found["413"] = {"description": text}
+    if operation.confirm:
+        found["428"] = {
+            "description": "A person has to agree first",
+            "content": content,
+        }
     done = {"description": "Function result"}
     if operation.status not in EMPTY:
         schema = result(operation.hint)

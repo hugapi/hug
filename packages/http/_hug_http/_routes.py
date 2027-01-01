@@ -15,6 +15,9 @@ METHODS = ("get", "post", "put", "patch", "delete", "head", "options")
 BODY = ("post", "put", "patch")
 EMPTY = (204, 205, 304)
 SIZE = 65536
+SAFE = ("get", "head", "options")
+# A caller sends "yes" in this header once a person has agreed.
+AGREED = "Hug-Confirm"
 UNSAFE = r"^\.{1,2}$|[/\\%\u0000-\u001f\u007f-\u009f]"
 
 
@@ -202,6 +205,14 @@ class Operation:
         self.inputs = {
             item["name"]: _own(item) for item in self.prepared.description["inputs"]
         }
+        self.action = self.prepared.description.get("action", {})
+        self.confirm = self.action.get("confirm", "")
+        if self.action.get("kind") in ("change", "delete") and self.method in SAFE:
+            raise ValueError(
+                f"{self.method.upper()} may be repeated or sent ahead by a browser. "
+                f"Use POST, PUT, PATCH or DELETE for a function that says it "
+                f"{self.action['kind']}s something."
+            )
         for name in self.inputs:
             if _sensitive(name):  # A URL or a log would keep it.
                 raise ValueError(f"{name}: secret values require a custom interface")

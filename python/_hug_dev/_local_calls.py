@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from functools import partial, wraps
 
 from hug._check import evaluate
+from hug._errors import NotConfirmed
 
 from ._invariants import requirements
 from ._marshmallow import UnsupportedSchema, local_dump
@@ -95,6 +96,16 @@ def _distinct(checks):
         if all(check is not seen for seen in found):
             found.append(check)
     return tuple(found)
+
+
+def stated(fn):
+    """What hug.action says about a function: the kind and what to agree to."""
+    found = (getattr(f, "__hug_action__", None) for f in layers(fn))
+    return next((said for said in found if said), ("", ""))
+
+
+# How the interface of this call asks a person. Without it nobody can agree.
+consent = ContextVar("hug_consent", default=None)
 
 
 def provider_inputs(fn):
@@ -634,15 +645,31 @@ def guard(
 ):
     """Apply the same requirements before any provider or handler runs."""
     from ._registry import _HTTP
-    from .authentication import _Challenge, _checks
+    from .authentication import AGREED, _Challenge, _checks, _Unconfirmed
 
     checks = tuple(_checks(fn, binding))
+    kind, agree = stated(fn)
+    if binding and binding.http:
+        method = (binding.http_kind or "get").upper()
+        if kind in ("change", "delete") and method in ("GET", "HEAD", "OPTIONS"):
+            raise ValueError(
+                f"{method} may be repeated or sent ahead by a browser. Use POST, PUT, "
+                f"PATCH or DELETE for a function that says it {kind}s something."
+            )
+        if agree and (binding.streaming or binding.http_kind not in _HTTP):
+            raise ValueError("A page, form or stream cannot ask hug.action(confirm=).")
     module = sys.modules.get(fn.__module__)
     context_module = http_context_owner(fn, binding, owner)
     http_hooks = context_module is not None
     if not http_hooks:
         context_module = module
-    if not checks and not injections and not http_hooks and codec_context is None:
+    if (
+        not checks
+        and not injections
+        and not http_hooks
+        and not agree
+        and codec_context is None
+    ):
         return handler
     api_key = any(getattr(check, "scheme", None) == "api_key" for check in checks)
     if api_key and (
@@ -710,7 +737,19 @@ def guard(
 
                 stack.push(release)
             require(context, request)
+            if agree:
+                confirmed(request)
             yield context
+
+    def confirmed(request):
+        """Ask after the checks, so a refused caller learns nothing."""
+        if request is not None:
+            if request.get_header(AGREED, "").lower() != "yes":
+                raise _Unconfirmed(agree)
+            return
+        ask = consent.get()
+        if ask is None or ask(agree) is not True:
+            raise NotConfirmed(agree)
 
     def check_active(request):
         if request is not None:
@@ -771,7 +810,7 @@ def guard(
                 directives.callback(codec_context.reset, codec_context.set(context))
             return handler(authorization, *args, **kwargs)
 
-    if binding and binding.http_kind in _HTTP and (checks or http_hooks):
+    if binding and binding.http_kind in _HTTP and (checks or http_hooks or agree):
 
         def check_invalid(path, fields, context, issues):
             # Native field rejection must still pass the same requirements.

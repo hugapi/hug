@@ -112,6 +112,18 @@ where hug-dev is installed.
 The core gained what storage and the interfaces share: `hug.Page`, text enums and
 reading a record without running its code. HTTP and MCP read results that way too.
 
+## What a call does, and who agreed
+
+`hug.action(kind, confirm=)` says whether a function reads, changes or deletes, and what
+a person has to agree to. The core raises `hug.NotConfirmed` unless an interface passes
+on that someone agreed, so an interface that forgets cannot run the function. In hug-dev
+the guard that every interface goes through does the same. `packages/tests/test_action.py`
+holds the command line, HTTP, MCP and the terminal form to it, with and without hug-dev.
+
+`hug.MCP(requires=)` and `app.tool(requires=)` are optional checks with the rules of a
+group. In hug-dev one place decides what a client can list and use, so they cover
+resources, templates, prompts, completions and mounted applications too.
+
 ## The core
 
 41,418 bytes of at most 50,000. `import hug` takes 0.6 ms on top of bare Python, as
@@ -131,11 +143,12 @@ setting for orjson. `hug.wsgi` keeps what their HTTP build had.
   upgrade of Python, such as 3.12 to 3.14, the collection does not open and asks for
   a migration. This is older than the stage.
 - Meanings that the core was to own and does not yet: headings, tables and images,
-  whether a call changes something, progress, supplied values and files.
+  progress, supplied values and files.
+- The runner of hug-dev asks for a confirmation before hug.require is checked. hug-cli
+  asks after it.
+- The explorer, the desktop app and Flutter refuse a function with confirm=, because
+  they do not ask yet.
 - hug.tasks does not follow the pattern of hug-storage yet. It needs hug-dev.
-- MCP has no permission of its own, with or without hug-dev. A check on the function
-  holds. This is a question for the maintainer.
-
 - Records as input, and `hug.auth` without hug-dev.
 - A type checker sees the methods of hug-dev. With hug-http alone they are Any.
 - hug-dev keeps its own copy of the ASGI rules and of the public form of results.

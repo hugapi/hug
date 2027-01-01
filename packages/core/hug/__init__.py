@@ -25,6 +25,8 @@ _CORE = {
     "Prepared": "_check",
     "Range": "_rules",
     "RuleError": "_check",
+    "NotConfirmed": "_errors",
+    "action": "_rules",
     "describe": "_describe",
     "ensure": "_rules",
     "example": "_examples",
@@ -92,6 +94,7 @@ if TYPE_CHECKING:
     from ._describe import prepare as prepare
     from ._errors import Busy as Busy
     from ._errors import InputError as InputError
+    from ._errors import NotConfirmed as NotConfirmed
     from ._examples import example as example
     from ._group import Entry as Entry
     from ._group import Group as Group
@@ -102,6 +105,7 @@ if TYPE_CHECKING:
     from ._rules import Length as Length
     from ._rules import NonEmpty as NonEmpty
     from ._rules import Range as Range
+    from ._rules import action as action
     from ._rules import ensure as ensure
     from ._rules import not_before as not_before
     from ._rules import require as require

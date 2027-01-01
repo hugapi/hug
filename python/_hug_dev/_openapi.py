@@ -11,6 +11,7 @@ from hug._examples import wire
 
 from ._effects import describe
 from ._example_runs import examples
+from ._local_calls import stated
 from ._projection import planning
 from ._response import (
     FileResponse,
@@ -20,6 +21,7 @@ from ._response import (
 )
 from ._signatures import signature
 from ._snapshot import _shape, output_shape
+from .authentication import AGREED
 
 _HTTP = {
     "get",
@@ -270,6 +272,23 @@ def _responses(entry, op, result, annotation):
     if annotation is FileResponse and entry.kind == "get" and status == 200:
         _download_ranges(op, success)
     responses[str(status)] = success
+    kind, agree = stated(entry.function)
+    if kind:
+        op["x-hug-action"] = kind
+    if agree:
+        op.setdefault("parameters", []).append(
+            {
+                "in": "header",
+                "name": AGREED,
+                "required": True,
+                "description": f"Send yes once a person agreed: {agree}",
+                "schema": {"type": "string", "enum": ["yes"]},
+            }
+        )
+        responses["428"] = {
+            "description": "A person has to agree first",
+            "content": _error_content(),
+        }
     if entry.inputs:
         responses["400"]["description"] = "Invalid request arguments or input location"
     # Only the stream handler skips the native bounded body extractor.

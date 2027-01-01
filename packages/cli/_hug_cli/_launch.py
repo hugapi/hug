@@ -21,6 +21,8 @@ PLAN = 1
 # True while a saved command imports the live one, which then builds no plan.
 starting: "ContextVar[bool]" = ContextVar("starting", default=False)
 DIGITS = frozenset("0123456789")
+# Where the answer to hug.action(confirm=) stands among the values.
+AGREED = "--yes"
 
 
 class Stop(Exception):
@@ -409,10 +411,33 @@ def parse(plan, argv, prog):
     stop(plan, message, prog)
 
 
+def inputs(values):
+    """What was typed for the function itself."""
+    return {name: value for name, value in values.items() if name != AGREED}
+
+
+def agreed(text, prog):
+    """Ask the person at the terminal. Without one nobody can agree."""
+    if sys.stdin is None or not sys.stdin.isatty() or sys.stderr is None:
+        return None
+    sys.stderr.write(f"{_diagnostic(text)} Continue? [y/N] ")
+    sys.stderr.flush()
+    return sys.stdin.readline().strip().lower() in ("y", "yes")
+
+
 def invoke(plan, prepared, values, prog):
     """Call the function. A correction meant for the caller reads like a mistake."""
+    values, answer = inputs(values), values.get(AGREED)
     try:
-        return prepared.call(values)
+        if prepared.confirm and answer is None:
+            values = prepared.read(values)  # Ask about a call that can work.
+            answer = agreed(prepared.confirm, prog)
+            if answer is None:
+                stop(plan, f"{prepared.confirm} Add --yes to confirm.", prog)
+            if not answer:
+                say(f"{_diagnostic(prog)}: stopped. Nothing was done.")
+                raise SystemExit(1)
+        return prepared.call(values, confirmed=bool(answer))
     except InputError as error:
         if type(error) is not InputError or not _safe_message(error.message):
             raise

@@ -5,6 +5,10 @@ help(hug.store) for local dataclass collections. Use hug docs --manual
 at the terminal for the offline guide.
 """
 
+from _hug_dev._references import Reference as Reference
+from _hug_dev._ui import ui as ui
+from _hug_dev._unique import Unique as Unique
+
 from _hug_cli import Argument as Argument
 from _hug_cli import Command as Command
 from _hug_cli import Option as Option
@@ -95,7 +99,6 @@ from _hug_dev._openapi import openapi_for_python_client as openapi_for_python_cl
 from _hug_dev._openapi import version_diff as version_diff
 from _hug_dev._pages import HTML as _HTML
 from _hug_dev._providers import provider as provider
-from _hug_dev._references import Reference as Reference
 from _hug_dev._registry import CLI as CLI
 from _hug_dev._registry import UNSET as UNSET
 from _hug_dev._registry import assets as assets
@@ -123,8 +126,6 @@ from _hug_dev._response import Response as Response
 from _hug_dev._response import redirect as redirect
 from _hug_dev._streams import ServerSentEvent as ServerSentEvent
 from _hug_dev._table_proof import preview_table as preview_table
-from _hug_dev._ui import ui as ui
-from _hug_dev._unique import Unique as Unique
 from _hug_dev._viewer import launch as launch
 from _hug_dev.console import Abort as Abort
 from _hug_dev.console import CommandError as CommandError
@@ -148,6 +149,7 @@ from hug._describe import describe as describe
 from hug._describe import prepare as prepare
 from hug._errors import Busy as Busy
 from hug._errors import InputError as InputError
+from hug._errors import NotConfirmed as NotConfirmed
 from hug._examples import example as example
 from hug._group import Entry as Entry
 from hug._group import Group as Group
@@ -157,6 +159,7 @@ from hug._rules import Email as Email
 from hug._rules import Length as Length
 from hug._rules import NonEmpty as NonEmpty
 from hug._rules import Range as Range
+from hug._rules import action as action
 from hug._rules import ensure as ensure
 from hug._rules import not_before as not_before
 from hug._rules import require as require

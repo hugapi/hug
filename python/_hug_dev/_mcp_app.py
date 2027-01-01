@@ -8,7 +8,10 @@ from functools import lru_cache, partial, partialmethod
 from inspect import isfunction
 from typing import Any
 
+from hug._group import _checks
+
 from . import _mcp_uri
+from ._local_calls import consent, stated
 
 _LEVELS = (
     "debug",
@@ -20,6 +23,23 @@ _LEVELS = (
     "alert",
     "emergency",
 )
+
+# The input that a tool gets when its function asks for a person's agreement.
+AGREED = "confirm"
+# What the function says it does, in the words that AI clients act on.
+HINTS = {
+    "read": {"readOnlyHint": True},
+    "change": {"readOnlyHint": False, "destructiveHint": False},
+    "delete": {"readOnlyHint": False, "destructiveHint": True},
+}
+
+
+def _hints(fn, given):
+    given = dict(given or {})
+    for name, value in HINTS.get(stated(fn)[0], {}).items():
+        if given.setdefault(name, value) is not value:
+            raise ValueError(f"{name} disagrees with hug.action.")
+    return given or None
 
 
 def _version_text(value):
@@ -277,6 +297,42 @@ def _timed(fn, seconds):
     return wait
 
 
+def _asking(name, text, plan, schema, convert):
+    """Ask for a person's agreement beside the inputs, and only then call."""
+    from ._mcp_inputs import _PrimitiveError
+
+    if AGREED in schema.get("properties", {}):
+        raise ValueError(f"{name}: {AGREED} is taken to ask a person.")
+    about = f"Ask the person first, and set this only if they agree. {text}"
+    shape = {"type": "boolean", "description": about}
+    schema = {
+        **schema,
+        "properties": {**schema.get("properties", {}), AGREED: shape},
+        "required": [*schema.get("required", ()), AGREED],
+    }
+
+    def agreed(values):
+        values = dict(values)
+        if values.pop(AGREED, None) is not True:
+            raise _PrimitiveError(
+                f"{text} Ask the person, and call again with {AGREED} set to true if "
+                "they agree."
+            )
+        return convert(values) if convert else values
+
+    handler = plan[0]
+
+    def call(*args, **kwargs):
+        asking = consent.set(lambda _: True)
+        try:
+            return handler(*args, **kwargs)
+        finally:
+            consent.reset(asking)
+
+    call.__dict__.update(getattr(handler, "__dict__", {}))
+    return (call, *plan[1:]), schema, agreed
+
+
 class MCP:
     """Group ordinary functions into one local MCP server with an explicit catalog."""
 
@@ -351,7 +407,13 @@ class MCP:
         list_page_size=None,
         client_log_level="debug",
         dereference_schemas=False,
+        requires=None,
     ):
+        """requires guards everything in this application, as it does for hug.Group.
+
+        It is a function without arguments that returns True to allow a call, or a
+        list of them. Without it whoever can connect can use what is published.
+        """
         if list_page_size is not None and (
             type(list_page_size) is not int or list_page_size < 1
         ):
@@ -377,6 +439,9 @@ class MCP:
         self.website_url = website_url
         self.icons = icons
         self.strict_input_validation = strict_input_validation
+        self.requires = _checks(requires)
+        # The checks of a single tool, resource or prompt, and of a mounted child.
+        self._guards = {}
         self._lifespan = _scope(lifespan)
         self._owners = {}
         self._names = {}
@@ -633,6 +698,9 @@ class MCP:
             if kind == "tool" and key in published._outputs:
                 self._outputs[label] = published._outputs[key]
             self._metadata[kind, label] = published._metadata[kind, key]
+            guards = (*child.requires, *published._guards.get((kind, key), ()))
+            if guards:
+                self._guards[kind, label] = guards
             self._owners[kind, label] = child._owners.get((kind, key), child)
             self._names[kind, label] = child._names.get((kind, key), key)
         self._reserved_uris.update(
@@ -857,8 +925,10 @@ class MCP:
         version=None,
         output=...,
         meta=None,
+        requires=None,
         **fields,
     ):
+        checks = _checks(requires)
         if isinstance(fn, classmethod):
             raise TypeError("Register a bound classmethod after defining the class")
         original = fn
@@ -926,6 +996,9 @@ class MCP:
             from ._registry import _registered_network
 
             _registered_network[id(target)] = target
+        if checks:
+            # Versions share one name, so the checks of each guard all of them.
+            self._guards[key] = (*self._guards.get(key, ()), *checks)
         if hidden:
             self._hidden.add((kind, name, version))
         if version is not None:
@@ -958,6 +1031,7 @@ class MCP:
         output_schema=...,
         meta=None,
         version=None,
+        requires=None,
     ):
         """Register a typed function and keep its direct Python behavior."""
         fn, name = _decorator_name(fn, name)
@@ -1008,6 +1082,7 @@ class MCP:
                 self._tools,
                 name,
                 function,
+                requires=requires,
                 title=title,
                 description=description,
                 icons=icons,
@@ -1041,6 +1116,7 @@ class MCP:
         annotations=None,
         meta=None,
         version=None,
+        requires=None,
     ):
         """Serve a fixed URI or an explicit path and query template."""
 
@@ -1074,6 +1150,7 @@ class MCP:
                 self._resources,
                 uri,
                 fn,
+                requires=requires,
                 title=title,
                 description=description,
                 icons=icons,
@@ -1101,6 +1178,7 @@ class MCP:
         icons=None,
         version=None,
         meta=None,
+        requires=None,
     ):
         """Register a function returning prompt text, messages or a prompt reply."""
         if fn is None and callable(name):
@@ -1113,6 +1191,7 @@ class MCP:
                 self._prompts,
                 name,
                 fn,
+                requires=requires,
                 title=title,
                 description=description,
                 icons=icons,
@@ -1203,6 +1282,8 @@ class MCP:
                     field["anyOf"] = [{"type": kind} for kind in field.pop("type")]
             if fn in owner._operations:
                 schema, convert, result = owner._operations[fn]
+            if agree := stated(fn)[1]:
+                plan, schema, convert = _asking(name, agree, plan, schema, convert)
             yield name, (plan, schema, result, convert)
 
     @asynccontextmanager

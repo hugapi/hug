@@ -4,6 +4,8 @@ from weakref import WeakKeyDictionary
 
 from pydantic import AnyUrl
 
+from hug._check import permit
+
 
 class Visibility:
     def __init__(self, app, tools):
@@ -11,6 +13,7 @@ class Visibility:
         self.tools = tools
         self.entries = {}
         self.initial = set()
+        self.guards = {}
         self.hidden = WeakKeyDictionary()
         self.titles = {
             t.name: app._metadata["tool", t.name].get("title") for t in tools
@@ -32,6 +35,7 @@ class Visibility:
         if kind == "resource":
             local |= {str(AnyUrl(uri)) for uri in local}
         self.entries[kind, name] = owner, info, aliases, local
+        self.guards[kind, name] = self.app._guards.get(registration, ())
         if (*registration, info.get("version")) in self.app._hidden:
             self.initial.add((kind, name))
 
@@ -44,8 +48,18 @@ class Visibility:
             return self.allows(session, str(item.uri), "resource")
         return self.allows(session, item.name, "prompt")
 
+    def permitted(self, name, kind="tool"):
+        """Ask the checks each time, as for a route. Only True permits."""
+        try:
+            permit((*self.app.requires, *self.guards.get((kind, name), ())))
+        except PermissionError:
+            return False
+        return True
+
     def allows(self, session, name, kind="tool"):
-        return (kind, name) not in self.hidden.get(session, self.initial)
+        if (kind, name) in self.hidden.get(session, self.initial):
+            return False
+        return self.permitted(name, kind)
 
     def listed(self, session):
         return [t for t in self.tools if self.allows(session, t.name)]

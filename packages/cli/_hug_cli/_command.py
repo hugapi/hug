@@ -235,6 +235,10 @@ class Command:
         ]
         if version is not None:
             items.append(_builtin("version", ["--version"], version_help, group))
+        if prepared.confirm:
+            # No input can have this name, so the two never mix.
+            agree = f"confirm without being asked: {prepared.confirm}"
+            items.append(_builtin(_launch.AGREED, ["--yes"], agree, group))
         taken = {flag: item for item in items for flag in item["flags"]}
         section = None
         rules = {}
@@ -396,8 +400,13 @@ class Command:
         self, argv: Sequence[str] | None = None, *, prog: str | None = None
     ) -> dict[str, Any]:
         """Read the words once. An input left out keeps its Python default."""
+        values = self._parse(argv, prog or _launch.program())
+        values.pop(_launch.AGREED, None)
+        return values
+
+    def _parse(self, argv, prog):
         words = sys.argv[1:] if argv is None else argv
-        return _launch.parse(self.plan, words, prog or _launch.program())
+        return _launch.parse(self.plan, words, prog)
 
     def parse_as(
         self, schema: type[_Schema], argv: Sequence[str] | None = None
@@ -420,8 +429,8 @@ class Command:
         """Parse, check and call. Return the function's own result."""
         prog = _launch.program()
         _unclaimed(self.handler)
-        values = self.parse_args(argv, prog=prog)
-        token = self._supplied.set(values)
+        values = self._parse(argv, prog)
+        token = self._supplied.set(_launch.inputs(values))
         try:
             return _launch.invoke(self.plan, self.prepared, values, prog)
         finally:
@@ -432,7 +441,7 @@ class Command:
     ) -> int:
         """Run the command and return its exit status."""
         prog = prog or _launch.program()
-        values = self.parse_args(argv, prog=prog)
+        values = self._parse(argv, prog)
         return self._run(self.plan, self.prepared, values, prog)
 
     def _run(self, plan, prepared, values, prog, permit=None):
@@ -440,7 +449,7 @@ class Command:
         _unclaimed(self.handler)
         if permit is not None and not _launch.permitted(permit, prog):
             return 1
-        token = self._supplied.set(values)
+        token = self._supplied.set(_launch.inputs(values))
         try:
             return _launch.run(plan, prepared, values, prog)
         finally:

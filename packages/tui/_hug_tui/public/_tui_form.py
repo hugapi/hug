@@ -86,6 +86,15 @@ class Form:
         return found
 
     def submit(self, screen):
+        if text := self.prepared.confirm:
+            try:
+                self.prepared.read(self.values(), "text")
+            except hug.InputError:
+                pass  # The answer below says what to correct.
+            else:
+                if not screen.confirm(text):
+                    screen.message = "Stopped. Nothing was done."
+                    return
         # What the function prints would break the screen.
         with open(os.devnull, "w") as quiet, redirect_stdout(quiet):
             screen.message = self.answer()
@@ -93,7 +102,9 @@ class Form:
     def answer(self):
         """The result, or what to correct. Nothing is tried a second time."""
         try:
-            shown = self.publish(self.prepared.call(self.values(), "text"))
+            shown = self.publish(
+                self.prepared.call(self.values(), "text", confirmed=True)
+            )
         except hug.InputError as error:
             return f"{error.field}: {error.message}" if error.field else error.message
         except hug.Busy:

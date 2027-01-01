@@ -388,6 +388,11 @@ def prepare(function: Callable[..., Any]) -> Prepared:
         "examples": [case.describe() for case in examples],
         "result": result,
     }
+    if said := function.__dict__.get("__hug_action__"):
+        # Unstated stays unstated, so a reader never takes a guess for a fact.
+        description["action"] = {"kind": said[0]}
+        if said[1]:
+            description["action"]["confirm"] = said[1]
     return Prepared(given, description, markers)
 
 

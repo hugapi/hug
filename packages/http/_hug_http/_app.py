@@ -10,7 +10,7 @@ import hug
 from hug._errors import public_correction
 from hug._wire import examine, issue_of
 
-from ._routes import BODY, EMPTY, UNSAFE, operations
+from ._routes import AGREED, BODY, EMPTY, UNSAFE, operations
 
 GUARDED = (
     ("cache-control", "no-store"),
@@ -194,10 +194,15 @@ class App:
     def _run(self, operation, request, path, query, body):
         given = self._body(operation, request, body)
         self._permit(operation, request)
+        if operation.confirm and request.get_header(AGREED, "").lower() != "yes":
+            issue = issue_of(
+                "header", AGREED, "confirmation_required", operation.confirm
+            )
+            raise _Refused(428, [issue])
         values, places = self._collect(operation, path, query, given)
         checked = self._check(operation, values, places)
         try:
-            result = operation.prepared.run(checked)
+            result = operation.prepared.run(checked, confirmed=True)
         except hug.InputError as error:
             correction = public_correction(error)
             if correction is None or correction[0] not in operation.inputs:

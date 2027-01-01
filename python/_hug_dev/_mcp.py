@@ -551,6 +551,11 @@ def _server(
                 "description": tool_description,
                 **app._component_meta("tool", name),
             }
+            from ._mcp_app import _hints
+
+            notes = _hints(app._tools[name], metadata.get("annotations"))
+            if notes is not None:
+                metadata["annotations"] = notes
             if catalog is None:
                 metadata = _tool_title(name, metadata)
         if app and name in app._outputs:
@@ -655,6 +660,12 @@ def _server(
                 if not app or visibility.allows(context.session, name)
                 else None
             )
+            if app and name in plans and not visibility.permitted(name):
+                return types.CallToolResult(
+                    isError=True,
+                    _meta={"hug/error": "denied"},
+                    content=[types.TextContent(type="text", text="Permission denied.")],
+                )
             plan, convert, input_schema = selected or (None, None, None)
             args = (_invoke, types, plan, arguments, script, convert, input_schema)
 

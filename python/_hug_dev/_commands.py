@@ -43,6 +43,7 @@ from ._argument import (
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
 from ._lifespan import registered, resources
+from ._local_calls import consent, stated
 from ._registry import UNSET, _check_status
 from ._signatures import _hide_default, shape, signature
 
@@ -2266,6 +2267,8 @@ def _help(
     _print_panels(panels, markup)
     if epilog:
         _output("\n" + epilog)
+    if entry is not None and (agree := stated(entry.function)[1]):
+        _output(f"\nAdd --yes to confirm without being asked: {agree}")
 
 
 def _check_prompt(option, param, kind, choices, entry, conversions):
@@ -3654,6 +3657,22 @@ class _UsageReport:
     help_available: bool = True
 
 
+def _agree(text, name):
+    """Ask the person at the terminal, in the words of hug-cli."""
+    from _hug_cli import _launch
+
+    answer = _launch.agreed(text, name)
+    if answer is not True:
+        said = (
+            f"{text} Add --yes to confirm."
+            if answer is None
+            else "stopped. Nothing was done."
+        )
+        _launch.say(console._diagnostic(f"{name}: {said}"))
+        raise console.Exit(2 if answer is None else 1)
+    return True
+
+
 def _dispatch(
     group,
     args,
@@ -3857,6 +3876,14 @@ def _dispatch(
             None,
         )
         before_separator = args[: args.index("--") if "--" in args else None]
+        agree = stated(entry.function)[1]
+        agreed = bool(agree) and "--yes" in before_separator
+        if agree and any(field[0] == "yes" for field in plan[3]):
+            raise _Usage("yes: --yes is taken to confirm. Use another name.")
+        if agreed:
+            size = len(before_separator)
+            before_separator = [word for word in before_separator if word != "--yes"]
+            args = [*before_separator, *args[size:]]
         show_help = entry.command_help_option and any(
             word in ("--help", "-h") for word in before_separator
         )
@@ -3993,7 +4020,11 @@ def _dispatch(
                     else:
                         bridge(prepare())
                 console._context.set(contexts[-1])
-                value = plan[0](authorization, **kwargs)
+                asking = consent.set(lambda text: agreed or _agree(text, entry.name))
+                try:
+                    value = plan[0](authorization, **kwargs)
+                finally:
+                    consent.reset(asking)
                 if entry.command_result == "status":
                     if type(value) is not bool:
                         raise TypeError("Use result='status' with a boolean result.")

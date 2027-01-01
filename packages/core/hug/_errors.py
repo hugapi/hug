@@ -23,6 +23,14 @@ class InputError(ValueError):
         self.message = message
 
 
+class NotConfirmed(PermissionError):
+    """The function asks for a person's agreement, and the call has none.
+
+    An interface asks with this message. It calls with confirmed=True only after
+    a person said yes. The function did not run.
+    """
+
+
 def _safe_message(message):
     return (
         type(message) is str

@@ -7,7 +7,7 @@ typing, inspect or re, because a saved command starts through this module.
 
 from sys import modules
 
-from ._errors import InputError
+from ._errors import InputError, NotConfirmed
 from ._rules import _DEFERRED, _FUNCTION, Dependency, names, raw
 
 TYPE_CHECKING = False
@@ -41,7 +41,13 @@ EXPECTED = {
 }
 _INF = float("inf")
 _KNOWN = frozenset(
-    ("__hug_require__", "__hug_ensure__", "__hug_examples__", "__hug_local__")
+    (
+        "__hug_action__",
+        "__hug_require__",
+        "__hug_ensure__",
+        "__hug_examples__",
+        "__hug_local__",
+    )
 )
 
 
@@ -502,6 +508,7 @@ def _rules(function):
             for rule, given, field, message in own.get("__hug_require__", ())
         ),
         *([list(given)] for _, given in own.get("__hug_ensure__", ())),
+        *([list(own["__hug_action__"])] if "__hug_action__" in own else ()),
     ]
 
 
@@ -600,16 +607,31 @@ class Prepared:
         defaults = self._defaults
         return lambda name: checked[name] if name in checked else defaults[name]
 
-    def call(self, values: "dict[str, Any]", source: "_Source" = "python") -> "Any":
-        """Check the inputs, call the function and check its result."""
-        self._current()
-        return self._finish(self.read(values, source))
+    @property
+    def confirm(self) -> str:
+        """What a person has to agree to before a call, or nothing."""
+        return self.function.__dict__.get("__hug_action__", ("", ""))[1]
 
-    def run(self, checked: "dict[str, Any]") -> "Any":
-        """The same for inputs from examine(). Only the rules are still to ask."""
+    def call(
+        self,
+        values: "dict[str, Any]",
+        source: "_Source" = "python",
+        *,
+        confirmed: bool = False,
+    ) -> "Any":
+        """Check the inputs, call the function and check its result.
+
+        Raise NotConfirmed when the function asks for agreement. Pass confirmed
+        only after a person gave it, or when a program calls on its own account.
+        """
+        self._current()
+        return self._finish(self.read(values, source), confirmed)
+
+    def run(self, checked: "dict[str, Any]", *, confirmed: bool = False) -> "Any":
+        """The same for inputs from examine() or read(). The rules are asked again."""
         self._current()
         self._complete(checked)
-        return self._finish(checked)
+        return self._finish(checked, confirmed)
 
     def _current(self):
         function = self.function
@@ -622,7 +644,9 @@ class Prepared:
         ):
             raise RuleError("The rules changed after the function was prepared.")
 
-    def _finish(self, checked):
+    def _finish(self, checked, confirmed):
+        if confirmed is not True and (text := self.confirm):
+            raise NotConfirmed(text)
         result = self.function(**checked)
         if self._result is not None:
             value, problem = self._result(result)

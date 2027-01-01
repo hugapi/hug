@@ -41,6 +41,30 @@ A result may have any other type, such as a record. Then only `hug.ensure` check
 it. Hug calls the function itself and would skip a decorator that wraps it, so it
 refuses one above or below `hug.local`. Hug's own, such as `hug.require`, are fine.
 
+## Say what a call does
+
+```python
+@hug.action("delete", confirm="Delete this order for good.")
+def remove(number: int) -> None: ...
+```
+
+Use `"read"`, `"change"` or `"delete"`. Hug never guesses it, so a function that says
+nothing stays unstated. With `confirm` a person has to agree before the function runs,
+and each interface asks in its own way:
+
+| Interface | What it does |
+| --- | --- |
+| Command | Asks at the terminal. A script adds `--yes`, or nothing runs |
+| HTTP | Refuses `change` and `delete` on GET. Answers 428 until the request has `Hug-Confirm: yes` |
+| MCP | Tells the client that a tool only reads, or may destroy. The tool gets a `confirm` input, to set after asking the person |
+| Terminal form | Asks after Submit |
+| Python, `hug.local`, `hug.call` | Runs. A program acts on its own account |
+
+Permission comes first, so a caller without it learns nothing. Over HTTP and MCP Hug
+cannot see whether a person was asked. It makes sure that nobody forgets to say so.
+Pages, forms in a page and streams of hug-dev refuse a function with `confirm`, and a
+table refuses one that changes something.
+
 ## Offer it as a command
 
 ```python
@@ -202,7 +226,24 @@ Give an AI client the command `python shop.py`. What the application prints goes
 to stderr and never into the conversation. Models often send `"2"` for a number,
 so numbers and switches are read from text. `strict_input_validation=True` refuses
 that. An input with a name such as `token` is refused, because a model would read
-it. A refusal says whether the function ran:
+it.
+
+Whoever can start the server can use its tools. To decide that yourself, add a check.
+It follows the rules of a group: a function without arguments, and only True allows.
+
+```python
+app = hug.MCP("shop", requires=is_operator)
+
+
+@app.tool(requires=may_delete)
+def remove(number: int) -> None: ...
+```
+
+Hug asks each time. A tool that is refused is not listed, and calling it says
+"Permission denied." before its inputs are read. With `hug[mcp-sdk]` the same holds for
+resources, prompts and mounted applications.
+
+A refusal says whether the function ran:
 
 ```python
 async with hug.MCPClient(app) as client:
@@ -212,8 +253,7 @@ async with hug.MCPClient(app) as client:
 ```
 
 These answer as they do with `hug[mcp-sdk]`, which adds resources, prompts, HTTP,
-progress and async functions. Without it each of them says what to install. A
-server has no permission of its own here. Whoever can start it can use it.
+progress and async functions. Without it each of them says what to install.
 
 ## Show functions in a terminal
 
@@ -331,6 +371,7 @@ What changes for a 2.7 application:
 prepared = hug.prepare(quote)
 prepared.description                     # plain data that JSON can hold
 prepared.call({"item": "tea"}, "json")   # or "text", or "python"
+prepared.confirm                         # ask a person this, then confirmed=True
 ```
 
 `description` has the inputs with their types, defaults, limits and choices, the
@@ -367,7 +408,7 @@ a command needs has moved.
 | Records as input, lists of records, files, streams | HTTP, MCP, terminal, storage | Designed, not moved. A result may be a record. An input may not, without hug-dev |
 | Pages of results: `hug.Page` | HTTP, MCP, storage | In the core |
 | Headings, text, tables, images, links | CLI, HTTP, MCP, terminal | Designed, not moved. Plain data with a fallback in text. No layout |
-| Whether a call reads, changes or deletes, and needs confirmation | CLI, HTTP, MCP, terminal | Designed, not moved. Stated once by the author and never guessed. Unstated stays unstated |
+| Whether a call reads, changes or deletes, and needs confirmation: `hug.action` | CLI, HTTP, MCP, terminal | In the core, which refuses a call that nobody confirmed |
 | Permission that needs the request or the signed-in person | HTTP, MCP, terminal | hug-http gives `request`. hug-cli refuses a check that takes arguments |
 | Values the host supplies, such as the signed-in person | HTTP, MCP, terminal | Designed, not moved. Left out of the description of inputs |
 | Progress | CLI, MCP, terminal | Designed, not moved |

@@ -53,6 +53,28 @@ class _Challenge(PermissionError):
         )
 
 
+# A caller sends "yes" in this header once a person has agreed.
+AGREED = "Hug-Confirm"
+
+
+class _Unconfirmed(_Challenge):
+    """The function asks for a person's agreement, and the request has none."""
+
+    def __init__(self, text):
+        super().__init__("", "unconfirmed")
+        self.text = text
+
+    def response(self):
+        issue = {
+            "source": "header",
+            "field": AGREED,
+            "code": "confirmation_required",
+            "message": self.text,
+        }
+        fields = [("content-type", "application/json")]
+        return 428, fields, "json", {"errors": [issue]}
+
+
 def _credentials(scheme, request):
     """Check header syntax without running application verification."""
     value = request.get_header("X-Api-Key" if scheme == "api_key" else "Authorization")

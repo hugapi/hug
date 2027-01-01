@@ -58,7 +58,7 @@ def local(function=None, /, *, text=False, **others):  # type: ignore[no-untyped
                 if name in kwargs:
                     raise TypeError(f"Give {name} only once.")
                 kwargs[name] = value
-        return prepared.call(kwargs, source)
+        return prepared.call(kwargs, source, confirmed=True)  # A program calls.
 
     for name in ("__module__", "__name__", "__qualname__", "__doc__"):
         setattr(checked, name, getattr(function, name))

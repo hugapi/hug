@@ -5,11 +5,12 @@ import re
 import sys
 import traceback
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 import hug
-from hug._check import GuaranteeError, _own
+from hug._check import GuaranteeError, _own, permit
 from hug._errors import public_correction
+from hug._group import _checks
 from hug._json_schema import entry, result
 from hug._public import publisher
 from hug._sensitive import _sensitive
@@ -17,9 +18,17 @@ from hug._wire import examine
 
 from ._convert import convert, strictly
 
+_Checks = Callable[[], bool] | Iterable[Callable[[], bool]] | None
 F = typing.TypeVar("F", bound=Callable[..., typing.Any])
 # What a tool takes here. Each says something that any MCP client can read.
 VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
+# The input that a tool gets when its function asks for a person's agreement.
+AGREED = "confirm"
+HINTS = {
+    "read": {"readOnlyHint": True},
+    "change": {"readOnlyHint": False, "destructiveHint": False},
+    "delete": {"readOnlyHint": False, "destructiveHint": True},
+}
 UNKNOWN = "Tool failed. Check the outcome before trying again."
 # hug-dev has these too, with the SDK of MCP.
 MORE = frozenset(
@@ -84,8 +93,14 @@ class MCP(metaclass=_Names):
         *,
         version: str | float | None = None,
         strict_input_validation: bool = False,
+        requires: _Checks = None,
         **more: typing.Any,
     ) -> None:
+        """requires guards every tool, as it does for hug.Group.
+
+        It is a function without arguments that returns True to allow a call, or a
+        list of them. Without it whoever can start the server can use the tools.
+        """
         for setting in more:
             raise _more(f"{setting}=")
         if type(name) is not str or not name.strip():
@@ -93,6 +108,7 @@ class MCP(metaclass=_Names):
         self.name, self.instructions = name, instructions
         self.version = None if version is None else str(version)
         self.strict_input_validation = strict_input_validation
+        self.requires = _checks(requires)
         self._tools: dict[str, tuple[Callable[..., typing.Any], dict[str, typing.Any]]]
         self._tools, self._ready = {}, None
 
@@ -112,6 +128,7 @@ class MCP(metaclass=_Names):
         title: str | None = None,
         description: str | None = None,
         annotations: Mapping[str, typing.Any] | None = None,
+        requires: _Checks = None,
         **more: typing.Any,
     ) -> Callable[[F], F]: ...
     def tool(
@@ -122,6 +139,7 @@ class MCP(metaclass=_Names):
         title: str | None = None,
         description: str | None = None,
         annotations: Mapping[str, typing.Any] | None = None,
+        requires: _Checks = None,
         **more: typing.Any,
     ) -> typing.Any:
         """Offer a function as a tool. It stays an ordinary function."""
@@ -132,6 +150,7 @@ class MCP(metaclass=_Names):
                 raise TypeError("Give the name of the tool once.")
             fn, name = None, fn
         said = {"title": title, "description": description, "annotations": annotations}
+        said["requires"] = (*self.requires, *_checks(requires))
 
         def offer(function):
             if not callable(function):
@@ -206,7 +225,7 @@ class Tool:
     """One function, described and ready to call."""
 
     def __init__(self, name, function, said):
-        self.name = name
+        self.name, self.requires = name, said["requires"]
         try:
             self._prepare(function)
         except (TypeError, ValueError) as error:
@@ -219,7 +238,7 @@ class Tool:
             "description": said["description"] or shown or None,
             "inputSchema": self._takes(),
             "outputSchema": self._gives(),
-            "annotations": dict(said["annotations"]) if said["annotations"] else None,
+            "annotations": self._hints(said["annotations"]) or None,
         }
         self.about = {k: v for k, v in self.about.items() if v is not None}
 
@@ -239,11 +258,34 @@ class Tool:
         self.hint = hints.get("return", typing.Any)
         self.publish = publisher(self.hint)
 
+    def _hints(self, given):
+        """What the function says it does, in the words that AI clients act on."""
+        said = HINTS.get(self.prepared.description.get("action", {}).get("kind"), {})
+        given = dict(given or {})
+        for name, value in said.items():
+            if given.setdefault(name, value) is not value:
+                raise ValueError(f"{name} disagrees with hug.action.")
+        return given
+
+    def permitted(self):
+        try:
+            permit(self.requires)
+        except PermissionError:
+            return False
+        return True
+
     def _takes(self):
         needed = [name for name, item in self.inputs.items() if item["required"]]
+        shapes = {n: _adapted(entry(i)) for n, i in self.inputs.items()}
+        if text := self.prepared.confirm:
+            if AGREED in shapes:
+                raise ValueError(f"{AGREED}: this name is taken to ask a person.")
+            about = f"Ask the person first, and set this only if they agree. {text}"
+            shapes[AGREED] = {"type": "boolean", "description": about}
+            needed.append(AGREED)
         schema = {
             "type": "object",
-            "properties": {n: _adapted(entry(i)) for n, i in self.inputs.items()},
+            "properties": shapes,
             "additionalProperties": False,
         }
         return schema | ({"required": needed} if needed else {})
@@ -267,6 +309,15 @@ class Tool:
 
     def call(self, given, strict):
         """The result as MCP has it. What fails says whether the function ran."""
+        if not self.permitted():
+            return failed("Permission denied.") | {"_meta": {"hug/error": "denied"}}
+        if text := self.prepared.confirm:
+            if given.get(AGREED) is not True:
+                return refused(
+                    f"{text} Ask the person, and call again with {AGREED} set to "
+                    "true if they agree."
+                )
+            given = {name: value for name, value in given.items() if name != AGREED}
         if strict:
             if not strictly(self.inputs, given):
                 return refused(
@@ -281,7 +332,7 @@ class Tool:
         if issues:
             return refused(_said(issues, self.inputs, given))
         try:
-            value = self.publish(self.prepared.run(checked))
+            value = self.publish(self.prepared.run(checked, confirmed=True))
         except hug.InputError as error:
             correction = public_correction(error)
             if correction is None or correction[0] not in self.inputs:
@@ -410,7 +461,7 @@ class Session:
         if not self.begun:
             return _error(number, -32602, "Initialize first")
         if method == "tools/list":
-            tools = [tool.about for tool in self.tools.values()]
+            tools = [t.about for t in self.tools.values() if t.permitted()]
             return _reply(number, {"tools": tools})
         if method == "tools/call":
             arguments = given.get("arguments")

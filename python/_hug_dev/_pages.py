@@ -10,7 +10,7 @@ from hug._page import Page
 from hug._record import _read
 
 from ._components import flatten_with_events, stable_function
-from ._local_calls import function_checks, layers
+from ._local_calls import function_checks, layers, stated
 from ._projection import _public_hints, compile_result
 from ._signatures import signature as resolved_signature
 
@@ -181,6 +181,11 @@ def _table_reader(function, signature, names, call, *, local_datetime=False):
         raise ValueError(
             f"{function.__name__}: a table cannot ask the check of its reader. "
             "Use a reader without one and guard the page."
+        )
+    if stated(getattr(function, "_function", function))[0] in ("change", "delete"):
+        raise ValueError(
+            f"{function.__name__}: a table reads again at any time. Use a reader "
+            "that changes nothing."
         )
     filters = tuple(_table_filters(signature, names)) if names else ()
     allowed = {name: choices for name, choices, _ in filters}

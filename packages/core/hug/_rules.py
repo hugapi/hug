@@ -9,7 +9,7 @@ from ._sensitive import _hide_default
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from typing import TypeVar
+    from typing import Literal, TypeVar
 
     _F = TypeVar("_F", bound=Callable[..., object])
 
@@ -182,6 +182,34 @@ def ensure(predicate: "Callable[..., bool]") -> "Callable[[_F], _F]":
     if "result" not in given:
         raise ValueError("Name result and any public inputs in hug.ensure.")
     return _declare("ensure", (predicate, tuple(n for n in given if n != "result")))
+
+
+def action(
+    kind: "Literal['read', 'change', 'delete']", *, confirm: str = ""
+) -> "Callable[[_F], _F]":
+    """Say once what a call does: it only reads, or it changes or deletes something.
+
+    Every interface tells its callers, and none of them guesses it. With confirm a
+    person has to agree to that text before the function runs. Calling the function
+    in Python asks nobody.
+    """
+    if kind not in ("read", "change", "delete"):
+        raise ValueError("Use 'read', 'change' or 'delete'.")
+    if confirm != "":
+        _correction(confirm)
+        if kind == "read":
+            raise ValueError("Reading needs no confirmation.")
+
+    def decorate(function):
+        target = raw(function)
+        if type(target) is not _FUNCTION:
+            raise TypeError("Apply hug.action to a Python function.")
+        if "__hug_action__" in target.__dict__:
+            raise ValueError("Say once what the function does.")
+        target.__hug_action__ = kind, confirm
+        return function
+
+    return decorate
 
 
 class Dependency:
