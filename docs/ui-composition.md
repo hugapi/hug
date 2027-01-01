@@ -45,6 +45,8 @@ A factory must produce fresh state. Keep reads, permissions, effects and
 validation in application code. Never put a secret into display text, a
 key, a fallback or a prop. Treat every such value as visible to the client.
 
+See [linked displays and grouped buttons](display-refresh.md) for selective reads after success.
+
 ## A styled page with real inputs
 
 Try the family chore board (`examples/family_board/README.md`) first.

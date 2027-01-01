@@ -1,0 +1,23 @@
+--- a/all/HOPE-310--Reactive-Interfaces.md
++++ b/all/HOPE-310--Reactive-Interfaces.md
+@@ -60,5 +60,19 @@
+ Validate field names and component references when describing the page.
+ Limit the first release to success triggering reads. A read cannot initiate a
+ write or emit another success. This keeps cycles out of the first design.
++
++## Component displays
++
++A session may connect a keyed display to one or more local action keys
++or a placed form's success. After confirmed success, read each linked
++display once in tree order. Supply only the public source key. A reader
++returns public text or declines to replace the ordinary label. Do not
++implicitly forward drafts, action results or private bindings. Readers
++must check current authority and cannot emit another success.
++
++Resolve links within each render. Removing a link or closing the session
++retires it. A newly attached link does not receive earlier successes.
++An unavailable read must preserve confirmation, leave independent reads
++usable and allow a separate read-only recovery control.
+-
++
+ ## Refresh, invalidate or submit
