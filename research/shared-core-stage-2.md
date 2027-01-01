@@ -63,7 +63,11 @@ absent without it.
 - **A whole number is never rounded to a float.** 2**53 + 1 is an input error in
   Python, in the native server, over MCP and in managed calls. The JSON decoder
   rounds integers beyond 64 bits before Hug sees them, so the server reads
-  their digits again.
+  their digits again. Inside a Pydantic model Pydantic decides, and it rounds.
+- **A check on one command of a group guards that command.** `CliRunner` asked it
+  for other commands of the same function too, and `group.main` did not. Now
+  neither does. Routes, managed calls and `hug.call` ask it as before, and
+  interfaces that cannot carry the check, such as MCP, refuse the function.
 - **One hug.Group.** A group's name counts where it is included or mounted.
   `include(name=)` replaces the child's name, and two different groups cannot
   share one. A command in a group prints its result.
@@ -91,6 +95,11 @@ absent without it.
 - `hug.CLI` reports a result beyond 64 bits as an error after the function ran.
 - Managed calls read dates with Python's own parser, so `24:00` still depends on
   the Python version there.
+- A Pydantic model keeps the conversions of Pydantic. Its float fields round
+  2**53 + 1, unless the model says otherwise.
+- `pip install --no-deps` over Hug 2.7 loses the `hug` command, because pip picks
+  the order and may remove 2.7 last. Uninstall 2.7 first. Ordinary installs with
+  pip and uv keep it, and the upgrade check looks for it.
 - `hug check` does not see needs outside the interfaces, such as hug[templates].
 - pyright warns (reportMissingModuleSource) about `import hug.store`, though it knows the types.
 - The older hug-core, hug-http, hug-mcp and hug-tui builds are unchanged. Stage 3
@@ -102,7 +111,30 @@ Windows, macOS, ARM, musl, PyPy, free-threaded Python and CPython 3.13. None of
 the changed CI workflows has run. On 3.11 and 3.14 the package tests, the random
 comparison and eight files of the full suite ran, and not the rest. Browser
 tests, Studio, Flutter, the mobile and portable builds and the optional
-extensions did not run against these packages. Nobody has reviewed this stage.
+extensions did not run against these packages.
+
+## Review
+
+A model other than the author read this stage and ran probes. It found no way
+past a check. Everything below is fixed and has a test, unless it says otherwise.
+
+- `group.main` and `CliRunner` disagreed about a check on another command of the
+  same function. The first fix also took the check from `hug.call` and routes. A
+  test of `hug.call` caught that, and a new one covers every interface.
+- Floats inside a Pydantic model round. This stays, see "Still open".
+- `hug check` missed needs in some branches and settings, and reported some that
+  were not there.
+- The tools that upgrade from one Hug 3 to another did not know the three wheels.
+  They do now: an install, rollback and removal between the old single wheel and
+  these passed, without the refusals that need two protocols. The workflows that
+  use the tools have not run.
+- Smaller ones: a number too large for a float raised OverflowError, thousands of
+  leading zeros were refused, `group.cli(123)` was accepted, a missing `hug.MCP`
+  named the wrong package, and the upgrade check accepted any retired name. Made
+  strict, it found that `hug.exceptions` of Hug 2 did not load. It does now.
+
+The reviewer did not run the full suite, build the Rust code or try another
+Python or platform. Nobody has reviewed the fixes.
 
 ## Reproduce
 

@@ -938,6 +938,9 @@ def _register(
                 command_rich=command_rich,
                 command_elsewhere=command_elsewhere,
             )
+        elif group is not None and checks:
+            # Any reader of the group's entries sees the check of a route too.
+            entry = replace(entry, group_checks=(*entry.group_checks, *checks))
         entries = (
             [entry]
             if paths is None
@@ -1015,7 +1018,10 @@ def _register(
 
             # A command in a group has its check on the group's entry, where
             # hug-cli reads it. The other interfaces here ask it as well.
-            add_checks(function, checks, entry=kind == "cli" and group is not None)
+            command = kind == "cli" and group is not None
+            add_checks(function, checks, entry=command)
+            if command:
+                _protect(function, guard=True)
         if group is None and providers:
             _remember_providers(function, providers)
         return original
@@ -1795,6 +1801,15 @@ def _protect_all(entries, groups):
             _protect(entry.function)
         if guard:
             _protect(entry.function, guard=True)
+
+
+def group_added(group, function, checks):
+    """Mark what an interface recorded without hug-dev's own methods."""
+    groups = [group, *_outward(group)]
+    if checks or any(outer.requires for outer in groups):
+        _protect(function, guard=True)
+    if any(outer.callbacks or outer.finish is not None for outer in groups):
+        _protect(function)
 
 
 def _protect(function, *, guard=False):

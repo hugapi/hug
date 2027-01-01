@@ -92,6 +92,10 @@ class Live(unittest.TestCase):
             (status, out.strip()),
             (0, repr((date(2027, 1, 31), -2.5, "b", False, 2, [date(2027, 1, 1)]))),
         )
+        zeros = run(
+            command, "--on=2027-01-31", "--sure=1", "--size=" + "0" * 5000 + "2"
+        )
+        self.assertIn(", 2.0, ", zeros[1])
         for word, message in (
             ("--on=2027-02-30", "invalid date value"),
             ("--size=nan", "invalid float value"),
@@ -279,6 +283,7 @@ class Groups(unittest.TestCase):
 
         for make in (
             lambda g: g.cli(nonsense=1),
+            lambda g: g.cli(123),
             lambda g: g.cli("two words"),
             lambda g: g.cli("-x"),
             lambda g: g.cli(requires="admin")(work),

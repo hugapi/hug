@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Annotated
 
 import hug
+from hug import types
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "packages/core/hug"
@@ -108,6 +109,8 @@ class SameRules(unittest.TestCase):
         values = [*edges, *(-n for n in edges), 10**22, 10**23, 0.1, 2.0**70]
         self.compare(float, float, values)
         self.compare(float, float, map(repr, values), command=True)
+        for large in (10**400, -(10**400)):
+            self.assertRaises(ValueError, types._float, large)
 
     def test_length_counts_code_points(self):
         rng = random.Random(3)

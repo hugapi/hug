@@ -6,10 +6,14 @@ use ruff_python_ast::{
     Expr, ExprCall, Stmt,
 };
 use ruff_text_size::{Ranged, TextRange};
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 /// Names an application with only the core and hug-cli can use. The tables
-/// repeat `hug/__init__.py` and `hug/_group.py`. tests/test_declared_needs.py
+/// repeat those of the core, hug-cli and `_registry.py`. tests/test_declared_needs.py
 /// compares them.
 const CORE: &str = "Busy Duration Email Entry Group GuaranteeError InputError Length NonEmpty \
 Prepared Range RuleError describe ensure example local not_before prepare require required_if \
@@ -23,7 +27,7 @@ TextExclusive TextInput TextOutput UNSET Unique UnknownOption UploadFile UsageEr
 add_middleware argument assets auth authentication bind bounds call cli collection column \
 commands component config_dir confirm console context_factory count debug \
 default_input_format default_output_format delete delete_context directive directives docs \
-echo effect effect_policy effect_worker effects exception extend_api extensions form get \
+echo effect effect_policy effect_worker effects exception exceptions extend_api extensions form get \
 handle head heading html image inject input_format launch library lifespan link managed \
 markdown middleware middleware_class mount not_found openapi openapi_for_python_client \
 option options output_format page parse patch post preview preview_image preview_table \
@@ -37,6 +41,18 @@ const GROUP_SETTINGS: &str =
 finish markup max_body_size not_found openapi_extra openapi_url prefix provide \
 redoc_url reflow require_command root schemas suggest_commands title \
 validation_status webhooks";
+
+const COMMAND_SETTINGS: &str =
+    "defaults panel help_option short_help options_metavar epilog markup \
+deprecated env_prefix hidden show_extra output aliases callback provide";
+const MARKER_SETTINGS: &str = "atomic bounds case_sensitive check clamp default default_factory \
+default_label env exists formats ge gt hidden lazy le lt maximum metavar \
+minimum on_suggest parser path readable resolve show_choices show_env \
+show_in_errors suggest writable";
+const OPTION_SETTINGS: &str =
+    "check_before_version confirmation count format hide_input ignore_empty_env \
+prompt suggest_once suggest_stem trace_suggestions";
+const ARGUMENT_SETTINGS: &str = "empty_is_false passthrough suggest_files";
 
 fn has(table: &str, name: &str) -> bool {
     table.split_ascii_whitespace().any(|known| known == name)
@@ -63,11 +79,25 @@ pub(super) struct Need {
     pub(super) range: TextRange,
 }
 
+#[derive(Clone, Default)]
+struct Names {
+    modules: BTreeSet<String>,
+    /// What hug.Group, hug.Option and hug.Argument are called here.
+    constructors: BTreeMap<String, String>,
+    groups: BTreeSet<String>,
+}
+
+impl Names {
+    fn forget(&mut self, name: &str) {
+        self.modules.remove(name);
+        self.constructors.remove(name);
+        self.groups.remove(name);
+    }
+}
+
 #[derive(Default)]
 struct Uses {
-    modules: BTreeSet<String>,
-    constructors: BTreeSet<String>,
-    groups: BTreeSet<String>,
+    names: Names,
     needs: Vec<Need>,
 }
 
@@ -86,34 +116,65 @@ impl Uses {
     fn public<'a>(&self, expr: &'a Expr) -> Option<&'a str> {
         let attribute = expr.as_attribute_expr()?;
         let module = attribute.value.as_name_expr()?;
-        self.modules
+        self.names
+            .modules
             .contains(module.id.as_str())
             .then_some(attribute.attr.as_str())
     }
 
-    fn makes_group(&self, expr: &Expr) -> bool {
-        let Expr::Call(call) = expr else { return false };
-        self.public(&call.func) == Some("Group")
-            || matches!(call.func.as_ref(), Expr::Name(n) if self.constructors.contains(n.id.as_str()))
+    /// The public name that a call constructs, such as Group or Option.
+    fn constructs<'a>(&'a self, call: &'a ExprCall) -> Option<&'a str> {
+        match call.func.as_ref() {
+            Expr::Name(name) => Some(self.names.constructors.get(name.id.as_str())?),
+            other => self.public(other),
+        }
     }
 
+    fn is_group(&self, expr: &Expr) -> bool {
+        match expr {
+            Expr::Name(name) => self.names.groups.contains(name.id.as_str()),
+            Expr::Call(call) => self.constructs(call) == Some("Group"),
+            _ => false,
+        }
+    }
+
+    /// Settings that only hug-dev acts on, in a call that hug-cli has as well.
     fn settings(&mut self, call: &ExprCall) {
+        let method = call
+            .func
+            .as_attribute_expr()
+            .filter(|attribute| self.is_group(&attribute.value))
+            .map(|attribute| attribute.attr.as_str());
+        let (shown, tables): (&str, &[&str]) = match (method, self.constructs(call)) {
+            (Some("cli"), _) => ("Group.cli", &[COMMAND_SETTINGS]),
+            (Some("include"), _) => ("Group.include", &["prefix"]),
+            (_, Some("Group")) => ("hug.Group", &[GROUP_SETTINGS]),
+            (_, Some("Option")) => ("hug.Option", &[MARKER_SETTINGS, OPTION_SETTINGS]),
+            (_, Some("Argument")) => ("hug.Argument", &[MARKER_SETTINGS, ARGUMENT_SETTINGS]),
+            _ => return,
+        };
         for keyword in &call.arguments.keywords {
-            if let Some(name) = keyword.arg.as_deref().filter(|n| has(GROUP_SETTINGS, n)) {
-                self.need(Some("dev"), format!("hug.Group({name}=)"), keyword.range());
+            let name = keyword.arg.as_deref().unwrap_or_default();
+            if tables.iter().any(|table| has(table, name)) {
+                self.need(Some("dev"), format!("{shown}({name}=)"), keyword.range());
             }
         }
     }
 
     fn assign(&mut self, target: &Expr, value: &Expr) {
-        if let (Expr::Name(name), true) = (target, self.makes_group(value)) {
-            self.groups.insert(name.id.to_string());
+        if let Expr::Name(name) = target {
+            let group = self.is_group(value);
+            self.names.forget(name.id.as_str());
+            if group {
+                self.names.groups.insert(name.id.to_string());
+            }
         }
     }
 }
 
 /// Code for type checkers does not run, and a caught ImportError is a choice.
-fn optional(stmt: &Stmt) -> bool {
+/// This is the rest of such a statement, which does run.
+fn optional(stmt: &Stmt) -> Option<Vec<&Stmt>> {
     let named = |expr: &Expr, wanted: &[&str]| {
         let name = match expr {
             Expr::Name(n) => n.id.as_str(),
@@ -123,23 +184,53 @@ fn optional(stmt: &Stmt) -> bool {
         wanted.contains(&name)
     };
     match stmt {
-        Stmt::If(branch) => named(&branch.test, &["TYPE_CHECKING"]),
-        Stmt::Try(attempt) => attempt.handlers.iter().any(|handler| {
-            let caught = handler.as_except_handler().and_then(|h| h.type_.as_deref());
+        Stmt::If(branch) if named(&branch.test, &["TYPE_CHECKING"]) => Some(
+            branch
+                .elif_else_clauses
+                .iter()
+                .flat_map(|clause| &clause.body)
+                .collect(),
+        ),
+        Stmt::Try(attempt) => {
+            let handlers = || {
+                attempt
+                    .handlers
+                    .iter()
+                    .filter_map(|h| h.as_except_handler())
+            };
             let missing = ["ImportError", "ModuleNotFoundError"];
-            match caught {
+            let caught = handlers().any(|handler| match handler.type_.as_deref() {
                 Some(Expr::Tuple(all)) => all.elts.iter().any(|e| named(e, &missing)),
                 Some(one) => named(one, &missing),
                 None => false,
-            }
-        }),
-        _ => false,
+            });
+            caught.then(|| {
+                handlers()
+                    .flat_map(|handler| &handler.body)
+                    .chain(&attempt.finalbody)
+                    .collect()
+            })
+        }
+        _ => None,
     }
 }
 
 impl<'a> Visitor<'a> for Uses {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
-        if optional(stmt) {
+        if let Some(rest) = optional(stmt) {
+            rest.into_iter().for_each(|stmt| self.visit_stmt(stmt));
+            return;
+        }
+        // A name bound in a function or class means nothing outside it.
+        if let Stmt::FunctionDef(_) | Stmt::ClassDef(_) = stmt {
+            let outside = self.names.clone();
+            if let Stmt::FunctionDef(function) = stmt {
+                for parameter in function.parameters.iter() {
+                    self.names.forget(parameter.name());
+                }
+            }
+            visitor::walk_stmt(self, stmt);
+            self.names = outside;
             return;
         }
         match stmt {
@@ -153,7 +244,7 @@ impl<'a> Visitor<'a> for Uses {
                     self.need(extra(member), format!("hug.{member}"), name.range());
                     if rest.is_empty() || name.asname.is_none() {
                         let bound = name.asname.as_ref().map_or("hug", |n| n.as_str());
-                        self.modules.insert(bound.to_owned());
+                        self.names.modules.insert(bound.to_owned());
                     }
                 }
             }
@@ -163,9 +254,10 @@ impl<'a> Visitor<'a> for Uses {
                     for name in &import.names {
                         let member = name.name.as_str();
                         self.need(extra(member), format!("hug.{member}"), name.range());
-                        if member == "Group" {
+                        if matches!(member, "Group" | "Option" | "Argument") {
                             let bound = name.asname.as_ref().unwrap_or(&name.name);
-                            self.constructors.insert(bound.to_string());
+                            let bound = bound.to_string();
+                            self.names.constructors.insert(bound, member.to_owned());
                         }
                     }
                 } else if let Some(rest) = module.strip_prefix("hug.") {
@@ -192,9 +284,7 @@ impl<'a> Visitor<'a> for Uses {
         if let Some(name) = self.public(expr) {
             self.need(extra(name), format!("hug.{name}"), expr.range());
         } else if let Expr::Attribute(attribute) = expr {
-            let owner = attribute.value.as_ref();
-            let known = matches!(owner, Expr::Name(n) if self.groups.contains(n.id.as_str()));
-            if known || self.makes_group(owner) {
+            if self.is_group(&attribute.value) {
                 let method = attribute.attr.as_str();
                 let extra = if has(GROUP_CLI, method) {
                     Some("cli")
@@ -204,8 +294,8 @@ impl<'a> Visitor<'a> for Uses {
                 self.need(extra, format!("Group.{method}"), expr.range());
             }
         }
-        if self.makes_group(expr) {
-            self.settings(expr.as_call_expr().expect("a group is a call"));
+        if let Expr::Call(call) = expr {
+            self.settings(call);
         }
         visitor::walk_expr(self, expr);
     }
@@ -224,7 +314,7 @@ impl Declared {
         complete: bool,
     ) -> Option<Self> {
         let mut extras = BTreeSet::new();
-        let mut found = complete;
+        let (mut found, mut protocol) = (complete, false);
         for text in requirements {
             let Ok(requirement) = text.parse::<Requirement>() else {
                 continue;
@@ -249,10 +339,13 @@ impl Declared {
                     found = true;
                     extras.extend(["cli", "dev"]);
                 }
-                // The mcp extra of Hug adds this package to the full toolkit.
-                "mcp" => drop(extras.insert("mcp")),
+                "mcp" => protocol = true,
                 _ => {}
             }
+        }
+        // The mcp extra of Hug adds this package to the full toolkit.
+        if protocol && extras.contains("dev") {
+            extras.insert("mcp");
         }
         found.then_some(Self { extras, place })
     }

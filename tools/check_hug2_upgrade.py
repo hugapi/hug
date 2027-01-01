@@ -26,6 +26,12 @@ TARGETS = {
     "hug[dev]": {"hug", "hug-cli", "hug-dev"},
     "hug-dev": {"hug", "hug-cli", "hug-dev"},
 }
+# Names of 2.7 that Hug 3 does not have. Any other works or says what to install.
+RETIRED = {
+    *("API", "api", "decorators", "defaults", "development_runner", "format", "http"),
+    *("interface", "introspect", "json_module", "object", "routing", "transform"),
+    *("validate", "wraps"),
+}
 # What belongs to nobody, and what somebody owns and is gone.
 LOOK = """
 import json, sys
@@ -152,7 +158,8 @@ def main(old, new):
             line, unknown = job.result()
             print(line)
             gone.update(unknown)
-    print(f"Names of {version} that Hug 3 does not know:", *(sorted(gone) or ["none"]))
+    if gone - RETIRED:
+        raise AssertionError(f"2.7 names without advice: {sorted(gone - RETIRED)}")
 
 
 if __name__ == "__main__":

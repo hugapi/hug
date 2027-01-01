@@ -52,7 +52,7 @@ UnknownOption UploadFile UsageError add_middleware argument assets auth
 authentication bind bounds call cli collection column commands component config_dir
 confirm console context_factory count debug default_input_format
 default_output_format delete delete_context directive directives docs echo effect
-effect_policy effect_worker effects exception extend_api extensions form get handle
+effect_policy effect_worker effects exception exceptions extend_api extensions form get handle
 head heading html image inject input_format launch library lifespan link managed markdown mcp
 middleware middleware_class mount not_found openapi openapi_for_python_client option
 options output_format page parse patch post preview preview_image preview_table
@@ -146,7 +146,8 @@ def _load(name):
     elif _dev and not name.startswith("_"):
         return _from_dev(name)
     elif name in _DEV.split():
-        raise ImportError(_missing("_hug_dev", name), name="_hug_dev")
+        owner = "_hug_mcp" if name in ("MCP", "MCPClient", "mcp") else "_hug_dev"
+        raise ImportError(_missing(owner, name), name="_hug_dev")
     else:
         raise AttributeError(f"module 'hug' has no attribute {name!r}")
     globals()[name] = value

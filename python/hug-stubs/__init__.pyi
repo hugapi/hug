@@ -13,6 +13,7 @@ from _hug_dev import authentication as authentication
 from _hug_dev import console as console
 from _hug_dev import directives as directives
 from _hug_dev import docs as docs
+from _hug_dev import exceptions as exceptions
 from _hug_dev import extensions as extensions
 from _hug_dev import input_format as input_format
 from _hug_dev import library as library

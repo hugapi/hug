@@ -48,6 +48,7 @@ Two answers changed, for managed calls and for every route and command:
   Look for checks that only raise or log, and end them with `return True`.
 - A whole number that a `float` cannot hold, such as `9007199254740993`, is an
   input error. Hug 2 rounded it. Use `int` or `Decimal` to keep every digit.
+  Pydantic and Marshmallow models keep their own conversions.
 
 Without `@hug.managed()`, `add("1", "2")` keeps ordinary Python semantics.
 Use `hug.call(add, "1", "2")` for one managed call. Await async functions.

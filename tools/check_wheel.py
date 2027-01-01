@@ -697,7 +697,9 @@ def manual_identity(root: Path):
 def distribution(path: Path, *, require_sdist=True):
     if not path.is_dir():
         return {"wheel": artifact(path)}
-    stem = layout(ROOT)[0].replace("-", "_")
+    # A folder from before the shared core has everything in one hug wheel.
+    split = any(path.glob("hug_dev-3*.whl")) or any(path.glob("hug_cli-3*.whl"))
+    stem = "hug_dev" if split else "hug"
     wheels = list(path.glob(f"{stem}-3*.whl"))
     if len(wheels) != 1:
         raise ValueError(

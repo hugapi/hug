@@ -758,6 +758,9 @@ print(*(set({heavy}) & (set(sys.modules) - before)))
         ):
             hug.Group().cli  # noqa: B018
         self.assertNotIn("cli", dir(hug.Group()))
+        if not find_spec("_hug_dev"):
+            with self.assertRaisesRegex(ImportError, r"hug\[mcp\]"):
+                hug.MCP  # noqa: B018
         for use, said in (
             (lambda: hug.Group(prefix="/a"), r"Group\(prefix=\) needs hug-dev"),
             (lambda: hug.Group().get, r"Group\.get needs hug-dev"),

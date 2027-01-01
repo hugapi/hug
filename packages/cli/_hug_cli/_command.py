@@ -583,7 +583,7 @@ def group_cli(group, name=None, /, *functions, requires=None, **settings):  # ty
     """
     dev = _dev()
     _known(settings, dev._COMMAND if dev else ())
-    if isinstance(name, str):
+    if name is not None and not callable(name):
         _word(name)
     if dev:
         return dev.group_cli(

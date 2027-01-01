@@ -69,9 +69,14 @@ def hooks(value):
     )
 
 
-def function_checks(fn):
-    """The checks that come with a function on every interface of hug-dev."""
-    return (*getattr(fn, "__hug_checks__", ()), *getattr(fn, "_hug_checks", ()))
+def function_checks(fn, *, command=False):
+    """The checks that come with a function on every interface of hug-dev.
+
+    A command of a group has its own checks on its entry, and not those of
+    another command of this function. hug-cli decides the same without hug-dev.
+    """
+    commands = () if command else getattr(fn, "_hug_checks", ())
+    return (*getattr(fn, "__hug_checks__", ()), *commands)
 
 
 def add_checks(fn, checks, *, entry=False):

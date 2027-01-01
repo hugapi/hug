@@ -91,6 +91,20 @@ class DeclaredNeeds(unittest.TestCase):
             ("import hug\ng = hug.Group(prefix='/a')\ng.cli(print)\n", [("dev", 2)]),
             ("import hug\nhug.Group().post('/a')(print)\n", [("dev", 2)]),
             ("import hug\ng = hug.Group()\ng.include(hug.Group('a'))\n", []),
+            # A name means what its own function says.
+            (
+                (
+                    "import hug\ndef a():\n    g = hug.Group()\n"
+                    "def b(g):\n    g.get('k')\n"
+                ),
+                [],
+            ),
+            ("import hug\ndef a():\n    import hug as h\nh = {}\nh.get('k')\n", []),
+            ("import hug\ng = hug.Group()\ng = {}\ng.get('k')\n", []),
+            (
+                "import hug\ng = hug.Group()\ndef a():\n    g.get('/a')\n",
+                [("dev", 4)],
+            ),
             # Another object may have a method of the same name.
             ("import hug\ng = dict()\ng.get('a')\n", []),
         ):
@@ -111,6 +125,17 @@ class DeclaredNeeds(unittest.TestCase):
             ("import other as hug\nhug.Command(print)\n", []),
             ("try:\n    from hug import Command\nexcept ImportError:\n    pass\n", []),
             (CHECKING, []),
+            (
+                CHECKING + "else:\n    import hug\n    hug.Command(print)\n",
+                [("cli", 6)],
+            ),
+            (
+                (
+                    "try:\n    import tomllib\nexcept ImportError:\n"
+                    "    from hug import Command\n"
+                ),
+                [("cli", 4)],
+            ),
         ):
             with self.subTest(source=source):
                 self.assertEqual(self.needs(source, "hug"), missing)
@@ -133,6 +158,11 @@ class DeclaredNeeds(unittest.TestCase):
         ):
             with self.subTest(project=project):
                 self.assertEqual(self.needs(command, project=project), found)
+
+    def test_the_mcp_package_alone_is_not_the_interface(self):
+        tool = "import hug\nhug.MCP('a')\n"
+        self.assertEqual(self.needs(tool, "hug", "mcp"), [("mcp", 2)])
+        self.assertEqual(self.needs(tool, "mcp", "hug[dev]"), [])
 
     def test_scripts(self):
         def script(*names):
@@ -163,6 +193,18 @@ class DeclaredNeeds(unittest.TestCase):
             self.assertEqual(
                 [extra for extra, _ in found], [owner.removeprefix("_hug_")], name
             )
+        from _hug_cli import _options
+        from hug import _registry
+
+        for call, names in (
+            ("hug.Group().cli", _registry._COMMAND),
+            ("hug.Group().include", ["prefix"]),
+            ("hug.Option", _options._MORE["Option"].split()),
+            ("hug.Argument", _options._MORE["Argument"].split()),
+        ):
+            for name in names:
+                found = self.needs(f"import hug\n{call}({name}=1)\n", "hug[cli]")
+                self.assertEqual([extra for extra, _ in found], ["dev"], (call, name))
         for name in sorted(_group._SETTINGS):
             found = self.needs(f"import hug\nhug.Group({name}=1)\n", "hug")
             self.assertEqual([extra for extra, _ in found], ["dev"], name)

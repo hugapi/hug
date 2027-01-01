@@ -151,6 +151,10 @@ def check(previous, following, *, protocol_upgrade=False, release_rollback=False
         )
 
         def install(wheel, expected, *options):
+            if bool(companions(previous)) != bool(companions(following)):
+                # One wheel had everything. Without dependencies pip can remove
+                # it after the others came, and the hug command with it.
+                run(*pip, "uninstall", "--yes", "hug", "hug-cli", "hug-dev")
             run(
                 *pip,
                 "install",

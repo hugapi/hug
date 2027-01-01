@@ -145,8 +145,10 @@ def _number(text):
     value = float(text)
     if value - value != 0:
         raise ValueError("Use a finite number.")
-    if _DIGITS.issuperset(text.lstrip("+-")):
-        return whole_float(int(text))
+    digits = text.lstrip("+-")
+    if _DIGITS.issuperset(digits):
+        # Python limits how many digits int() reads, and counts leading zeros.
+        whole_float(int(digits.lstrip("0") or "0"))
     return value
 
 

@@ -304,6 +304,7 @@ MODULES = {
             "console",
             "directives",
             "docs",
+            "exceptions",
             "extensions",
             "input_format",
             "library",

@@ -111,13 +111,13 @@ def _float(value):
     """float(), but a whole number it would round is refused."""
     from hug._check import whole_float
 
-    result = float(value)
     if isinstance(value, str):
+        result = float(value)
         try:
             value = int(value)
         except ValueError:
             return result
-    return whole_float(value) if type(value) is int else result
+    return whole_float(value) if type(value) is int else float(value)
 
 
 number = create(error_text="Invalid whole number provided")(int)

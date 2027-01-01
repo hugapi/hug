@@ -97,7 +97,9 @@ and fill it later. `hug.mount` closes it, since the module has its commands then
 every interface. A check takes no arguments and returns True to allow the call.
 Anything else refuses it, including an error or a forgotten `return`. Outer
 checks run first, after the words are read and before any rule or the function.
-Help asks nobody. `group.cli(requires=...)` adds a check for one command.
+Help asks nobody. `group.cli(requires=...)` adds a check for one command. Another
+command of the same function does not ask it. With hug-dev its routes, managed
+calls and `hug.call` do.
 
 The check belongs to the group's entry. The function stays an ordinary function,
 so calling it in Python, or offering it with `hug.Command`, does not ask. A group
@@ -152,13 +154,17 @@ The `hug` command is then gone, and `hug.get` says what to install. To return,
 run `pip uninstall hug-dev hug-cli` before you install 2.7. They would otherwise
 stay behind and share the `hug` command with it.
 
+With `--no-deps`, as some lock files use it, pip can remove 2.7 after it installed
+`hug-dev`, and the `hug` command with it. Uninstall 2.7 first in that case.
+
 What changes for a 2.7 application:
 
 - `@hug.local()` is now `@hug.managed()`. Plain `hug.local` raises on a wrong
   input and converts nothing.
 - A `requires=` check must return `True`. One that returned nothing let the call
   through in 2.7.
-- A whole number that a `float` cannot hold exactly is refused and not rounded.
+- A whole number that a `float` cannot hold exactly is refused and not rounded. A
+  Pydantic model keeps Pydantic's own conversions, which round it.
 - `hug` no longer passes on the names of falcon, such as `hug.HTTP_400`. Use
   falcon, or the plain number.
 
