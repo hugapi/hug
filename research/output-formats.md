@@ -206,3 +206,13 @@ package run completed 225 cases including expected skips across split
 3.11, 3.12 and 3.14 and full 3.12. The 150 full MCP cases, 852 Rust tests,
 25,200 randomized corpus calls, both MCP stdio probes and offline wheel
 checks passed. The core wheel measured 56,799 bytes.
+
+The scoped recheck of 9c2e9608 exposed two adjacent MCP cases. Arrays
+with dynamic items now retain their structured contract when only JSON
+converters are present. The paired projection releases its cache on both
+success and failure, including in copied contexts. A converter that saves
+its execution context sees subsequent mutations on fresh presentation.
+The updated wheels passed 49 focused cases on full and 45 on split with
+four skips. All four package runs completed 227 cases including expected
+skips. The full MCP and Rust suites, corpus, stdio and isolated wheel
+checks passed again. Core measured 56,923 bytes.

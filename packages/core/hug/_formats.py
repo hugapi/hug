@@ -122,10 +122,13 @@ _paired = ContextVar("paired_views", default=None)
 @contextmanager
 def paired_views():
     """Share converter results only while building two views of one result."""
-    token = _paired.set({})
+    pair = SimpleNamespace(cache={})
+    token = _paired.set(pair)
     try:
         yield
     finally:
+        # A copied context can outlive this call. Release its references too.
+        pair.cache = None
         _paired.reset(token)
 
 
@@ -200,7 +203,8 @@ class Plan(dict):
         def convert(value, where, depth, wire):
             public = source(value, where, depth, wire)
             try:
-                cache = _paired.get()
+                pair = _paired.get()
+                cache = pair.cache if pair else None
                 if cache is None:
                     shown = fn(public)
                 else:
@@ -208,7 +212,12 @@ class Plan(dict):
                     # Each view still checks and projects the converted result.
                     key = (where, id(value), hint, id(fn))
                     if key not in cache:
-                        cache[key] = (value, fn(public))
+                        # Application callbacks may start independent projections.
+                        token = _paired.set(None)
+                        try:
+                            cache[key] = (value, fn(public))
+                        finally:
+                            _paired.reset(token)
                     shown = cache[key][1]
                 return target(shown, where, depth + 1, wire)
             except Exception:  # noqa: BLE001 - withhold application details
