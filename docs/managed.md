@@ -39,7 +39,8 @@ This is the `hug.local` of Hug 2 with its settings: directives, context hooks,
 conversion and an `errors` mapping. In Hug 3 the plain `hug.local` is stricter.
 It raises `hug.InputError`, converts nothing unless you pass `text=True`, and
 belongs to [the shared core](shared-core.md). When you move from Hug 2, rename
-`@hug.local(...)` to `@hug.managed(...)` to keep what your callers rely on.
+`@hug.local(...)` to `@hug.managed(...)` to keep what your callers rely on. One
+conversion differs: a `float` no longer accepts NaN. Infinity is still fine.
 
 A `requires=` check must return `True`, for managed calls and for every route and
 command. In Hug 2 a check that returned nothing let the call through, so a

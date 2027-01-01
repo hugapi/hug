@@ -100,11 +100,15 @@ def stock(value: Quantity, label: Annotated[str, Field(min_length=2)]) -> p.NonN
 
     def test_conversion_denial_success_and_broken_output(self):
         self.assertIn("at least 0", self.command("run", TARGET, "--help").stdout)
-        for value in ("-1", "inf", "NaN", "word"):
+        for value in ("-1", "1e400", "NaN", "word"):
             refusal = self.command("run", TARGET, value, status=2)
             code = "outside_bounds" if value == "-1" else "invalid_float"
             self.assertIn(code, refusal.stderr)
         self.assertFalse(self.calls.exists())
+        # Infinity is a number that is at least 0. Its price cannot be a result.
+        endless = self.command("run", TARGET, "inf", status=1)
+        self.assertEqual(endless.stdout, "")
+        self.assertIn("expected a finite number", endless.stderr)
         self.assertEqual(self.command("run", TARGET, "0").stdout, "0.0\n")
         self.assertEqual(self.command("run", TARGET, "10").stdout, "12.5\n")
         self.assertEqual(
@@ -118,7 +122,7 @@ def stock(value: Quantity, label: Annotated[str, Field(min_length=2)]) -> p.NonN
         self.assertIn("output guarantee failed", broken.stderr)
         self.assertNotIn("-123", broken.stderr)
         self.assertEqual(
-            self.calls.read_text().splitlines(), ["0.0", "10.0", "10.0", "2.0"]
+            self.calls.read_text().splitlines(), ["inf", "0.0", "10.0", "10.0", "2.0"]
         )
 
     def test_http_schemas_denial_and_no_invalid_result(self):

@@ -45,7 +45,8 @@ impl Payload {
             }
             Self::Raw(bytes) => kwargs.set_item("body", PyBytes::new(py, &bytes)),
             Self::Mapping(files, text) => {
-                let body = App::kwargs(py, text)?;
+                // No binder read these words. The application's model does.
+                let body = App::kwargs(py, text, &[])?;
                 for (name, bytes) in files {
                     body.set_item(name, PyBytes::new(py, &bytes))?;
                 }

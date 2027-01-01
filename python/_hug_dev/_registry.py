@@ -852,6 +852,8 @@ def _register(
         # Imported functions belong to the app that binds them. Do not retain frames.
         if command_batch is None:
             caller = sys._getframe(1)
+            if caller.f_code is group_command.__code__:
+                caller = _caller()  # Who called Group.add.
             namespace, line = caller.f_globals, caller.f_lineno
         else:
             batch, namespace, line = command_batch
@@ -1805,6 +1807,8 @@ def _protect_all(entries, groups):
 
 def group_command(group, name, function, settings, checks, tags):
     """group.add("cli", ...) means what group.cli does."""
+    if type(name) is not str:
+        raise TypeError("Use text for the name of a command.")
     group.cli(name, requires=checks or None, **settings)(function)
     if tags:
         group._items[-1].tags = tags
@@ -1830,14 +1834,9 @@ def _protect(function, *, guard=False):
     The core refuses the first mark. A check alone belongs to the group's entry,
     so the core lets the function be used elsewhere, as it does without hug-dev.
     """
-    target = getattr(function, "__func__", function)
-    if inspect.isfunction(target):
-        if guard:
-            target._hug_guarded = True
-        else:
-            target.__hug_protected__ = True
-    elif guard and hasattr(target, "__dict__") and not inspect.ismodule(target):
-        target._hug_guarded = True  # An object that can be called.
+    from ._local_calls import remember
+
+    remember(function, "_hug_guarded" if guard else "__hug_protected__", True)
 
 
 def protected(function):
@@ -2278,6 +2277,7 @@ class CLI(Group):
         )
         if any(
             _grouped_cli.get(id(fn)) is fn
+            or protected(fn)
             or hasattr(fn, "__wrapped__")
             or any(item.function is fn for item in declared)
             for fn in functions

@@ -241,7 +241,7 @@ class Shipping(unittest.TestCase):
             self.terminal("10", "\t" + null, quote(12.5))
             self.terminal("10", "\r" + null, quote(float(cost)))
             self.terminal("10", "\t\r\t\r\t\t\rBox\r\r", quote(17.5, "Box"))
-            self.terminal("heavy", "\t" + null, "weight must be a finite number.")
+            self.terminal("heavy", "\t" + null, "weight must be a number.")
             for weight in ("-1", "99"):
                 self.terminal(weight, "\t" + null, "Could not confirm the result.")
 
@@ -298,7 +298,7 @@ class Shipping(unittest.TestCase):
                     type_in(page, "Weight", "10")
                     submit(quote(12.5))
                     type_in(page, "Weight", "heavy")
-                    submit("weight must be a finite number.")
+                    submit("weight must be a number.")
                     type_in(page, "Weight", "99")
                     submit(failure)
                     type_in(page, "Weight", "10")

@@ -1,11 +1,18 @@
 """A check allows a call by returning True. Every other answer refuses it."""
 
 import asyncio
+import functools
 import io
+import subprocess
+import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from importlib.util import find_spec
+from math import inf, nan
+from pathlib import Path
+from typing import Annotated
 
 import hug
 
@@ -125,6 +132,9 @@ class StrictChecks(unittest.TestCase):
             (lambda context=None: context is None, 1),
             (lambda module=None: module is None, 1),
             (lambda **given: "request" in given, 0),
+            (lambda *given: True, 0),
+            (lambda *context: True, 1),
+            (functools.partial(bool, 1), 0),
         ):
             for around in (False, True):
 
@@ -181,8 +191,71 @@ class StrictChecks(unittest.TestCase):
         outer = hug.Group(requires=lambda: False)
         outer.include(inner)
         outer.cli("called")(called)
-        for function in (added, called):
+        setup = Callable()
+        hug.Group(callback=print).cli("setup")(setup)
+        for function in (added, called, setup):
             self.assertRaisesRegex(ValueError, "binding policy", offer, function)
+
+    def test_a_guarded_function_is_not_offered_alone(self):
+        """Whichever interface recorded it, and however its group is guarded."""
+        source = (
+            "import hug\n\n\ndef secret() -> str:\n    return 'LEAK'\n\n\n"
+            "def no():\n    raise PermissionError\n\n\n"
+        )
+        cases = [
+            f"{group}.{add}"
+            for group in ("hug.Group(requires=no)", "hug.Group(callback=no)")
+            for add in ("add('cli', 's', secret)", "add('other', 's', secret)")
+        ]
+        cases += [
+            "hug.Group().add('other', 's', secret, requires=no)",
+            (
+                "inner = hug.Group('inner')\ninner.add('other', 's', secret)\n"
+                "hug.Group(requires=no).include(inner)"
+            ),
+        ]
+        publish = "\nhug.CLI.publish(secret)\n"
+        hug_command = Path(sys.executable).with_name(
+            "hug.exe" if sys.platform == "win32" else "hug"
+        )
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                space = {"__name__": "app"}
+                exec(source + case, space)  # noqa: S102
+                secret = space["secret"]
+                for app in (secret, hug.CLI(default=secret)):
+                    result = hug.CliRunner(app).invoke([])
+                    self.assertEqual((result.exit_code, result.stdout), (2, ""))
+                with self.assertRaisesRegex(ValueError, "Publish plain functions"):
+                    exec(source + case + publish, {"__name__": "app"})  # noqa: S102
+                app = Path(folder, "app.py")
+                app.write_text(source + case + "\n", "utf-8")
+                done = subprocess.run(
+                    [hug_command, "run", app, "secret"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+                self.assertNotIn("Traceback", done.stderr)
+
+    def test_what_has_no_room_for_a_mark(self):
+        class Slotted:
+            __slots__ = ()
+
+            def __call__(self) -> str:
+                return "slotted"
+
+        @dataclass(frozen=True)
+        class Frozen:
+            def __call__(self) -> str:
+                return "frozen"
+
+        for function in (print, Slotted(), Frozen()):
+            group = hug.Group()
+            group.add("other", "x", function, requires=lambda: False)
+            self.assertEqual(len(group.entries()), 1)
+            self.assertRaises(PermissionError, group.entries()[0].permit)
 
     def test_managed_calls(self):
         for answer in (None, False, 0, ""):
@@ -227,6 +300,177 @@ class WholeNumbers(unittest.TestCase):
                 self.assertEqual(
                     sent.data, repr((held, [0.5, held], held, [1.0, held]))
                 )
+
+
+Share = Annotated[float, hug.Range(ge=0, le=100)]
+Size = Annotated[float, hug.Range(ge=0)]
+
+
+class Infinity(unittest.TestCase):
+    """A float input may be infinite when somebody says so. It is never NaN."""
+
+    def test_python_calls(self):
+        def wait(timeout: float) -> str:
+            return repr(timeout)
+
+        text = hug.local(wait, text=True)
+        managed = hug.managed()(wait)
+        for call in (text, managed, functools.partial(hug.call, wait)):
+            for word, held in (("inf", "inf"), ("-INFINITY", "-inf"), ("+Inf", "inf")):
+                self.assertEqual(call(word), held)
+        for call in (hug.local(wait), managed, functools.partial(hug.call, wait)):
+            self.assertEqual(call(inf), "inf")
+        for value in (nan, "nan", "-NaN", "1e400", 10**400):
+            with self.subTest(value=str(value)[:9]):
+                for call in (hug.local(wait), text):
+                    with self.assertRaises(hug.InputError):
+                        call(value)
+                self.assertIn("timeout", managed(value)["errors"])
+                self.assertIn("timeout", hug.call(wait, value)["errors"])
+
+    def test_json_has_no_infinity(self):
+        def wait(timeout: float = 1.0) -> str:
+            return repr(timeout)
+
+        prepared = hug.prepare(wait)
+        for value in ("inf", inf, -inf, nan, 10**400):
+            with self.subTest(value=str(value)[:9]), self.assertRaises(hug.InputError):
+                prepared.read({"timeout": value}, "json")
+
+    def test_commands(self):
+        def wait(
+            *,
+            timeout: float = inf,
+            share: Share = 1.0,
+            parts: list[float] | None = None,
+        ) -> str:
+            return repr((timeout, share, parts))
+
+        for panel in ({}, {"panel": "Work"}):
+            group = hug.Group()
+            group.cli("wait", **panel)(wait)
+            runner = hug.CliRunner(group)
+            for words, shown in (
+                ([], "(inf, 1.0, None)"),
+                (
+                    ["--timeout=-inf", "--parts=inf", "--parts=2"],
+                    "(-inf, 1.0, [inf, 2.0])",
+                ),
+            ):
+                given = runner.invoke(["wait", *words])
+                self.assertEqual((given.exit_code, given.stdout.strip()), (0, shown))
+            for word in ("--timeout=nan", "--timeout=1e400", "--share=inf"):
+                self.assertEqual(runner.invoke(["wait", word]).exit_code, 2, word)
+
+    def test_http(self):
+        group = hug.Group()
+
+        @group.get("/wait")
+        def wait(
+            timeout: float = inf, size: Size = 1.0, share: Share = 1.0,
+            parts: list[float] | None = None,
+        ) -> str:  # fmt: skip
+            return repr((timeout, size, share, parts))
+
+        @group.post("/load")
+        def load(weight: float) -> str:
+            return repr(weight)
+
+        @group.get("/endless")
+        def endless() -> float:
+            return inf
+
+        with hug.TestClient(group) as client:
+            for query, shown in (
+                ("", "(inf, 1.0, 1.0, None)"),
+                ("?timeout=-Infinity&size=inf", "(-inf, inf, 1.0, None)"),
+                ("?parts=inf&parts=1", "(inf, 1.0, 1.0, [inf, 1.0])"),
+            ):
+                self.assertEqual(client.get("/wait" + query).data, shown)
+            for query in ("timeout=nan", "timeout=1e400", "size=-inf", "share=inf"):
+                self.assertEqual(client.get("/wait?" + query).status_code, 400, query)
+            kind = {"content-type": "application/json"}
+            for number in ("Infinity", "NaN", '"inf"', "1e400"):
+                sent = client.post(
+                    "/load", content=f'{{"weight": {number}}}', headers=kind
+                )
+                self.assertEqual(sent.status_code, 400, number)
+            schema = client.get("/openapi.json").json()["paths"]["/wait"]["get"]
+            self.assertNotIn("default", schema["parameters"][0]["schema"])
+
+    def test_results_stay_finite(self):
+        def total() -> float:
+            return inf
+
+        with self.assertRaises(hug.GuaranteeError):
+            hug.local(total)()
+        group = hug.Group()
+        group.cli("total")(total)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(group.main(["total"]), 1)
+        self.assertEqual(hug.CliRunner(group).invoke(["total"]).exit_code, 1)
+
+    def test_a_default_keeps_to_its_limits(self):
+        def wrong(value: Share = inf) -> None:
+            self.fail("called with a default outside its limits")
+
+        def clamped(
+            value: Annotated[float, hug.Option(clamp=(0, 10))] = inf,
+        ) -> None:
+            self.fail("called with a default outside its limits")
+
+        refused = hug.test.invoke(clamped)
+        self.assertEqual(refused.exit_code, 2, refused)
+        self.assertIn("must be inside the clamp limits", refused.stderr)
+
+        def right(value: Size = inf) -> None:
+            print(value)
+
+        refused = hug.test.invoke(wrong)
+        self.assertEqual(refused.exit_code, 2, refused)
+        self.assertIn("value: default is outside its limits", refused.stderr)
+        self.assertEqual(hug.test.invoke(right).stdout, "inf\n")
+
+    def test_an_optional_number_names_its_default(self):
+        group = hug.Group()
+
+        @group.get("/wait")
+        def wait(timeout: float | None = inf) -> str:
+            return repr(timeout)
+
+        with (
+            self.assertRaisesRegex(ValueError, "timeout: use None or a finite default"),
+            hug.TestClient(group),
+        ):
+            pass
+
+
+class SavedCommands(unittest.TestCase):
+    def test_a_group_that_gains_settings(self):
+        """A saved command follows its group to the runner that it needs now."""
+        plain = (
+            "import hug\ngroup = hug.Group()\n@group.cli()\n"
+            "def count() -> int:\n    return 7\n"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+
+            def run(*words):
+                done = subprocess.run(
+                    [sys.executable, *words],
+                    check=False,
+                    cwd=folder,
+                    capture_output=True,
+                    text=True,
+                )
+                return done.returncode, done.stdout.strip()
+
+            path = Path(folder, "orders.py")
+            path.write_text(plain)
+            self.assertEqual(run("-m", "hug", "save", "orders:group", "go.py")[0], 0)
+            self.assertEqual(run("go.py", "count"), (0, "7"))
+            path.write_text(plain.replace("Group()", "Group(cli_result='silent')"))
+            self.assertEqual(run("go.py", "count"), (0, ""))
+            self.assertEqual(run("-m", "hug", "save", "orders:group", "new.py")[0], 2)
 
 
 if __name__ == "__main__":

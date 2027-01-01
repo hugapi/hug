@@ -8,6 +8,7 @@ import os
 import sys
 from datetime import date, datetime, time
 from enum import EnumType
+from math import isfinite
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
@@ -576,6 +577,17 @@ def _fields(
                     raise ValueError(
                         f"{name}: use a signed 64-bit integer default exactly representable as a float"
                     )
+            elif annotation is float and type(value) is float and not isfinite(value):
+                # JSON and a schema cannot show it. Omission leaves it to Python.
+                if nullable:
+                    raise ValueError(
+                        f"{name}: use None or a finite default for an optional number"
+                    )
+                if kind == "range_float" and not _native.ScalarRule(
+                    "float", choices[0]
+                ).accepts(value):
+                    raise ValueError(f"{name}: default is outside its limits.")
+                param = param.replace(default=empty)
             elif type(value) is not annotation or (
                 kind is None and choices and value not in choices
             ):

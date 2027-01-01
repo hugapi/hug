@@ -481,7 +481,7 @@ def _without_arguments(checks):
         if type(check) is type(_exact) and not check.__dict__:
             code = check.__code__
             named = code.co_argcount or code.co_kwonlyargcount
-            if not named and not code.co_flags & 8:  # No **settings either.
+            if not named and not code.co_flags & 12:  # No *args or **settings.
                 continue
         from inspect import signature
 
@@ -546,6 +546,8 @@ def find(source: Any, path: tuple[str, ...]) -> tuple[Entry | None, Command] | N
     """The live command behind a saved one, without building a plan."""
     if isinstance(source, Command):
         return None if path else (None, source)
+    if (dev := _dev()) and dev.group_rich(source):
+        return None  # It has gained something that only hug-dev can run.
     entries = source.entries("cli")
     found = [e for e in entries if (*e.path, e.name) == path]
     if len(found) != 1:
@@ -570,7 +572,11 @@ def find(source: Any, path: tuple[str, ...]) -> tuple[Entry | None, Command] | N
 
 def plan(source: Command | Group) -> dict[str, Any]:
     """The plan of a command or of everything in a group."""
-    return source.plan if isinstance(source, Command) else _tree(source)[0]
+    if isinstance(source, Command):
+        return source.plan
+    if (dev := _dev()) and dev.group_rich(source):
+        raise TypeError("This group needs hug-dev to run, so it cannot be saved.")
+    return _tree(source)[0]
 
 
 if TYPE_CHECKING:

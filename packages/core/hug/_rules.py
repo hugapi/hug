@@ -38,7 +38,7 @@ class Mark:
 
 
 class Range(Mark):
-    """Bounds on a finite number. Use ge/le for inclusive and gt/lt for exclusive."""
+    """Bounds on a number. Use ge/le for inclusive and gt/lt for exclusive."""
 
     __slots__ = ("ge", "gt", "le", "lt")
 

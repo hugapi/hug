@@ -110,7 +110,7 @@ def home():
                     expect(weight).to_have_value("1,25")
                     expect(boxes).to_have_value("1k2")
                     expect(weight).to_have_accessible_description(
-                        "Weight must be a finite number. Use a decimal point, for example 1.25."
+                        "Weight must be a number. Use a decimal point, for example 1.25."
                     )
                     self.assertFalse(log.exists())
                     summary = page.get_by_role("region", name="Check your submission")
@@ -248,7 +248,7 @@ def home():
                 expect(weight).to_be_focused()
                 expect(weight).to_have_value("10x")
                 expect(weight).to_have_accessible_description(
-                    "Weight must be a finite number. Use a decimal point, for example 1.25."
+                    "Weight must be a number. Use a decimal point, for example 1.25."
                 )
                 page.keyboard.press("Shift+Tab")
                 expect(link).to_be_focused()

@@ -10,7 +10,14 @@ from pathlib import Path
 from ._effects import original
 from ._lifespan import registered
 from ._providers import is_provider
-from ._registry import _HTTP, _METHODS, Registration, bindings, declarations
+from ._registry import (
+    _HTTP,
+    _METHODS,
+    Registration,
+    bindings,
+    declarations,
+    protected,
+)
 
 SURFACES = {
     "run": "cli",
@@ -1101,7 +1108,7 @@ def resolve(module, plan, *, defer_command_policy=False):
                 )
             entry = matches[0]
         else:
-            if any(b.function is fn for b in declarations(module)):
+            if protected(fn) or any(b.function is fn for b in declarations(module)):
                 raise ValueError(
                     f"{e.name} has authored bindings. Select the declared interface."
                 )

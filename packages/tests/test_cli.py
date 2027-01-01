@@ -96,9 +96,12 @@ class Live(unittest.TestCase):
             command, "--on=2027-01-31", "--sure=1", "--size=" + "0" * 5000 + "2"
         )
         self.assertIn(", 2.0, ", zeros[1])
+        endless = run(command, "--on=2027-01-31", "--sure=1", "--size=-Infinity")
+        self.assertIn(", -inf, ", endless[1])
         for word, message in (
             ("--on=2027-02-30", "invalid date value"),
             ("--size=nan", "invalid float value"),
+            ("--size=1e400", "invalid float value"),
             ("--sure", "expected one argument"),
             ("--level=3", "invalid choice"),
         ):

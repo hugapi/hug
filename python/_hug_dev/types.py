@@ -108,10 +108,18 @@ class Codec(Type):
 
 
 def _float(value):
+    """Any number that a float can hold, and infinity by name. NaN is no number."""
     try:
-        return float(value)
+        result = float(value)
     except OverflowError:
         raise ValueError("Use a smaller number.") from None
+    if result != result:  # noqa: PLR0124 - NaN
+        raise ValueError("Use a number.")
+    if isinstance(value, str) and result - result != 0:
+        from hug._check import _number
+
+        return _number(value.strip())
+    return result
 
 
 number = create(error_text="Invalid whole number provided")(int)

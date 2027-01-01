@@ -32,13 +32,14 @@ _FALSE = ("false", "no", "off", "0", "f", "n")
 EXPECTED = {
     "bool": "true or false",
     "int": "a whole number",
-    "float": "a finite number",
+    "float": "a number",
     "str": "text",
     "path": "a path",
     "date": "a date such as 2027-01-31",
     "time": "a time such as 09:30",
     "datetime": "a date and time such as 2027-01-31T09:30",
 }
+_INF = float("inf")
 _KNOWN = frozenset(
     ("__hug_require__", "__hug_ensure__", "__hug_examples__", "__hug_local__")
 )
@@ -130,8 +131,10 @@ def _number(text):
     if not text.isascii() or "_" in text or text != text.strip():
         raise ValueError("Use an ordinary decimal number.")
     value = float(text)
-    if value - value != 0:
-        raise ValueError("Use a finite number.")
+    # Infinity has a name. A number that is too large for a float is not infinity.
+    named = text.lstrip("+-").lower() in ("inf", "infinity")
+    if value - value != 0 and not named:
+        raise ValueError("Use a number that a float can hold.")
     return value
 
 
@@ -226,7 +229,7 @@ def _typed(kind):
         def read(value):
             if type(value) is int:
                 return float(value)
-            if type(value) is not float or value - value != 0:
+            if type(value) is not float or value != value:  # noqa: PLR0124 - NaN
                 raise ValueError
             return value
 
@@ -332,8 +335,12 @@ def _reader(item, source):
     # JSON has no spelling of its own for these, so they arrive as text.
     spelled = source == "json" and kind in ("path", "date", "time", "datetime")
     spelled = spelled or source == "text" and kind != "str"
+    # JSON has no infinity. A decoder makes one of a number that is too large.
+    finite = kind == "float" and source in ("json", "result")
 
     def one(value):
+        if finite and value in (_INF, -_INF):
+            raise ValueError
         if spelled and type(value) is str:
             return read_text(kind, value, wire=source == "json")
         return typed(value)
@@ -500,7 +507,7 @@ class Prepared:
         self.defaults = _defaults(function)
         self._defaults = self.defaults.copy()
         result = description["result"]
-        self._result = _reader(_own(result), "python") if result else None
+        self._result = _reader(_own(result), "result") if result else None
 
     def read(
         self, values: "dict[str, Any]", source: "_Source" = "python"

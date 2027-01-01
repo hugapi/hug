@@ -3,7 +3,7 @@
 use pep508_rs::Requirement;
 use ruff_python_ast::{
     visitor::{self, Visitor},
-    Expr, ExprCall, Stmt,
+    ExceptHandler, Expr, ExprCall, Pattern, Stmt,
 };
 use ruff_text_size::{Ranged, TextRange};
 use std::{
@@ -244,6 +244,9 @@ impl<'a> Visitor<'a> for Uses {
                 for decorator in &function.decorator_list {
                     self.visit_decorator(decorator);
                 }
+                if let Some(types) = &function.type_params {
+                    self.visit_type_params(types);
+                }
                 self.visit_parameters(&function.parameters);
                 if let Some(returns) = &function.returns {
                     self.visit_annotation(returns);
@@ -260,6 +263,9 @@ impl<'a> Visitor<'a> for Uses {
             Stmt::ClassDef(class) => {
                 for decorator in &class.decorator_list {
                     self.visit_decorator(decorator);
+                }
+                if let Some(types) = &class.type_params {
+                    self.visit_type_params(types);
                 }
                 if let Some(arguments) = &class.arguments {
                     self.visit_arguments(arguments);
@@ -282,6 +288,8 @@ impl<'a> Visitor<'a> for Uses {
                     let group = self.is_group(value);
                     self.visit_expr(value);
                     self.assign(&assign.target, group);
+                } else if !assign.target.is_name_expr() {
+                    self.visit_expr(&assign.target);
                 }
                 return;
             }
@@ -327,6 +335,30 @@ impl<'a> Visitor<'a> for Uses {
             _ => {}
         }
         visitor::walk_stmt(self, stmt);
+    }
+
+    fn visit_except_handler(&mut self, handler: &'a ExceptHandler) {
+        let ExceptHandler::ExceptHandler(caught) = handler;
+        if let Some(kind) = &caught.type_ {
+            self.visit_expr(kind);
+        }
+        if let Some(name) = &caught.name {
+            self.names.forget(name);
+        }
+        self.visit_body(&caught.body);
+    }
+
+    fn visit_pattern(&mut self, pattern: &'a Pattern) {
+        let bound = match pattern {
+            Pattern::MatchAs(held) => held.name.as_ref(),
+            Pattern::MatchStar(held) => held.name.as_ref(),
+            Pattern::MatchMapping(held) => held.rest(),
+            _ => None,
+        };
+        if let Some(name) = bound {
+            self.names.forget(name);
+        }
+        visitor::walk_pattern(self, pattern);
     }
 
     fn visit_expr(&mut self, expr: &'a Expr) {

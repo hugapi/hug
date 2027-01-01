@@ -46,6 +46,8 @@ from ._lifespan import registered, resources
 from ._registry import UNSET, _check_status
 from ._signatures import _hide_default, shape, signature
 
+_INF = float("inf")
+
 
 def _clamp(value, limits):
     if isinstance(value, list):
@@ -497,7 +499,7 @@ def _scalar(param, hint, *, public=False):
                 target is int and type(result) is bool
             ):
                 raise TypeError
-            if isinstance(result, float) and not math.isfinite(result):
+            if isinstance(result, float) and math.isnan(result):
                 raise ValueError
             return result
 
@@ -692,7 +694,9 @@ def _tuple_item(annotation, value, name):
     if annotation is int:
         return parse_integer(value)
     if annotation is float:
-        return _finite_number(value)
+        from hug._check import _number
+
+        return _number(value)
     if isinstance(annotation, _Words):
         return annotation.parse(value)
     raise ValueError
@@ -1551,10 +1555,13 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                     type(bound) is float for bound in hint.clamp
                 ):
                     raise _Usage(f"{key}: use integer clamp limits for an integer.")
+                shown = default
+                if default is None and sig.parameters[key].default in (_INF, -_INF):
+                    shown = sig.parameters[key].default  # The plan cannot hold it.
                 if (
-                    default is not None
+                    shown is not None
                     and not required
-                    and _clamp(default, hint.clamp) != default
+                    and _clamp(shown, hint.clamp) != shown
                 ):
                     raise _Usage(f"{key}: the default must be inside the clamp limits.")
             if (
@@ -3310,10 +3317,17 @@ def _validate(values, options, fields, conversions=None, *, public_paths=()):
 
 def _standalone(function):
     """Resolve one command without publishing a registration on import or invocation."""
-    from ._registry import Registration, _declared_command, declarations
+    from ._registry import (
+        Registration,
+        _declared_command,
+        declarations,
+        protected,
+    )
 
     module = inspect.getmodule(function) or function
-    if any(item.function is function and item.grouped for item in declarations(module)):
+    if protected(function) or any(
+        item.function is function and item.grouped for item in declarations(module)
+    ):
         raise _Usage("Pass the declaring Group to preserve its command policy.")
     entry = Registration(
         "cli",

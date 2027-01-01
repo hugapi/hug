@@ -140,6 +140,19 @@ fn integer(text: &str, source: Source) -> Option<Value> {
         .then(|| Value::String(text.trim_start_matches('+').to_owned()))
 }
 
+/// Infinity by name. JSON has no such number, so it stays text until Python gets
+/// it. A number too large for a float is not infinity, and NaN is no number.
+fn infinity(text: &str) -> Option<Value> {
+    let (sign, name) = match text.strip_prefix('-') {
+        Some(name) => ("-", name),
+        None => ("", text.strip_prefix('+').unwrap_or(text)),
+    };
+    ["inf", "infinity"]
+        .iter()
+        .any(|known| name.eq_ignore_ascii_case(known))
+        .then(|| Value::String(format!("{sign}inf")))
+}
+
 /// A pragmatic address syntax check. No mailbox or DNS lookup.
 fn email(address: &str) -> bool {
     let Some((user, host)) = address.split_once('@') else {
@@ -291,7 +304,8 @@ impl Field {
                 .or_else(|| text.filter(|_| external)?.parse().ok())
                 .filter(|v| v.is_finite())
                 .map(Value::from)
-                .ok_or_else(|| error("invalid_float", "a finite number")),
+                .or_else(|| infinity(text.filter(|_| external)?))
+                .ok_or_else(|| error("invalid_float", "a number")),
             Kind::Integer => raw
                 .as_i64()
                 .map(Value::from)
@@ -1117,7 +1131,8 @@ mod tests {
     fn reject_unknown_missing_and_bad_values() {
         for x in [
             json!("NaN"),
-            json!("inf"),
+            json!("1e400"),
+            json!("-+inf"),
             json!(true),
             json!(null),
             json!(""),
@@ -1129,6 +1144,30 @@ mod tests {
             .bind(&Inputs::from([("other".into(), true.into())]), Source::Json)
             .unwrap_err();
         assert_eq!(errors.len(), 2);
+    }
+    #[test]
+    fn a_word_can_say_infinity_and_json_cannot() {
+        let bind = |plan: &Plan, text: &str, source| {
+            plan.bind(&Inputs::from([("weight".into(), json!(text))]), source)
+                .map(|values| values["weight"].clone())
+        };
+        let mut plan = plan();
+        for source in [Source::Command, Source::Query, Source::Form] {
+            for (text, held) in [("inf", "inf"), ("+Infinity", "inf"), ("-INF", "-inf")] {
+                assert_eq!(bind(&plan, text, source), Ok(json!(held)));
+            }
+        }
+        assert!(bind(&plan, "inf", Source::Json).is_err());
+        let limits = |text: &str| serde_json::from_str(text).unwrap();
+        for (rule, text, fits) in [
+            (r#"{"ge":0}"#, "inf", true),
+            (r#"{"ge":0}"#, "-inf", false),
+            (r#"{"ge":0,"le":100}"#, "inf", false),
+        ] {
+            let rule = Bounds::new("float", limits(rule)).unwrap();
+            plan.fields[0].kind = Kind::Bounded(Box::new(rule));
+            assert_eq!(bind(&plan, text, Source::Query).is_ok(), fits, "{text}");
+        }
     }
     #[test]
     fn only_blank_required_form_numbers_use_missing_field_feedback() {

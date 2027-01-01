@@ -195,11 +195,11 @@ fn binding_errors_include_a_single_readable_name() {
     let page = render(
         &shipping(),
         &[],
-        &[("weight", "weight must be a finite number.")],
+        &[("weight", "weight must be a number.")],
         None,
     );
-    assert!(page.contains(">Weight must be a finite number.</a>"));
-    assert!(page.contains(">Weight must be a finite number.</p>"));
+    assert!(page.contains(">Weight must be a number.</a>"));
+    assert!(page.contains(">Weight must be a number.</p>"));
 }
 
 #[test]

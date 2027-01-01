@@ -318,7 +318,7 @@ pub(super) async fn serve(
         site.measure(method, "callback", || {
             Python::attach(|py| {
                 let _scope = trace.as_ref().and_then(|trace| trace.enter(py));
-                let result = App::kwargs(py, args).and_then(|kwargs| {
+                let result = App::kwargs(py, args, &site.app.plan.fields).and_then(|kwargs| {
                     let function = site.app.function.bind(py);
                     if let Some((path, headers, context)) = caller.request {
                         function.call(

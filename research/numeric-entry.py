@@ -71,7 +71,7 @@ def exercise(page, url, mode, site, locale):
     expect(weight).to_have_attribute("data-code", "invalid_float")
     expect(weight).to_have_attribute("aria-invalid", "true")
     expect(weight).to_have_accessible_description(
-        "Weight must be a finite number. Use a decimal point, for example 1.25."
+        "Weight must be a number. Use a decimal point, for example 1.25."
     )
     layout()
     if mode == "normal":

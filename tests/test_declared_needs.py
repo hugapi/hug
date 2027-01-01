@@ -116,6 +116,14 @@ class DeclaredNeeds(unittest.TestCase):
             # A value is read before its name changes.
             ("import hug\ng = hug.Group()\ng = g.get('/a')\n", [("dev", 3)]),
             ("import hug\nhug = hug.Command(print)\nhug.get\n", [("cli", 2)]),
+            ("import hug\ndef f[T: hug.Response](x: T) -> T: ...\n", [("dev", 2)]),
+            ("import hug\nclass C[T: hug.Response]: ...\n", [("dev", 2)]),
+            ("import hug\nhug.get: int\n", [("dev", 2)]),
+            (
+                "import hug\ntry: ...\nexcept OSError as hug:\n    hug.get('k')\n",
+                [],
+            ),
+            ("import hug\nmatch {}:\n    case hug:\n        hug.get('k')\n", []),
             ("import hug\n(g := hug.Group()).get('/a')\ng.cli\n", [("dev", 2)]),
             # Something else took the name.
             ("import hug\nimport other as hug\nhug.Command(print)\n", []),

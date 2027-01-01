@@ -27,7 +27,9 @@ def quote(item: str, *, units: Annotated[int, hug.Range(ge=1)] = 1) -> int:
 runs. A broken promise about the result raises `hug.GuaranteeError`, and the
 result is withheld. Values keep their type: `"2"` is not an integer unless you
 ask for that with `hug.local(quote, text=True)`. A whole number is fine for a
-`float`.
+`float`, and so is infinity: `float("inf")` in Python, or the word `inf` on a
+command line and in a URL. JSON has no infinity. NaN is never accepted, and
+neither is a number too large for a float. A `float` result must be finite.
 
 The core accepts bool, int, float, str, Path, date, time, datetime, Literal, an
 optional value, a list of these, and `**options: Unpack[TypedDict]`. It refuses

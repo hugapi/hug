@@ -146,6 +146,7 @@ reproducible scripts and written evidence, not a new shipped package.
   maintainer's approval.
 - Upgrades are no concern. Nobody uses Hug 3 yet and hardly anyone Hug 2.
 - A float accepts any whole number, as in Python. This is not lost precision.
+- A float input accepts infinity when somebody says so, and never NaN.
 
 ## Known before Stage 0
 

@@ -207,7 +207,9 @@ CASES = [
         ("--weight=1e3", ok("1000.0")),
         ("--weight=9007199254740993", ok("9007199254740992.0")),
         ("--weight=0009007199254740992", ok("9007199254740992.0")),
+        ("--weight=-Infinity", ok("-inf")),
         ("--weight=nan", rejected("weight")),
+        ("--weight=1e400", rejected("weight")),
     ),
     *cases(
         "plain",

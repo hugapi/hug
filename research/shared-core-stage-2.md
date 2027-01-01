@@ -69,6 +69,11 @@ absent without it.
   share one. A command in a group prints its result.
 - **Renamed.** The `hug.local` of Hug 2 with its settings is `hug.managed`.
   Running a saved command is `hug.run_saved`.
+- **Infinity is a float input, and NaN is not.** The words `inf` and `-inf` work in
+  commands, queries and forms, and the value works in Python and as a default.
+  Range applies to it. JSON has no infinity, so a body and MCP refuse it. A number
+  too large for a float is refused, not turned into infinity. Managed calls and
+  `hug.types.float_number` used to accept NaN. The message now says "a number".
 - **Examples may hold lists and large integers.**
 - **Blank text** means the same to required_if as to NonEmpty.
 
@@ -98,8 +103,13 @@ absent without it.
   also keeps the check of a command or route on the function, and a check of a
   whole group only on the entry. So `hug.call` asks the first and not the second.
   Stage 3 should settle one rule before hug-http and hug-mcp stand alone.
-- Managed calls and `hug.types.float_number` accept infinity and NaN, as in Hug 2.
-  The core, commands, HTTP and MCP refuse them.
+- hug-dev refuses `x: float | None = inf` and names the input. Without `None` the
+  default works. hug-cli alone runs both.
+- A managed call does not check a plain `float` result, so it can return infinity
+  or NaN. `hug.local`, commands, HTTP and MCP refuse both.
+- The TUI explorer and the desktop app still ask for a finite number.
+- `abbreviate=` of one command stops working in `group.main` when another command
+  needs the runner of hug-dev. This is older than the stage.
 - A built-in such as `print` cannot be marked, so MCP does not see that a guarded
   group has it.
 - `hug check` does not see needs outside the interfaces, such as hug[templates].
@@ -152,6 +162,20 @@ is fixed and has a test:
   `CliRunner` ignored its settings. It now does what `group.cli` does.
 - `hug check` forgot a name before it read the decorators, defaults and values
   that use it, and did not forget one that a loop or another import took.
+
+A third review did not sign off either. These are fixed and have a test:
+
+- A command added with `Group.add("cli", ...)` was listed as if it stood alone, so
+  `hug run` ran it without the check of its group. A function guarded through
+  another interface could also be run alone, by `hug run`, `CliRunner`,
+  `CLI(default=)` and `CLI.publish`.
+- A check with `*context` or a wrapped built-in was called in two ways.
+- A guarded group failed on a built-in, a frozen object or one with slots.
+- A saved command of a group that later gained settings of hug-dev ignored them.
+- `hug check` missed type parameters and annotations without a value, and did not
+  forget a name that `except ... as` or `match` took.
+
+Then the maintainer decided that a float input accepts infinity and not NaN.
 
 ## Reproduce
 

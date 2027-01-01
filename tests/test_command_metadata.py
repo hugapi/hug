@@ -716,7 +716,7 @@ class CommandMetadata(unittest.TestCase):
         result = runner.invoke(["rate", "--help"])
         self.assertIn("max 10", result.stdout)
         self.assertIn("min 0, max 100", result.stdout)
-        for argv in (["bad"], ["1", "--score=nan"], ["1", "--score=inf"]):
+        for argv in (["bad"], ["1", "--score=nan"], ["1", "--score=1e400"]):
             result = runner.invoke(["rate", *argv], env={"SCORE": None})
             self.assertEqual(result.exit_code, 2, result)
         self.assertEqual(events, [])
@@ -726,6 +726,7 @@ class CommandMetadata(unittest.TestCase):
         for args, env, expected in (
             (["11", "--score=-3"], "bad", (10, 0.0)),
             (["5"], "101", (5, 100.0)),
+            (["5"], "inf", (5, 100.0)),
             (["-1"], None, (-1, 33.5)),
         ):
             result = runner.invoke(

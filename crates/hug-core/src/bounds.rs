@@ -94,10 +94,15 @@ impl Bounds {
         let length = value.as_str().map(|s| s.chars().count() as i64);
         self.limits.iter().find_map(|(key, bound)| {
             let order = match self.scalar {
-                "float" => value
-                    .as_f64()
-                    .filter(|n| n.is_finite())
-                    .and_then(|v| v.partial_cmp(&bound.as_f64()?)),
+                // The binder keeps infinity as text.
+                "float" => match value.as_str() {
+                    Some("inf") => Some(Ordering::Greater),
+                    Some("-inf") => Some(Ordering::Less),
+                    _ => value
+                        .as_f64()
+                        .filter(|n| n.is_finite())
+                        .and_then(|v| v.partial_cmp(&bound.as_f64()?)),
+                },
                 "int" => match value {
                     // The binder keeps an integer beyond every 64-bit bound as text.
                     Value::String(big) if big.starts_with('-') => Some(Ordering::Less),

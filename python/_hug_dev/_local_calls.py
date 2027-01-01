@@ -88,7 +88,19 @@ def add_checks(fn, checks, *, entry=False):
     for check in (*getattr(target, key, ()), *checks):
         if all(check is not seen for seen in distinct):
             distinct.append(check)
-    setattr(target, key, tuple(distinct))
+    remember(target, key, tuple(distinct))
+
+
+def remember(function, key, value):
+    """Keep a mark on a function, or on an object that can be called.
+
+    A built-in or an object with slots has no room for one.
+    """
+    target = getattr(function, "__func__", function)
+    if inspect.isfunction(target):
+        setattr(target, key, value)
+    elif isinstance(held := getattr(target, "__dict__", None), dict):
+        held[key] = value  # Also when it is frozen.
 
 
 def raw(fn):
@@ -117,7 +129,10 @@ def directive_hint(parameter):
 
 
 def _supply(fn, values, *args):
-    params = inspect.signature(fn).parameters
+    try:
+        params = inspect.signature(fn).parameters
+    except ValueError:  # A built-in may not say what it takes.
+        params = {}
     if not any(p.kind == p.VAR_KEYWORD for p in params.values()):
         values = {k: v for k, v in values.items() if k in params}
     result = fn(*args, **values)
