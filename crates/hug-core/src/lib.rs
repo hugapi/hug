@@ -128,6 +128,20 @@ const MAX_INTEGER_DIGITS: usize = 4300;
 /// Read an optional sign followed by ASCII digits. JSON numbers here hold at
 /// most 64 bits, so a larger integer keeps its exact decimal spelling as text.
 /// Only a command may receive one. Forms and queries share the JSON range.
+pub const FLOAT_EXACT: &str = "a finite number that keeps every digit";
+
+/// A whole number that a float would round is another number. Anything written
+/// with a point or an exponent is a decimal and may be rounded.
+pub fn exact(text: &str, value: f64) -> bool {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    let digits = digits.trim_start_matches('0');
+    let held = format!("{:.0}", value.abs());
+    digits == held.trim_start_matches('0')
+}
+
 fn integer(text: &str, source: Source) -> Option<Value> {
     let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
     if !(1..=MAX_INTEGER_DIGITS).contains(&digits.len()) {
@@ -290,8 +304,16 @@ impl Field {
                 .as_f64()
                 .or_else(|| text.filter(|_| external)?.parse().ok())
                 .filter(|v| v.is_finite())
-                .map(Value::from)
-                .ok_or_else(|| error("invalid_float", "a finite number")),
+                .ok_or_else(|| error("invalid_float", "a finite number"))
+                .and_then(|v| {
+                    let exact = match raw {
+                        Value::Number(n) => exact(&n.to_string(), v),
+                        _ => exact(text.unwrap_or_default(), v),
+                    };
+                    exact
+                        .then(|| Value::from(v))
+                        .ok_or_else(|| error("invalid_float", FLOAT_EXACT))
+                }),
             Kind::Integer => raw
                 .as_i64()
                 .map(Value::from)
@@ -921,6 +943,39 @@ mod tests {
                 field.parse(&raw, Source::Command).unwrap_err().code,
                 "invalid_boolean"
             );
+        }
+    }
+
+    #[test]
+    fn a_float_never_rounds_a_whole_number() {
+        let field = Field {
+            kind: Kind::Float,
+            ..plan().fields[0].clone()
+        };
+        let limit = 1_i64 << 53;
+        for (raw, expected) in [
+            (json!(2), Some(2.0)),
+            (json!(-limit), Some(-9007199254740992.0)),
+            (json!(limit + 1), None),
+            (json!(-limit - 1), None),
+            (json!(u64::MAX), None),
+            (json!(0.1), Some(0.1)),
+            (json!("0"), Some(0.0)),
+            (json!("-0"), Some(-0.0)),
+            (json!("+007"), Some(7.0)),
+            (json!("9007199254740993"), None),
+            (json!("9007199254740993.0"), Some(9007199254740992.0)),
+            (json!("1180591620717411303424"), Some(1180591620717411303424.0)),
+            (json!("1180591620717411303425"), None),
+        ] {
+            let read = field.parse(&raw, Source::Command);
+            match expected {
+                Some(value) => assert_eq!(read, Ok(json!(value)), "{raw}"),
+                None => assert!(
+                    read.unwrap_err().message.ends_with("keeps every digit."),
+                    "{raw}"
+                ),
+            }
         }
     }
 

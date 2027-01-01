@@ -107,8 +107,21 @@ class Codec(Type):
     items = None
 
 
+def _float(value):
+    """float(), but a whole number it would round is refused."""
+    from hug._check import whole_float
+
+    result = float(value)
+    if isinstance(value, str):
+        try:
+            value = int(value)
+        except ValueError:
+            return result
+    return whole_float(value) if type(value) is int else result
+
+
 number = create(error_text="Invalid whole number provided")(int)
-float_number = create(error_text="Invalid float number provided")(float)
+float_number = create(error_text="Invalid float number provided")(_float)
 decimal = create(error_text="Invalid decimal number provided")(Decimal)
 boolean = create()(bool)
 uuid = create(error_text="Invalid UUID provided")(UUID)
@@ -574,6 +587,8 @@ def _convert(hint, value, context, cache, *, local=False):
 
         if is_dataclass(hint):
             return value
+    if hint is float:
+        return _float(value)
     if hint in (date, time, datetime):
         return value if type(value) is hint else hint.fromisoformat(value)
     if hint is Decimal:

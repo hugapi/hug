@@ -39,6 +39,8 @@ EXPECTED = {
     "time": "a time such as 09:30",
     "datetime": "a date and time such as 2027-01-31T09:30",
 }
+# A float has no room for this whole number. Say so instead of rounding it.
+_EXACT = "a finite number that keeps every digit"
 _KNOWN = frozenset(
     ("__hug_require__", "__hug_ensure__", "__hug_examples__", "__hug_local__")
 )
@@ -125,6 +127,17 @@ def _integer(text):
     return int(text)
 
 
+def whole_float(value):
+    """An int as a float, unless that would make it another number."""
+    try:
+        result = float(value)
+    except OverflowError:
+        raise ValueError(_EXACT) from None
+    if result != value:
+        raise ValueError(_EXACT)
+    return result
+
+
 def _number(text):
     # float() also reads 1_0, other alphabets and surrounding space.
     if not text.isascii() or "_" in text or text != text.strip():
@@ -132,6 +145,8 @@ def _number(text):
     value = float(text)
     if value - value != 0:
         raise ValueError("Use a finite number.")
+    if _DIGITS.issuperset(text.lstrip("+-")):
+        return whole_float(int(text))
     return value
 
 
@@ -226,7 +241,7 @@ def _typed(kind):
 
         def read(value):
             if type(value) is int:
-                value = float(value)
+                return whole_float(value)
             if type(value) is not float or value - value != 0:
                 raise ValueError
             return value
@@ -350,7 +365,9 @@ def _reader(item, source):
                 value = [one(part) for part in value]
             else:
                 value = one(value)
-        except (ValueError, OverflowError):
+        except (ValueError, OverflowError) as error:
+            if error.args == (_EXACT,):
+                return None, wanted.replace(EXPECTED["float"], _EXACT)
             return None, wanted
         if choices:
             for part in value if many else (value,):

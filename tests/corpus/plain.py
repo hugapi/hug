@@ -82,3 +82,9 @@ def confirm(*, sure: bool) -> str:
     """Ask for an explicit answer. There is no default to fall back on."""
     CALLS.append("confirm")
     return str(sure)
+
+
+def weigh(*, weight: float) -> str:
+    """A whole number is fine where a decimal is expected, if it stays the same."""
+    CALLS.append("weigh")
+    return repr(weight)

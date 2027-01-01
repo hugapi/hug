@@ -1,7 +1,7 @@
 //! JSON is a transport. Validation and defaults belong to the live plan.
 use hug_core::{Field, Inputs, Kind, Plan};
 use serde::de::Error;
-use serde_json::{json, Value};
+use serde_json::{json, value::RawValue, Value};
 pub struct Operand {
     pub json_value: bool,
     pub types: &'static [&'static str],
@@ -105,7 +105,69 @@ impl super::App {
                 );
             }
         }
+        if source == hug_core::Source::Json {
+            if let Some(name) = raw.and_then(|bytes| rounded(&self.plan, bytes, whole)) {
+                // Inside a list of records, a message names the member alone.
+                let member = name.rsplit("].").next().unwrap_or(&name);
+                return Err(vec![hug_core::FieldError {
+                    message: format!("{member} must be {}.", hug_core::FLOAT_EXACT),
+                    field: name,
+                    code: "invalid_float",
+                }]);
+            }
+        }
         self.plan.bind_http(input, source, captures)
+    }
+}
+
+type Document<'a> = std::collections::BTreeMap<String, &'a RawValue>;
+
+/// The decoder holds at most 64 bits of an integer and turns a longer one into
+/// the nearest float. Only the original digits show that the number changed.
+fn rounded(plan: &Plan, bytes: &[u8], whole: Option<&str>) -> Option<String> {
+    let long = |run: &[u8]| run.len() >= 19;
+    if !bytes.split(|b| !b.is_ascii_digit()).any(long) {
+        return None;
+    }
+    let document = match whole {
+        Some(key) => Document::from([(key.to_owned(), serde_json::from_slice(bytes).ok()?)]),
+        None => serde_json::from_slice(bytes).ok()?,
+    };
+    rounded_field(plan, &document)
+}
+
+fn rounded_field(plan: &Plan, document: &Document) -> Option<String> {
+    plan.fields.iter().find_map(|field| {
+        let mut parts = field.name.split('.');
+        let mut value = *document.get(parts.next()?)?;
+        for part in parts {
+            value = serde_json::from_str::<Document>(value.get())
+                .ok()?
+                .get(part)?;
+        }
+        rounded_value(&field.kind, value).map(|inner| format!("{}{inner}", field.name))
+    })
+}
+
+/// The path of a changed number below this value, or an empty one for itself.
+fn rounded_value(kind: &Kind, value: &RawValue) -> Option<String> {
+    let text = value.get();
+    match kind.base() {
+        Kind::Float => {
+            let held = text.parse().ok()?;
+            (!hug_core::exact(text, held)).then(String::new)
+        }
+        // A list names the field, like every other correction to its items.
+        Kind::ScalarList(item) => serde_json::from_str::<Vec<&RawValue>>(text)
+            .ok()?
+            .into_iter()
+            .find_map(|value| rounded_value(item, value)),
+        Kind::Records(row) => serde_json::from_str::<Vec<Document>>(text)
+            .ok()?
+            .iter()
+            .enumerate()
+            .find_map(|(i, item)| Some(format!("[{i}].{}", rounded_field(row, item)?))),
+        _ => None,
     }
 }
 

@@ -236,6 +236,7 @@ def _auth(scheme, verify_user, *, oauth=None):
         if not user:
             raise _Challenge(scheme, "invalid")
         request.context["user"] = user
+        return True
 
     require.__hug_auth__ = (weakref.ref(require), scheme)
     require.__hug_security__ = oauth or (*_SCHEMES[scheme], ())

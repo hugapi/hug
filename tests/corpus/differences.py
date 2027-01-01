@@ -151,6 +151,15 @@ DIFFERENCES = [
         ({"count": BIG},),
     ),
     Difference(
+        ("http",),
+        "plain",
+        ("weigh",),
+        rejected("", "JSON number is outside the supported range."),
+        DELIBERATE,
+        "The JSON decoder refuses the whole body before any field is known.",
+        ({"weight": 10**400},),
+    ),
+    Difference(
         ("cli",),
         "plain",
         ("scale",),
@@ -275,6 +284,12 @@ DIFFERENCES = [
             ("plain", "pick", "mode", ({"mode": "slow"}, {"mode": "Fast"})),
             ("plain", "grade", "level", ({"level": 3}, {"level": "2"})),
             ("plain", "collect", "tag", ({}, {"tag": "one"})),
+            (
+                "plain",
+                "weigh",
+                "weight",
+                tuple({"weight": v} for v in (2**53 + 1, BIG + 1, 10**400)),
+            ),
             ("plain", "confirm", "sure", ({},)),
             ("rules", "sampled", "count", ({},)),
             ("rules", "bounded", "count", ({"count": 0}, {"count": 11})),

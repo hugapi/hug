@@ -754,7 +754,7 @@ def child()->bool:
         def check(**kwargs):
             if not probe("requires"):
                 return "refused"
-            return None
+            return True
 
         @routes.get("/provided", provide={"_safe": provide})
         def provided(*, _safe) -> bool:

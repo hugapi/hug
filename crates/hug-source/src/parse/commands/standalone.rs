@@ -349,7 +349,7 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
         match label {
             "section_starts" | "help" | "handler" | "version" | "usage" | "description"
             | "group" | "positional_group" | "version_help" | "abbreviate" | "repeat"
-            | "error_format" => continue,
+            | "error_format" | "result" => continue,
             "options" => (),
             _ => return Err(format!("Unknown command setting {label}.")),
         }
@@ -406,7 +406,7 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
         if k.starts_with('_')
             || !matches!(
                 field["type"].as_str(),
-                Some("int" | "str" | "bool" | "list" | "Path")
+                Some("int" | "str" | "bool" | "float" | "list" | "Path")
             )
             || (field["type"] == "list" && !matches!(field["item"].as_str(), Some("str" | "Path")))
         {

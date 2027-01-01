@@ -41,6 +41,14 @@ It raises `hug.InputError`, converts nothing unless you pass `text=True`, and
 belongs to [the shared core](shared-core.md). When you move from Hug 2, rename
 `@hug.local(...)` to `@hug.managed(...)` to keep what your callers rely on.
 
+Two answers changed, for managed calls and for every route and command:
+
+- A `requires=` check must return `True`. In Hug 2 a check that returned nothing
+  let the call through, so a forgotten `return` did too. Now it refuses the call.
+  Look for checks that only raise or log, and end them with `return True`.
+- A whole number that a `float` cannot hold, such as `9007199254740993`, is an
+  input error. Hug 2 rounded it. Use `int` or `Decimal` to keep every digit.
+
 Without `@hug.managed()`, `add("1", "2")` keeps ordinary Python semantics.
 Use `hug.call(add, "1", "2")` for one managed call. Await async functions.
 Python binding still rejects duplicate arguments and unknown keywords. Missing required

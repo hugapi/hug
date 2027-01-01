@@ -184,7 +184,7 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
         return Ok(whole(Payload::Document(body)));
     }
     locations.parse_body(&body)
-        .map(|input| (input, Source::Json, None, (!app.operands.is_empty()).then_some(body)))
+        .map(|input| (input, Source::Json, None, Some(body)))
         .map_err(|error| {
             let expected = if locations.body.is_some() { "value" } else { "object" };
             let message = if error.to_string().starts_with("number out of range") {

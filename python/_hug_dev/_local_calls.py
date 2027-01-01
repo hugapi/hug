@@ -272,7 +272,7 @@ def _invocation(
     try:
         with ExitStack() as stack:
             for check in function_checks(fn):
-                denied = _supply(
+                answer = _supply(
                     check,
                     {
                         "request": None,
@@ -281,13 +281,13 @@ def _invocation(
                         "module": module,
                     },
                 )
-                if denied is False:
-                    raise PermissionError
-                if denied and denied is not True:
+                if not answer:
+                    raise PermissionError("A check must return True to allow the call.")
+                if answer is not True:
                     if _strict.get():
                         raise PermissionError("Managed requirement denied")
-                    outcome["lacks_requirement"] = denied
-                    yield None, denied, output
+                    outcome["lacks_requirement"] = answer
+                    yield None, answer, output
                     return
             errors = {}
             converters = {}
@@ -695,7 +695,7 @@ def guard(
         check_active(request)
         for check in checks:
             try:
-                denied = _supply(
+                answer = _supply(
                     check,
                     {
                         "request": request,
@@ -712,8 +712,8 @@ def guard(
                 if request is None:
                     raise
                 raise RuntimeError("HTTP requirement failed.") from None
-            if denied is False or (denied and denied is not True):
-                raise PermissionError
+            if answer is not True:
+                raise PermissionError("A check must return True to allow the call.")
             check_active(request)
 
     def execute(context, request, authorization, args, kwargs):

@@ -1451,6 +1451,7 @@ def price(main:Line,others:list[Line])->int:
 
         def permit():
             events.append("check")
+            return True
 
         def convert(value):
             events.append(("convert", value))
@@ -1591,9 +1592,12 @@ def price(main:Line,others:list[Line])->int:
             hug.call(first, "-1")
         self.assertEqual(events, [("convert", "1"), ("convert", "-1")])
         events.clear()
-        managed = hug.managed(output=str, requires=lambda: events.append("checked"))(
-            add
-        )
+
+        def checked():
+            events.append("checked")
+            return True
+
+        managed = hug.managed(output=str, requires=checked)(add)
         self.assertEqual(hug.call(partial(managed, "1", b="3"), b="2"), "3")
         self.assertEqual(
             events, ["checked", ("convert", "1"), ("convert", "2"), "handler"]
@@ -3068,6 +3072,7 @@ def reserve(count:int,*,_db)->int:
                     raise RuntimeError("test stalled")
             finally:
                 finished.release()
+            return True
 
         @app.get("/slow", requires=require, timeout_ms=500)
         def slow(n: int):
@@ -3907,6 +3912,7 @@ def count(n:int,session:hug.directives.session):
 
         def check():
             events.append(1)
+            return True
 
         @hug.managed(requires=check)
         @app.get("/stack", requires=check)

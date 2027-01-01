@@ -225,9 +225,11 @@ class Dependency:
         # A choice may be a member of an Enum, which an application can change.
         source = getattr(source, "_value_", source)
         active = source is True if self.equals is None else source == self.equals
-        return not active or (
-            value is not None and (type(value) is not str or bool(value.strip()))
-        )
+        if not active or type(value) is not str:
+            return not active or value is not None
+        from ._check import _SPACE  # Blank means the same as for NonEmpty.
+
+        return bool(value.strip(_SPACE))
 
 
 def _dependency(kind, source, field, message, equals=None):

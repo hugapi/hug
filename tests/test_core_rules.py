@@ -1,8 +1,8 @@
 """The Python core and the Rust binder read and judge the same values alike.
 
 The corpus compares whole interfaces. This compares the rules themselves, on
-many more spellings. hug-dev still has its own versions, so the core is loaded from
-its source folder under another name.
+many more spellings. The core is loaded from its source folder under another name,
+as it runs without hug-dev.
 """
 
 import ast
@@ -91,6 +91,23 @@ class SameRules(unittest.TestCase):
         values += ["".join(rng.choices(SPACES, k=3)) for _ in range(60)]
         mark = Annotated[str, hug.NonEmpty()], Annotated[str, core.NonEmpty()]
         self.compare(*mark, values)
+
+    def test_blank_means_the_same_to_required_if(self):
+        for value in (*SPACES, "", "a", "\x1c a"):
+            filled = core._rules.Dependency("required_if", "gift", "note")
+            note = core.prepare(function(Annotated[str, core.NonEmpty()]))
+            try:
+                note.call({"value": value}, "json")
+                expected = True
+            except core.InputError:
+                expected = False
+            self.assertEqual(filled(gift=True, note=value), expected, ascii(value))
+
+    def test_a_whole_number_is_never_rounded_to_a_float(self):
+        edges = [2**53 + 1, 2**53 + 2, 2**63 - 1, 2**63, 2**64, 2**64 + 1, 2**70 + 1]
+        values = [*edges, *(-n for n in edges), 10**22, 10**23, 0.1, 2.0**70]
+        self.compare(float, float, values)
+        self.compare(float, float, map(repr, values), command=True)
 
     def test_length_counts_code_points(self):
         rng = random.Random(3)

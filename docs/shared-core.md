@@ -24,7 +24,8 @@ def quote(item: str, *, units: Annotated[int, hug.Range(ge=1)] = 1) -> int:
 `hug.local(quote)("tea", units=13)` raises `hug.InputError` before the function
 runs. A broken promise about the result raises `hug.GuaranteeError`, and the
 result is withheld. Values keep their type: `"2"` is not an integer unless you
-ask for that with `hug.local(quote, text=True)`.
+ask for that with `hug.local(quote, text=True)`. A whole number is fine for a
+`float`, unless it is so large that a float would change it.
 
 The core accepts bool, int, float, str, Path, date, time, datetime, Literal, an
 optional value, a list of these, and `**options: Unpack[TypedDict]`. It refuses
