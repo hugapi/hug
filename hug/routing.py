@@ -206,6 +206,12 @@ class LocalRouter(InternalValidation):
     def version(self, supported, **kwargs):
         return self.where(version=supported)
 
+    def where(self, **overrides):
+        # The route only holds these settings when they are turned off
+        overrides.setdefault("directives", "skip_directives" not in self.route)
+        overrides.setdefault("validate", "skip_validation" not in self.route)
+        return super().where(**overrides)
+
     def __call__(self, api_function):
         """Enables exposing a hug compatible function locally"""
         return hug.interface.Local(self.route, api_function)
@@ -227,6 +233,7 @@ class HTTPRouter(InternalValidation):
         response_headers=None,
         private=False,
         inputs=None,
+        allow_origins=(),
         **kwargs
     ):
         if defaults is None:
@@ -255,6 +262,8 @@ class HTTPRouter(InternalValidation):
             self.route["private"] = private
         if inputs:
             self.route["inputs"] = inputs
+        if allow_origins:
+            self.route["allow_origins"] = allow_origins
 
     def versions(self, supported, **overrides):
         """Sets the versions that this route should be compatiable with"""
@@ -317,17 +326,12 @@ class HTTPRouter(InternalValidation):
         self, *origins, methods=None, max_age=None, credentials=None, headers=None, **overrides
     ):
         """Convenience method for quickly allowing other resources to access this one"""
-        response_headers = {}
-        if origins:
-
-            @hug.response_middleware(api=self.route.get("api", None))
-            def process_data(request, response, resource):
-                if "ORIGIN" in request.headers:
-                    origin = request.headers["ORIGIN"]
-                    if origin in origins:
-                        response.set_header("Access-Control-Allow-Origin", origin)
-
-        else:
+        response_headers = {
+            name: value for name, value in self.route.get("response_headers", {}).items()
+            if name.lower() != "access-control-allow-origin"
+        }
+        if not origins or "*" in origins:
+            origins = ("*",)
             response_headers["Access-Control-Allow-Origin"] = "*"
 
         if methods:
@@ -338,7 +342,7 @@ class HTTPRouter(InternalValidation):
             response_headers["Access-Control-Allow-Credentials"] = str(credentials).lower()
         if headers:
             response_headers["Access-Control-Allow-Headers"] = headers
-        return self.add_response_headers(response_headers, **overrides)
+        return self.response_headers(response_headers, allow_origins=origins, **overrides)
 
 
 class NotFoundRouter(HTTPRouter):
@@ -629,4 +633,6 @@ class URLRouter(HTTPRouter):
                         use_urls.append(urljoin(existing.rstrip("/") + "/", url))
             overrides["urls"] = tuple(use_urls)
 
+        # The route only holds parse_body when it is turned on, which is the default here
+        overrides.setdefault("parse_body", self.route.get("parse_body", False))
         return super().where(**overrides)

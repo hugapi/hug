@@ -165,6 +165,20 @@ class TestLocalRouter(TestInternalValidation):
         route = self.route.directives(False)
         assert "skip_directives" in route.route
 
+    def test_settings_are_kept(self):
+        """Test to ensure directives and validation stay off when other settings are changed"""
+        route = LocalRouter(directives=False, validate=False).version(2).output("output")
+        assert "skip_directives" in route.route
+        assert "skip_validation" in route.route
+
+        route = LocalRouter().directives(False).validate(False)
+        assert "skip_directives" in route.route
+        assert "skip_validation" in route.route
+
+        route = route.directives().validate()
+        assert "skip_directives" not in route.route
+        assert "skip_validation" not in route.route
+
     def test_version(self):
         """Test to ensure changing the version of a LocalRoute on the fly works"""
         assert "version" not in self.route.route
@@ -331,6 +345,13 @@ class TestURLRouter(TestHTTPRouter):
 
     route = URLRouter("/here", transform="transform", output="output", requires=("love",))
 
+    def test_parse_body_is_kept(self):
+        """Test to ensure body parsing stays off when other settings are changed"""
+        assert self.route.post().route["parse_body"]
+        assert "parse_body" not in URLRouter("/here", parse_body=False).post().route
+        assert "parse_body" not in self.route.parse_body(False).post().versions(1).route
+        assert self.route.parse_body(False).parse_body().post().route["parse_body"]
+
     def test_urls(self):
         """Test to ensure the url routes can be replaced on the fly"""
         assert self.route.urls("/there").route["urls"] == ("/there",)
@@ -427,3 +448,83 @@ class TestURLRouter(TestHTTPRouter):
             hug.test.get(hug_api, "/my_endpoint", headers={"ORIGIN": "google.com"}).data
             == "Success"
         )
+
+    def test_allow_origins_only_for_route(self, hug_api):
+        """Test to ensure the allowed origins of a route are used, and only for that route"""
+        for router, used_api in ((URLRouter(), api), (URLRouter(api=hug_api), hug_api)):
+
+            @router.allow_origins("https://one.example", "https://two.example").get()
+            def for_some():
+                return "some"
+
+            @router.allow_origins("*")
+            def for_all():
+                return "all"
+
+            @router
+            def for_none():
+                return "none"
+
+            def allowed(name, origin):
+                response = hug.test.get(used_api, name, headers={"ORIGIN": origin})
+                return response.headers_dict.get("access-control-allow-origin")
+
+            assert allowed("for_some", "https://one.example") == "https://one.example"
+            assert allowed("for_some", "https://two.example") == "https://two.example"
+            assert allowed("for_some", "https://three.example") is None
+            assert allowed("for_all", "https://three.example") == "*"
+            assert allowed("for_none", "https://one.example") is None
+
+            response = hug.test.options(
+                used_api, "for_some", headers={"ORIGIN": "https://one.example"}
+            )
+            assert response.headers_dict["allow"] == "GET"
+            assert response.headers_dict["access-control-allow-origin"] == "https://one.example"
+
+
+def test_preflight_uses_requested_method_and_accepts_path_parameters(hug_api):
+    route = URLRouter("/items/{methods}/{origins}", api=hug_api)
+
+    @route.get().allow_origins("https://reader.example")
+    def read(methods, origins):
+        return "read"
+
+    @route.post().allow_origins("https://writer.example", methods=["POST"], headers="X-Test")
+    def write(methods, origins):
+        return "write"
+
+    headers = {"Origin": "https://writer.example", "Access-Control-Request-Method": "POST"}
+    result = hug.test.options(hug_api, "/items/a/b", headers=headers)
+    assert result.headers_dict["access-control-allow-origin"] == headers["Origin"]
+    assert result.headers_dict["access-control-allow-methods"] == "POST"
+    assert result.headers_dict["access-control-allow-headers"] == "X-Test"
+    headers["Access-Control-Request-Method"] = "GET"
+    result = hug.test.options(hug_api, "/items/a/b", headers=headers)
+    assert "access-control-allow-origin" not in result.headers_dict
+
+
+def test_narrow_wildcard_origins(hug_api):
+    @URLRouter(api=hug_api).get("/limited").allow_origins("*").allow_origins("https://one.example")
+    def limited():
+        return "limited"
+
+    response = hug.test.get(hug_api, "/limited", headers={"Origin": "https://two.example"})
+    assert "access-control-allow-origin" not in response.headers_dict
+
+
+def test_preflight_respects_versions(hug_api):
+    route = URLRouter("/reports", api=hug_api).get()
+
+    @route.versions(1).allow_origins("https://one.example")
+    def first():
+        return 1
+
+    @route.versions(2).allow_origins("https://two.example")
+    def second():
+        return 2
+
+    headers = {"Origin": "https://one.example", "Access-Control-Request-Method": "GET"}
+    first_response = hug.test.options(hug_api, "/v1/reports", headers=headers)
+    assert first_response.headers_dict["access-control-allow-origin"] == headers["Origin"]
+    second_response = hug.test.options(hug_api, "/v2/reports", headers=headers)
+    assert "access-control-allow-origin" not in second_response.headers_dict

@@ -96,6 +96,17 @@ def _cli_type(converter):
     return convert
 
 
+def set_allowed_origin(origins, request, response):
+    """Lets the origin of the request read the response, if it is one of the given origins"""
+    if "*" in origins:
+        response.set_header("Access-Control-Allow-Origin", "*")
+        return
+    response.append_header("Vary", "Origin")
+    origin = request.get_header("ORIGIN")
+    if origin in origins:
+        response.set_header("Access-Control-Allow-Origin", origin)
+
+
 class Interfaces(object):
     """Defines the per-function singleton applied to hugged functions defining common data needed by all interfaces"""
 
@@ -705,6 +716,7 @@ class HTTP(Interface):
         "_params_for_on_invalid",
         "set_status",
         "response_headers",
+        "allow_origins",
         "transform",
         "input_transformations",
         "examples",
@@ -725,6 +737,7 @@ class HTTP(Interface):
         self.unpack_body = route.get("unpack_body", True)
         self.set_status = route.get("status", False)
         self.response_headers = tuple(route.get("response_headers", {}).items())
+        self.allow_origins = route.get("allow_origins", ())
         self.private = "private" in route
         self.inputs = route.get("inputs", {})
 
@@ -866,6 +879,8 @@ class HTTP(Interface):
         """Sets up the response defaults that are defined in the URL route"""
         for header_name, header_value in self.response_headers:
             response.set_header(header_name, header_value)
+        if self.allow_origins and request:
+            set_allowed_origin(self.allow_origins, request, response)
         if self.set_status:
             response.status = self.set_status
         response.content_type = self.content_type(request, response)
@@ -920,9 +935,14 @@ class HTTP(Interface):
                 size = os.path.getsize(content.name)
             if request.range and size:
                 start, end = request.range
+                if start < 0:  # Falcon returns bytes=-5, the last five bytes, as (-5, -1)
+                    start = max(size + start, 0)
                 if end < 0:
                     end = size + end
-                end = min(end, size)
+                end = min(end, size - 1)
+                if start > end:
+                    content.close()
+                    raise falcon.HTTPRangeNotSatisfiable(size)
                 length = end - start + 1
                 content.seek(start)
                 response.data = content.read(length)
