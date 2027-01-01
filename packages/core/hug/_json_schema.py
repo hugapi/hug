@@ -131,11 +131,14 @@ def _result(hint, around, converters, semantic, moment_formats):
         from hug._describe import _read_type
 
         inner = typing.get_args(hint)[0]
-        if not (isinstance(inner, type) and inner in converters) and any(
-            type(mark) is not str for mark in hint.__metadata__
-        ):
-            item, _ = _read_type("result", hint)
-            return entry(item)
+        if any(type(mark) is not str for mark in hint.__metadata__):
+            from ._formats import applies
+
+            # Rules check the original value. Converted branches, including
+            # those in nullable types, describe the representation on the wire.
+            if not applies(inner, converters, semantic):
+                item, _ = _read_type("result", hint)
+                return entry(item)
         from ._prose import help_text
 
         schema = child(inner)
