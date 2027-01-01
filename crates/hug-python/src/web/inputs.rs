@@ -23,6 +23,7 @@ pub(crate) struct Locations {
     pub(super) navigation: Option<super::docs::Navigation>,
     pub(super) api_key: bool,
     pub(super) request: bool,
+    pub(super) accept_only: bool,
     pub(super) check_invalid: Option<std::sync::Arc<Py<PyAny>>>,
     pub(super) version: Option<String>,
     fields: BTreeMap<String, Location>,
@@ -95,6 +96,7 @@ impl App {
             });
         }
         self.http_inputs.request = function.hasattr("__hug_request__")?;
+        self.http_inputs.accept_only = function.hasattr("__hug_accept_only__")?;
         self.http_inputs.api_key = function.hasattr("__hug_api_key__")?;
         self.http_inputs.check_invalid = function
             .getattr_opt("__hug_check_invalid__")?

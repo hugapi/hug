@@ -9,6 +9,8 @@ import dataclasses
 import sys
 import types
 import typing
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, time
 from enum import Enum
 from math import isfinite
@@ -22,6 +24,10 @@ _DEPTH = 64
 _PLAIN = {bool, int, float, str, date, time, datetime, Path}
 # What needs no declared type to be understood.
 _CLEAR = {bool, int, float, str}
+
+
+class ConversionError(GuaranteeError):
+    """A selected converter failed. Never try a broader union branch."""
 
 
 def _wrong(where, problem):
@@ -235,6 +241,8 @@ def _either(hints, shows):
         for one in shows:
             try:
                 return one(value, where, depth, wire)
+            except ConversionError:
+                raise
             except GuaranteeError:
                 continue
         raise _wrong(where, "expected a declared type")
@@ -282,12 +290,31 @@ def _fixed(items):
     return show
 
 
+_resolved = ContextVar("hug_record_hints", default=None)
+
+
+@contextmanager
+def planning():
+    """Reuse selected fields only while compiling the current application's plans."""
+    if _resolved.get() is not None:
+        yield
+        return
+    cache = {}
+    token = _resolved.set(cache)
+    try:
+        yield
+    finally:
+        cache.clear()
+        _resolved.reset(token)
+
+
 def fields(kind: type) -> "dict[str, typing.Any]":
     """The public fields of a record with their types, in order."""
     return dict(public_hints(kind, "result"))
 
 
-def public_hints(cls, path, selection=None, cache=None):
+def public_hints(cls, path, selection=None):
+    cache = _resolved.get()
     # get_type_hints(cls) would also evaluate private annotations, even
     # ones that exist only for a type checker. Resolve only public fields
     # using the module of their declaring class, including inherited ones.

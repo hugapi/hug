@@ -722,7 +722,7 @@ def guard(
     from ._registry import _HTTP
     from .authentication import AGREED, _Challenge, _checks, _Unconfirmed
 
-    negotiate = negotiation(binding)
+    negotiate, dynamic_media = negotiation(binding) or (None, False)
     checks = tuple(_checks(fn, binding))
     kind, agree = stated(fn)
 
@@ -781,20 +781,20 @@ def guard(
             with authorized(request, ask=ask) as context:
                 if negotiate:
                     try:
+                        accept = None
                         if request.output_target:
                             allowed = (
                                 negotiate.formats.get(request.output_target, dict),
                                 dict,
                             )
                         else:
-                            allowed = negotiate._choices(
-                                request.get_header("accept", "*/*")
-                            )
+                            accept = request.get_header("accept", "*/*")
+                            allowed = negotiate._choices(accept)
                     except ValueError:
                         return 400, [], "bytes", b""
-                    if not allowed:
+                    if not allowed and not dynamic_media:
                         return 406, [], "bytes", b""
-                    token = http_choice.set(allowed)
+                    token = http_choice.set((allowed, accept))
                     try:
                         return execute(context, request, authorization, args, kwargs)
                     finally:
@@ -937,6 +937,10 @@ def guard(
 
         checked.__hug_check_invalid__ = check_invalid
     checked.__hug_request__ = True
+    if negotiate and not (
+        checks or injections or http_hooks or agree or codec_context is not None
+    ):
+        checked.__hug_accept_only__ = True
     if api_key:
         checked.__hug_api_key__ = True
     return checked

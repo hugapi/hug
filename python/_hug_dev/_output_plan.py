@@ -31,8 +31,6 @@ def choices_for(fn, hint, binding, to, host, include=None, explicit=False):
         ):
             return None
     semantic = host != "http" or to == "text"
-    if not choices and not semantic:
-        return None
     if applies(hint, choices, semantic):
         return choices
     return None
@@ -68,6 +66,7 @@ def negotiation(binding):
         not binding
         or not binding.http
         or binding.streaming
+        or binding.status in (204, 205, 304)
         or binding.output
         or binding.media_type
         or binding.kind in ("page", "ui")
@@ -77,16 +76,12 @@ def negotiation(binding):
     from .output_format import Negotiation
 
     hint = signature(binding.function, binding).return_annotation
-    from ._response import content_fallback
+    from ._response import body_annotation, content_fallback
 
-    fallback = content_fallback(hint, binding)
-    if (
-        not fallback
-        and choices_for(binding.function, hint, binding, "json", "http") is None
-        and not offers_text(binding, hint)
-    ):
+    if hint is bytes or body_annotation(hint) is not hint:
         return None
+    fallback = content_fallback(hint, binding)
     offered = {"application/json": dict}
     if fallback or offers_text(binding, hint):
         offered["text/plain"] = str
-    return Negotiation(offered)
+    return Negotiation(offered), fallback

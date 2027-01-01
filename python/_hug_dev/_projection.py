@@ -2,8 +2,6 @@
 
 import inspect
 import sys
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime, time
 from enum import EnumType
@@ -14,28 +12,14 @@ from types import (
 )
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
-from hug._meaning import Page
-from hug._public import public_hints
+from hug._meaning import Page, _Image
+from hug._public import (
+    planning,  # noqa: F401 - re-export for adapter plans
+    public_hints,
+)
 from hug._record import ProjectionError, _read, _scalar
 
 from ._models import is_model, public_fields, wire_name
-
-_resolved = ContextVar("hug_record_hints", default=None)
-
-
-@contextmanager
-def planning():
-    """Reuse selected fields only while compiling the current application's plans."""
-    if _resolved.get() is not None:
-        yield
-        return
-    cache = {}
-    token = _resolved.set(cache)
-    try:
-        yield
-    finally:
-        cache.clear()
-        _resolved.reset(token)
 
 
 def _public_hints(cls, path, selection):
@@ -44,7 +28,7 @@ def _public_hints(cls, path, selection):
             if selection is None or name in selection:
                 yield name, hint
         return
-    yield from public_hints(cls, path, selection, _resolved.get())
+    yield from public_hints(cls, path, selection)
 
 
 def _selection(annotation, include):
@@ -184,6 +168,8 @@ def compile_result(
             return containers[kind](value, path, active)
         if kind is datetime:
             return timestamp(value, path, active)
+        if kind is _Image:
+            return str(value)
         if kind is Page:
             return page(value, path, active)
         if isinstance(kind, EnumType):
@@ -410,6 +396,14 @@ def compile_result(
                 return value.isoformat()
 
             return temporal
+        if kind is _Image:
+
+            def image(value, path, active):
+                if type(value) is not _Image:
+                    raise ProjectionError(f"{path}: expected an image")
+                return str(value)
+
+            return image
         if kind is Page:
             item = build(args[0], path + ".items[]", records) if args else dynamic
 

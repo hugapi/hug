@@ -159,6 +159,10 @@ fn credential(
     if site.app.http_inputs.request {
         let mut fields = Vec::new();
         for name in headers.keys() {
+            // Negotiation alone must not change validation of unrelated headers.
+            if site.app.http_inputs.accept_only && name != header::ACCEPT {
+                continue;
+            }
             let mut values = headers.get_all(name).iter();
             let mut combined = values
                 .next()
@@ -167,7 +171,7 @@ fn credential(
                 .map_err(|_| StatusCode::BAD_REQUEST)?
                 .to_owned();
             for value in values {
-                if !site.app.http_inputs.repeated_header(name) {
+                if name != header::ACCEPT && !site.app.http_inputs.repeated_header(name) {
                     return Err(StatusCode::BAD_REQUEST);
                 }
                 combined.push_str(", ");

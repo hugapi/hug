@@ -89,7 +89,9 @@ class ApplicationOpenAPI(unittest.TestCase):
             return 7
 
         with hug.TestClient(owned) as client:
-            self.assertEqual(client.get("/", headers=html).json(), 7)
+            self.assertEqual(client.get("/", headers=html).status_code, 406)
+            browser = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+            self.assertEqual(client.get("/", headers=browser).json(), 7)
         for path in ("//external", "https://external", "/{capture}", "/"):
             with self.assertRaises(ValueError), hug.TestClient(app(root=path)):
                 pass

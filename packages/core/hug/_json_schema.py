@@ -106,12 +106,14 @@ def result(hint, around=(), *, converters=None, semantic=False):
 
 def _result(hint, around, converters, semantic):
     """The public shape of a result, which is what the caller gets to see."""
-    from ._meaning import _Content
+    from ._meaning import _Content, _Image
 
     def result(part, parents):
         return _result(part, parents, converters, semantic)
 
-    if isinstance(hint, type) and semantic and issubclass(hint, _Content):
+    if isinstance(hint, type) and (
+        issubclass(hint, _Image) or semantic and issubclass(hint, _Content)
+    ):
         return {"type": "string"}
     if isinstance(hint, type) and hint in converters:
         if hint in around:
@@ -122,6 +124,9 @@ def _result(hint, around, converters, semantic):
     if typing.get_origin(hint) is typing.Annotated:
         from hug._describe import _read_type
 
+        inner = typing.get_args(hint)[0]
+        if isinstance(inner, type) and inner in converters:
+            return result(inner, around)
         if any(type(mark) is not str for mark in hint.__metadata__):
             item, _ = _read_type("result", hint)
             return entry(item)

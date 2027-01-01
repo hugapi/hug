@@ -603,8 +603,8 @@ def compile_response(
         human = projection(Any, labels)
 
     def finish(value, args, named):
-        allowed = http_choice.get() or (dict, str)
-        preferred = allowed[0]
+        allowed, accept = http_choice.get() or ((dict, str), None)
+        preferred = allowed[0] if allowed else None
         if (
             fallback
             and host == "http"
@@ -726,6 +726,12 @@ def compile_response(
                 )
             media = media or declared_media
         encoding = _encoding(public, media, headers, empty=empty, download=download)
+        if fallback and host == "http" and accept and not empty and status < 300:
+            from .output_format import Negotiation
+
+            actual = headers["content-type"].partition(";")[0].lower()
+            if not Negotiation({actual: dict}).select(accept):
+                return 406, [], "bytes", b""
         if command:
             if encoding == "bytes":
                 raise ProjectionError("HTTP bytes cannot be command results.")

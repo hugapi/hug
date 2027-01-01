@@ -97,6 +97,115 @@ class Formats(unittest.TestCase):
             self.assertEqual(client.get("/nested", headers=plain).status_code, 406)
             self.assertEqual(client.get("/nested").json(), ["19.90 USD"])
 
+    def test_union_conversion_failure_is_final(self):
+        @dataclass
+        class A:
+            x: int
+
+        @dataclass
+        class B(A):
+            note: str
+
+        def read() -> list[A] | list[B]:
+            return [B(1, "extra")]
+
+        @hug.override(read, A, to="json")
+        def broken(value) -> str:
+            raise ValueError("private")
+
+        with self.assertRaises(hug.GuaranteeError):
+            hug.present(read, read())
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_http_image_and_known_media(self):
+        app = hug.Group()
+        events = []
+        app.get("/photo")(photo)
+
+        @app.get("/gallery")
+        def gallery():
+            return [photo()]
+
+        @app.post("/write")
+        def write() -> str:
+            events.append("write")
+            return "ok"
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.post("/write", headers={"Accept": "image/png"}).status_code, 406
+            )
+            self.assertEqual(events, [])
+            self.assertEqual(client.get("/photo").json(), "Map")
+            self.assertEqual(client.get("/gallery").json(), ["Map"])
+        self.assertNotIn(
+            "path", str(app.openapi()["paths"]["/photo"]["get"]["responses"]["200"])
+        )
+
+    @unittest.skipUnless(find_spec("_hug_dev"), "needs response envelopes")
+    def test_dynamic_envelope(self):
+        app = hug.Group()
+
+        @app.get("/html")
+        def page():
+            return hug.output_format.html("hello")
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.get("/html", headers={"Accept": "text/html"}).content, b"hello"
+            )
+            self.assertEqual(
+                client.get("/html", headers={"Accept": "application/json"}).status_code,
+                406,
+            )
+
+    def test_constrained_scalar_schema(self):
+        from typing import Annotated
+
+        from hug._formats import formats
+        from hug._json_schema import result
+
+        positive = Annotated[int, hug.Range(gt=0)]
+
+        def count() -> positive:
+            return 3
+
+        @hug.override(count, int, to="json")
+        def words(value) -> str:
+            return "three"
+
+        self.assertEqual(
+            result(positive, converters=formats(count, "json")), {"type": "string"}
+        )
+        self.assertEqual(hug.present(count, 3), "three")
+        with self.assertRaises(hug.GuaranteeError):
+            hug.present(count, 0)
+
+        if find_spec("_hug_http"):
+            app = hug.Group()
+            app.get("/count")(count)
+            media = app.openapi()["paths"]["/count"]["get"]["responses"]["200"][
+                "content"
+            ]
+            self.assertEqual(media["application/json"]["schema"], {"type": "string"})
+            with hug.TestClient(app) as client:
+                self.assertEqual(client.get("/count").json(), "three")
+
+        if find_spec("_hug_mcp"):
+            server = hug.MCP("counts")
+            server.tool()(count)
+
+            async def run():
+                async with hug.MCPClient(server) as client:
+                    (tool,) = await client.list_tools()
+                    self.assertEqual(
+                        tool.outputSchema["properties"]["result"], {"type": "string"}
+                    )
+                    reply = await client.call_tool("count", {})
+                    self.assertEqual(reply.structured_content, {"result": "three"})
+
+            asyncio.run(run())
+
     def test_projection(self):
         self.assertIs(invoice(), bill)
         self.assertIs(hug.local(invoice)(), bill)
