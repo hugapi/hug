@@ -3,7 +3,6 @@
 import asyncio
 import io
 import json
-import runpy
 import subprocess
 import sys
 import unittest
@@ -18,9 +17,9 @@ from jsonschema import Draft202012Validator
 import hug
 
 STATION = Path(__file__).resolve().parents[1] / "examples/station.py"
-station = runpy.run_path(str(STATION))
-measurements = station["measurements"]
-Readings = station["Readings"]
+with patch.object(sys, "path", [str(STATION.parent), *sys.path]):
+    from station import Readings, measurements
+
 EXPECTED = {
     "station": "north",
     "celsius": [[19.5, 20.0, 20.5], [21.0, 21.5, 22.0]],
