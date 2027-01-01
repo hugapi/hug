@@ -221,12 +221,15 @@ class Server(unittest.TestCase):
                 if not parts:
                     return {"type": "http.disconnect"}
                 part = parts.pop(0)
+                if part is None:
+                    return {"type": "http.other"}
                 return {"type": "http.request", "body": part, "more_body": bool(parts)}
 
             async def send(event):
                 sent.append(event)
 
             await app(scope, receive, send)
+            self.sent = sent[0]
             return sent[0]["status"], sent[1]["body"]
 
         async def main():
@@ -273,10 +276,16 @@ class Server(unittest.TestCase):
             (scope("/double", raw_path=b"/other"), [b""]),
             (scope("/" + "a" * 9000), [b""]),
             (scope(), [b"a" * 40000, b"a" * 40000]),
+            (scope(headers=[(b"content-type", b"text/plain")]), [b'{"a": 21}']),
+            (scope(headers=[(b"authorization", b"a")] * 2), [b'{"a": 21}']),
+            (scope(headers=[(b"x-a", b"a")] * 2), [b'{"a": 21}']),
+            (scope(), [None]),
         )
         statuses = [status for status, _ in found]
         self.assertEqual(
-            statuses, [200, 400, 403, 403, 200, 403, 403, 400, 400, 414, 413]
+            statuses,
+            [200, 400, 403, 403, 200, 403, 403, 400, 400, 414, 413]
+            + [400, 400, 200, 400],
         )
         self.assertEqual(found[0][1], b"42")
         self.assertNotIn(threading.get_ident(), self.threads)
@@ -289,6 +298,15 @@ class Server(unittest.TestCase):
             prefix="/shop",
         )
         self.assertEqual([status for status, _ in found], [200, 400, 400])
+
+    @unittest.skipUnless(ALONE, "hug-dev has its own server")
+    def test_the_other_slash_keeps_the_prefix(self):
+        from _hug_http._app import App
+
+        for prefix in ("", "/shop"):
+            answer = App(self.group, prefix).answer("POST", "/double/?a=1")
+            self.assertEqual(answer[0], 307)
+            self.assertIn(("location", prefix + "/double?a=1"), answer[1])
 
     def test_settings(self):
         from hug.asgi import Application
@@ -367,8 +385,53 @@ class Wsgi(unittest.TestCase):
                 self.assertEqual(self.ask(app, strict=strict, **given), wanted)
         # Only the target as it was sent tells this from two parts.
         self.assertEqual(self.ask(app, path="/text/a/b", **raw)[0], 400)
+        for more in (
+            {"HTTP_X_A": "a\x00"},
+            {"HTTP_X_A": "a\r\nb: c"},
+            {"HTTP_X_A": "\u00e9"},
+            {"CONTENT_LENGTH": "+0"},
+            {"CONTENT_LENGTH": "-1"},
+            {"REQUEST_METHOD": "GET /"},
+            {"REQUEST_METHOD": "get"},
+            {"SCRIPT_NAME": "/shop"},
+            {"RAW_URI": "/text/b"},
+            {"RAW_URI": "/text/%ff"},
+        ):
+            with self.subTest(more=more):
+                self.assertEqual(self.ask(app, path="/text/a", **more)[0], 400)
         short = self.ask(app, "POST", "/double", b"{}", CONTENT_LENGTH="9")
         self.assertEqual(short[0], 400)
+
+    def test_under_a_prefix(self):
+        """With the target as it was sent, and without."""
+        from hug.wsgi import Application
+
+        group = hug.Group()
+        group.get("/")(lambda: "root")
+
+        @group.get("/a/{x}")
+        def show(x: str) -> str:
+            return x
+
+        group.get("/shop/a")(lambda: "inside")
+        app = Application(group, host="shop.test", prefix="/shop")
+        for path, sent, wanted in (
+            ("/", "/shop/", (200, b'"root"')),
+            ("", "/shop", (200, b'"root"')),
+            ("/a/b", "/shop/a/b", (200, b'"b"')),
+            ("/a/b/", "/shop/a/b/", (307, b"")),
+            ("/shop/a", "/shop/shop/a", (200, b'"inside"')),
+            ("/a/b", "/a/b", (400, b"")),
+            ("/a/b", "/shop%2Fa/b", (400, b"")),
+            ("opper", "/shopper", (400, b"")),
+        ):
+            for more in ({}, {"RAW_URI": sent + "?"}, {"REQUEST_URI": sent}):
+                if not more and wanted[0] == 400:
+                    continue
+                with self.subTest(path=path, more=more):
+                    found = self.ask(app, path=path, SCRIPT_NAME="/shop", **more)
+                    self.assertEqual(found, wanted)
+        self.assertEqual(self.ask(app, path="/shop/a")[0], 400)
 
 
 class Alone(unittest.TestCase):

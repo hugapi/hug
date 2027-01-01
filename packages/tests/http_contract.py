@@ -50,6 +50,10 @@ class Size(Enum):
     SMALL = "small"
 
 
+class Level(Enum):
+    LOW = 1
+
+
 app = hug.Group(version="1.2", description="Orders.")
 
 
@@ -250,6 +254,18 @@ RESULTS = {
     "path": (Path, Path("/a")),
     "set": (set[int], {1}),
     "page": (hug.Page[Item], hug.Page([Item("1", 2)], next_cursor="more")),
+    "switch": (Literal[True], True),
+    "numbers": (Literal[1, 2], 2),
+    "time-aware": (time, time(3, 4, tzinfo=UTC)),
+    "time-fold": (time, time(3, 4, fold=1)),
+    "any-aware": (Any, datetime(2027, 1, 2, 3, 4, tzinfo=UTC)),
+    "any-local": (Any, [datetime(2027, 1, 2, 3, 4)]),
+    "any-date": (Any, date(2027, 1, 2)),
+    "any-time": (dict[str, Any], {"a": time(3, 4)}),
+    "any-path": (Any, Path("/a")),
+    "any-set": (Any, {1}),
+    "any-enum": (Any, Size.SMALL),
+    "any-level": (Any, Level.LOW),
     "page-any": (Any, hug.Page([Item("1", 2)])),
 }
 
@@ -268,6 +284,9 @@ def result(name):
 for name in RESULTS:
     result(name)
 
+REPEATED = [("content-type", "application/json"), ("x-a", "1"), ("X-A", "1")]
+TYPED = [("content-type", "application/json"), ("Content-Type", "text/plain")]
+CALLER = [("authorization", "a"), ("Authorization", "a")]
 LARGE = b'{"item":"' + b"a" * 70000 + b'","count":2}'
 
 
@@ -353,6 +372,21 @@ REQUESTS = [
     *gets("/", "strict?a=1", "strict?a=z", "strict"),
     *posts("/rule", JSON, b'{"a":2,"b":1}', b'{"a":2,"b":30}', b'{"a":2,"b":3}'),
     *gets("/results/", *RESULTS),
+    *posts("/orders", JSON, b'{"item":{"a.b":1},"count":2}'),
+    *posts("/orders", JSON, b'{"count":2,"item":' + b"1" * 5000 + b"}"),
+    *posts("/types", JSON, b'{"a":1,"l":[{"a.b":1}]}'),
+    # A header that stands twice matters to a check, and these two always do.
+    *posts("/orders", REPEATED, b'{"item":"tea","count":2}'),
+    *posts("/orders", TYPED, b'{"item":"tea","count":2}', b""),
+    *posts("/orders", CALLER, b"", b"["),
+    *posts("/no", REPEATED, b'{"a":1}', b"["),
+    ("GET", "/key", [("x-key", "k"), ("x-key", "k")], b""),
+    ("GET", "/key", [("x-key", "k"), ("x-b", "1"), ("x-b", "2")], b""),
+    ("GET", "/key", [("x-key", "k"), ("x-b", "1"), ("x-c", "1")], b""),
+    ("GET", "/list?tag=a", CALLER, b""),
+    ("GET", "/list?tag=a", TYPED, b""),
+    ("GET", "/nowhere", TYPED, b""),
+    ("GET", "/nowhere", CALLER, b""),
 ]
 
 
@@ -367,7 +401,11 @@ def shown(body):
 def answers(client):
     found = {}
     for method, path, headers, body in REQUESTS:
-        label = f"{method} {path} {headers.get('content-type', '')} {body[:60]!r}"
+        if isinstance(headers, dict):
+            about = headers.get("content-type", "")
+        else:
+            about = ", ".join(f"{name}: {value}" for name, value in headers)
+        label = f"{method} {path} {about} {body[:60]!r}"
         with redirect_stderr(io.StringIO()):
             got = client.request(method, path, headers=headers, content=body)
         fields = {name.lower(): value for name, value in got.headers.items()}

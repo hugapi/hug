@@ -79,6 +79,14 @@ class Storage(unittest.TestCase):
         with self.assertRaises(hug.store.Conflict):
             projects.update(first, 9, title="Other")
 
+    def test_a_whole_number_beyond_any_float(self):
+        from hug._record_rules import _compiled
+
+        rule = _compiled("float", '{"ge": 0}')
+        for value, fits in ((3, True), (3.5, True), (-1, False), (10**400, False)):
+            self.assertIs(rule.accepts(value), fits)
+        self.assertFalse(rule.accepts(True))
+
     def test_a_page_of_records(self):
         """A page is a result with a meaning that every interface knows."""
 

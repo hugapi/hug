@@ -3085,6 +3085,169 @@
    "None"
   ],
   [
+   "gives_busy_reason",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_too_late",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_time_aware",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_any_local",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_any_aware",
+   {},
+   [
+    false,
+    [
+     "2027-01-02T03:00:00+00:00"
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_any_date",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_true",
+   {},
+   [
+    false,
+    [
+     "true"
+    ],
+    {
+     "result": true
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "True"
+  ],
+  [
+   "gives_plain_set",
+   {},
+   [
+    false,
+    [
+     "[1]"
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "takes_text",
+   {
+    "x": "\ud800"
+   },
+   [
+    true,
+    [
+     "Input validation failed. Invalid arguments."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_text",
+   {
+    "x": "a\udc00b"
+   },
+   [
+    true,
+    [
+     "Input validation failed. Invalid arguments."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_texts",
+   {
+    "x": [
+     "\ud800"
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. Invalid arguments."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
    "gives_unknown_field",
    {},
    [
@@ -4457,6 +4620,191 @@
     "x-fastmcp-wrap-result": true
    },
    "title": "Gives Public"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_busy_reason",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Busy Reason"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_too_late",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Too Late"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_time_aware",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "description": "Local wall time without an offset",
+      "format": "time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Time Aware"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_any_local",
+   "title": "Gives Any Local"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_any_aware",
+   "title": "Gives Any Aware"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_any_date",
+   "title": "Gives Any Date"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_true",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "enum": [
+       true
+      ],
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives True"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_plain_set",
+   "title": "Gives Plain Set"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_text",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Text"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 128,
+      "type": "array"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_texts",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Texts"
   },
   {
    "inputSchema": {

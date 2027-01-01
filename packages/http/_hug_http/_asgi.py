@@ -69,7 +69,7 @@ class Application:
             raise RuntimeError("Expected one ASGI lifespan per application.")
         self._pool = ThreadPoolExecutor(self._concurrency, "hug-http")
         try:
-            self._ready = App(self._group)
+            self._ready = App(self._group, self._prefix)
             yield
         finally:
             self._ready = None
@@ -188,6 +188,8 @@ async def _read(receive, limit):
         event = await receive()
         if event["type"] == "http.disconnect":
             raise _Stop
+        if event["type"] != "http.request":
+            raise _Stop(400)
         part = event.get("body", b"")
         body += part
         if len(body) > limit:

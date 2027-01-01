@@ -25,7 +25,12 @@ const STORAGE: &str = "Reference Unique store";
 const TUI: &str = "tui ui";
 const MCP: &str = "MCP MCPClient";
 /// What hug.MCP takes from hug-mcp. Any other setting needs the SDK of MCP.
-const MCP_SETTINGS: &str = "instructions name strict_input_validation version";
+const MCP_SETTINGS: &str = "instructions name requires strict_input_validation version";
+const TOOL_SETTINGS: &str = "annotations description fn name requires title";
+/// What hug-mcp leaves to the SDK of MCP, on the class or on a server.
+const MCP_MORE: &str = "Image Result as_tools completion disable elicit enable from_openapi \
+hide http_app in_request log mount progress prompt render_prompt request_id reset resource show \
+state versions with_context";
 const DEV: &str = "Abort BackgroundTasks BinaryInput BinaryOutput CLI CliRunner CommandError \
 EffectError Exit File FileResponse MissingParameter ParameterConflict Post \
 PydanticDatetime Response ServerSentEvent TextAppend TextArea \
@@ -100,12 +105,15 @@ pub(super) struct Need {
     pub(super) range: TextRange,
 }
 
+const CONSTRUCTORS: &str = "Argument Group MCP Option tui ui";
+
 #[derive(Clone, Default)]
 struct Names {
     modules: BTreeSet<String>,
-    /// What hug.Group, hug.Option and hug.Argument are called here.
+    /// What hug.Group, hug.MCP and others of CONSTRUCTORS are called here.
     constructors: BTreeMap<String, String>,
-    groups: BTreeSet<String>,
+    /// What holds a Group or an MCP server.
+    objects: BTreeMap<String, &'static str>,
 }
 
 impl Names {
@@ -115,7 +123,7 @@ impl Names {
         let before = self.clone();
         for branch in branches {
             self.modules.extend(branch.modules.iter().cloned());
-            self.groups.extend(branch.groups.iter().cloned());
+            self.objects.extend(branch.objects.clone());
             let known = branch.constructors.iter();
             self.constructors
                 .extend(known.map(|(name, what)| (name.clone(), what.clone())));
@@ -123,8 +131,8 @@ impl Names {
         for branch in branches {
             self.modules
                 .retain(|n| branch.modules.contains(n) || !before.modules.contains(n));
-            self.groups
-                .retain(|n| branch.groups.contains(n) || !before.groups.contains(n));
+            self.objects
+                .retain(|n, _| branch.objects.contains_key(n) || !before.objects.contains_key(n));
             self.constructors.retain(|n, _| {
                 branch.constructors.contains_key(n) || !before.constructors.contains_key(n)
             });
@@ -135,7 +143,7 @@ impl Names {
     fn forget(&mut self, name: &str) {
         self.modules.remove(name);
         self.constructors.remove(name);
-        self.groups.remove(name);
+        self.objects.remove(name);
     }
 }
 
@@ -174,12 +182,47 @@ impl Uses {
         }
     }
 
-    fn is_group(&self, expr: &Expr) -> bool {
+    /// "Group" or "MCP", for an expression that gives one.
+    fn object(&self, expr: &Expr) -> Option<&'static str> {
         match expr {
-            Expr::Name(name) => self.names.groups.contains(name.id.as_str()),
-            Expr::Call(call) => self.constructs(call) == Some("Group"),
-            Expr::Named(named) => self.is_group(&named.value),
-            _ => false,
+            Expr::Name(name) => self.names.objects.get(name.id.as_str()).copied(),
+            Expr::Call(call) => match self.constructs(call)? {
+                "Group" => Some("Group"),
+                "MCP" => Some("MCP"),
+                _ => None,
+            },
+            Expr::Named(named) => self.object(&named.value),
+            _ => None,
+        }
+    }
+
+    /// Settings of a server that hug-mcp leaves to the SDK.
+    fn server(&mut self, call: &ExprCall) {
+        let method = call
+            .func
+            .as_attribute_expr()
+            .filter(|attribute| self.object(&attribute.value) == Some("MCP"))
+            .map(|attribute| attribute.attr.as_str());
+        let (shown, known) = match method {
+            Some("tool") => ("MCP.tool", TOOL_SETTINGS),
+            Some("run") => ("MCP.run", "transport"),
+            None if self.constructs(call) == Some("MCP") => ("hug.MCP", MCP_SETTINGS),
+            _ => return,
+        };
+        for keyword in &call.arguments.keywords {
+            let name = keyword.arg.as_deref().unwrap_or_default();
+            let served = name == "transport"
+                && keyword
+                    .value
+                    .as_string_literal_expr()
+                    .is_some_and(|text| text.value.to_str() != "stdio");
+            if !name.is_empty() && !has(known, name) || served {
+                self.need(
+                    Some("mcp-sdk"),
+                    format!("{shown}({name}=)"),
+                    keyword.range(),
+                );
+            }
         }
     }
 
@@ -188,23 +231,13 @@ impl Uses {
         let method = call
             .func
             .as_attribute_expr()
-            .filter(|attribute| self.is_group(&attribute.value))
+            .filter(|attribute| self.object(&attribute.value) == Some("Group"))
             .map(|attribute| attribute.attr.as_str());
         // Called, these register a function for hug-dev. Used, they are a terminal.
-        if let Some(name @ ("tui" | "ui")) = self.public(&call.func) {
-            self.need(Some("dev"), format!("hug.{name}()"), call.range());
-        }
-        if self.public(&call.func) == Some("MCP") {
-            for keyword in &call.arguments.keywords {
-                let name = keyword.arg.as_deref().unwrap_or_default();
-                if !name.is_empty() && !has(MCP_SETTINGS, name) {
-                    self.need(
-                        Some("mcp-sdk"),
-                        format!("hug.MCP({name}=)"),
-                        keyword.range(),
-                    );
-                }
-            }
+        if let Some(name @ ("tui" | "ui")) = self.constructs(call) {
+            let shown = format!("hug.{name}()");
+            self.need(Some("dev"), shown, call.range());
+            return;
         }
         let (shown, tables): (&str, &[&str]) = match (method, self.constructs(call)) {
             (Some("cli"), _) => ("Group.cli", &[COMMAND_SETTINGS]),
@@ -248,11 +281,11 @@ impl Uses {
     }
 
     /// Bind a target after its value was read, as Python does.
-    fn assign(&mut self, target: &Expr, group: bool) {
+    fn assign(&mut self, target: &Expr, object: Option<&'static str>) {
         if let Expr::Name(name) = target {
             self.names.forget(name.id.as_str());
-            if group {
-                self.names.groups.insert(name.id.to_string());
+            if let Some(object) = object {
+                self.names.objects.insert(name.id.to_string(), object);
             }
         } else {
             self.visit_expr(target);
@@ -353,19 +386,19 @@ impl<'a> Visitor<'a> for Uses {
                 return;
             }
             Stmt::Assign(assign) => {
-                let group = self.is_group(&assign.value);
+                let object = self.object(&assign.value);
                 self.visit_expr(&assign.value);
                 for target in &assign.targets {
-                    self.assign(target, group);
+                    self.assign(target, object);
                 }
                 return;
             }
             Stmt::AnnAssign(assign) => {
                 self.visit_annotation(&assign.annotation);
                 if let Some(value) = &assign.value {
-                    let group = self.is_group(value);
+                    let object = self.object(value);
                     self.visit_expr(value);
-                    self.assign(&assign.target, group);
+                    self.assign(&assign.target, object);
                 } else if !assign.target.is_name_expr() {
                     self.visit_expr(&assign.target);
                 }
@@ -399,7 +432,7 @@ impl<'a> Visitor<'a> for Uses {
                     for name in &import.names {
                         let member = name.name.as_str();
                         self.need(extra(member), format!("hug.{member}"), name.range());
-                        if matches!(member, "Group" | "Option" | "Argument") {
+                        if has(CONSTRUCTORS, member) {
                             let bound = name.asname.as_ref().unwrap_or(&name.name);
                             let bound = bound.to_string();
                             self.names.constructors.insert(bound, member.to_owned());
@@ -459,9 +492,9 @@ impl<'a> Visitor<'a> for Uses {
                 return;
             }
             Expr::Named(named) => {
-                let group = self.is_group(&named.value);
+                let object = self.object(&named.value);
                 self.visit_expr(&named.value);
-                self.assign(&named.target, group);
+                self.assign(&named.target, object);
                 return;
             }
             Expr::Lambda(lambda) => {
@@ -485,8 +518,18 @@ impl<'a> Visitor<'a> for Uses {
         if let Some(name) = self.public(expr) {
             self.need(extra(name), format!("hug.{name}"), expr.range());
         } else if let Expr::Attribute(attribute) = expr {
-            if self.is_group(&attribute.value) {
-                let method = attribute.attr.as_str();
+            let method = attribute.attr.as_str();
+            let object = self.object(&attribute.value);
+            let class = match attribute.value.as_ref() {
+                Expr::Name(name) => self.names.constructors.get(name.id.as_str()),
+                _ => None,
+            };
+            let server = object == Some("MCP")
+                || class.is_some_and(|name| name == "MCP")
+                || self.public(&attribute.value) == Some("MCP");
+            if server && has(MCP_MORE, method) {
+                self.need(Some("mcp-sdk"), format!("MCP.{method}"), expr.range());
+            } else if object == Some("Group") {
                 let extra = if has(GROUP_CLI, method) {
                     Some("cli")
                 } else if has(GROUP_HTTP, method) {
@@ -499,6 +542,7 @@ impl<'a> Visitor<'a> for Uses {
         }
         if let Expr::Call(call) = expr {
             self.settings(call);
+            self.server(call);
         }
         visitor::walk_expr(self, expr);
     }
@@ -602,7 +646,11 @@ impl Declared {
             })
         });
         // The packages of Hug are what an application would declare.
-        if computed || matches!(name, "hug" | "hug-cli" | "hug-dev") {
+        if computed
+            || name == "hug"
+            || name == "hug-dev"
+            || name.strip_prefix("hug-").is_some_and(|n| ALL.contains(&n))
+        {
             return None;
         }
         let groups = [

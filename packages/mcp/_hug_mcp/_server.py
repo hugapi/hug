@@ -327,6 +327,8 @@ class Tool:
             given, problem = convert(self.inputs, given)
             if problem:
                 return refused(problem)
+        if not _readable(given):
+            return refused("Input validation failed. Invalid arguments.")
         places = dict.fromkeys((*self.inputs, *given), "body")
         checked, issues = examine(self.prepared, self.inputs, given, (), places)
         if issues:
@@ -340,8 +342,12 @@ class Tool:
             field, message = correction
             issue = {"code": "input_error", "field": field, "message": message}
             return failed(message, {"errors": [issue]})
-        except hug.Busy:
+        except hug.Busy as error:
+            if error.args:  # It may say more than the client should read.
+                return self._failed()
             return failed("The tool is busy and declined this call.")
+        except MCP.InvalidArguments:
+            return self._failed()  # The function ran, so this cannot be true.
         except MCP.Error as error:
             return failed(str(error) or UNKNOWN)
         except GuaranteeError as error:
@@ -374,6 +380,15 @@ class Tool:
         elif type(value) is dict:
             reply["structuredContent"] = value
         return reply
+
+
+def _readable(given):
+    """Whether all text is whole. Half of a surrogate pair is no character."""
+    try:
+        json.dumps(given, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _moments(schema):

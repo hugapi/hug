@@ -21,8 +21,12 @@ class Limits:
         self._test, self._text = _rule(item), requirement(item)
 
     def accepts(self, value):
-        whole = self._kind is float and type(value) is int
-        return (type(value) is self._kind or whole) and self._test(value)
+        if self._kind is float and type(value) is int:
+            try:
+                value = float(value)
+            except OverflowError:
+                return False
+        return type(value) is self._kind and self._test(value)
 
     def requirement(self):
         return self._text.removeprefix("Must be ").removesuffix(".")

@@ -211,6 +211,8 @@ class DeclaredNeeds(unittest.TestCase):
             (head + '[dependency-groups]\nshell = ["hug[cli]"]', []),
             # Nothing here says where Hug comes from.
             (head + 'dynamic = ["dependencies"]', []),
+            # Each of these is a part of Hug, and not an application.
+            ('[project]\nname = "hug-tui"\n', []),
             ("[tool.hug]\n", []),
             ("not toml", []),
             (None, []),
@@ -225,6 +227,40 @@ class DeclaredNeeds(unittest.TestCase):
         more = "import hug\nhug.MCP('a', lifespan=x)\n"
         self.assertEqual(self.needs(more, "hug[mcp]"), [("mcp-sdk", 2)])
         self.assertEqual(self.needs(more, "hug[mcp-sdk]"), [])
+        kept = (
+            "import hug\napp = hug.MCP('a', requires=x)\n"
+            "app.tool(title='A', requires=x)(print)\napp.run(transport='stdio')\n"
+        )
+        self.assertEqual(self.needs(kept, "hug[mcp]"), [])
+        for line in (
+            "app.resource('a:/b')",
+            "@app.prompt\ndef a(): ...",
+            "app.http_app()",
+            "app.run(transport='http')",
+            "app.run(port=1)",
+            "app.tool(timeout=1)",
+            "hug.MCP.Image",
+            "hug.MCP('b').mount(app)",
+            "MCP('b', lifespan=x)",
+            "MCP.Result",
+            "MCP().log('x')",
+        ):
+            source = f"import hug\nfrom hug import MCP\napp = hug.MCP('a')\n{line}\n"
+            self.assertEqual(self.needs(source, "hug[mcp]"), [("mcp-sdk", 4)], line)
+        other = "import hug\napp = hug.MCP('a')\napp = {}\napp.prompt\n"
+        self.assertEqual(self.needs(other, "hug[mcp]"), [])
+
+    def test_the_lists_follow_hug_mcp(self):
+        source = ROOT / "crates/hug-source/src/parse/checks/needs.rs"
+        held = source.read_text("utf-8").split('const MCP_MORE: &str = "')[1]
+        names = held.split('"')[0].replace("\\\n", "").split()
+        tree = ast.parse((ROOT / "packages/mcp/_hug_mcp/_server.py").read_text("utf-8"))
+        more = next(
+            node.value.args[0]
+            for node in tree.body
+            if isinstance(node, ast.Assign) and node.targets[0].id == "MORE"
+        )
+        self.assertEqual(names, ast.literal_eval(more))
 
     def test_a_terminal_and_storage(self):
         for source, found in (
@@ -232,6 +268,8 @@ class DeclaredNeeds(unittest.TestCase):
             ("from hug import ui\n@ui.page('/')\ndef a(): ...\n", [("tui", 1)]),
             ("import hug\n@hug.ui('/a')\ndef a(): ...\n", [("dev", 2)]),
             ("import hug\n@hug.tui()\ndef a(): ...\n", [("dev", 2)]),
+            ("from hug import tui\n@tui()\ndef a(): ...\n", [("dev", 2)]),
+            ("from hug import ui as u\nu('/a')\n", [("dev", 2)]),
             ("from hug import store\n", [("storage", 1)]),
             (
                 "import hug\nhug.store.memory()\nhug.Command(a)\n",

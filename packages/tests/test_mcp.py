@@ -143,6 +143,11 @@ class Tools(unittest.TestCase):
                 "method": "tools/call",
                 "params": {"name": "add", "arguments": {"a": 1}},
             },
+            {
+                "id": 6,
+                "method": "tools/call",
+                "params": {"name": "add", "arguments": {"a": "\ud800"}},
+            },
             {"id": "five", "method": "nothing/known"},
         ]
         lines = [json.dumps({"jsonrpc": "2.0"} | message) for message in asked]
@@ -158,7 +163,7 @@ class Tools(unittest.TestCase):
             ) as process:
                 found = {}
                 for message, line in zip(asked, lines, strict=True):
-                    if ALONE or message.get("id") not in (1, "five"):
+                    if ALONE or message.get("id") not in (1, 6, "five"):
                         process.stdin.write(line + "\n")
                         process.stdin.flush()
                         if "id" in message:
@@ -171,6 +176,8 @@ class Tools(unittest.TestCase):
         self.assertEqual(found[3]["result"]["tools"][0]["name"], "add")
         self.assertEqual(found[4]["result"]["structuredContent"], {"result": 2})
         if ALONE:
+            # The SDK gives no result for this, and neither runs the tool.
+            self.assertTrue(found[6]["result"]["isError"])
             self.assertEqual(found["five"]["error"]["code"], -32601)
 
 

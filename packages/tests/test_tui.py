@@ -6,7 +6,10 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from importlib.util import find_spec
+from io import StringIO
+from types import SimpleNamespace
 from typing import Annotated, Literal
 
 import hug
@@ -187,6 +190,50 @@ class Form(unittest.TestCase):
         self.assertEqual(self.form(give).answer(), "sku: a; sku: b")
         self.assertNotIn("private", self.form(fail).answer())
         self.assertIn("Busy", self.form(busy).answer())
+
+    def test_what_is_typed(self):
+        """The default is there to edit, and text that has one can be emptied."""
+
+        def note(
+            mark: str = "(none)",
+            tags: str = "",
+            count: int = 3,
+            other: str | None = None,
+        ) -> str:
+            return repr((mark, tags, count, other))
+
+        class Screen:
+            def ask(self, label, text, secret):
+                self.start = text
+                return self.typed
+
+        form, screen = self.form(note), Screen()
+        items = {item["name"]: item for item in form.inputs}
+        for name, typed, start, shown in (
+            ("mark", None, "(none)", "(none)"),
+            ("mark", "", "(none)", "(empty)"),
+            ("mark", "(none)", "", "(none)"),
+            ("mark", "", "(none)", "(empty)"),
+            ("tags", "", "", "(empty)"),
+            ("count", "", "3", "3"),
+            ("other", "", "", "(none)"),
+        ):
+            screen.typed = typed
+            form.edit(screen, items[name])
+            self.assertEqual((screen.start, form.shown(items[name])), (start, shown))
+        self.assertEqual(form.answer(), "('', '', 3, None)")
+
+    def test_nothing_is_written_over_the_screen(self):
+        def noisy() -> int:
+            print("out")
+            print("err", file=sys.stderr)
+            return 1
+
+        form, screen = self.form(noisy), SimpleNamespace()
+        with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+            form.submit(screen)
+        found = screen.message, out.getvalue(), err.getvalue()
+        self.assertEqual(found, ("1", "", ""))
 
     def test_a_secret_is_never_shown(self):
         def enter(password: str = "hunter2", count: int = 1) -> int:

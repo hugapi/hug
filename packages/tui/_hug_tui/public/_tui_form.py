@@ -2,7 +2,7 @@
 
 import os
 import shlex
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 import hug
 from hug._public import publisher
@@ -46,15 +46,22 @@ class Form:
     def shown(self, item):
         if item["name"] in self.draft:
             given = self.draft[item["name"]]
-            return "•" * 8 if item.get("sensitive") else given
+            return "•" * 8 if item.get("sensitive") else given or "(empty)"
         if item["required"]:
             return "(needed)"
         if item.get("sensitive") or "default" not in item:
             return "(default)"
-        held = item["default"]
-        if isinstance(held, list):
-            return shlex.join(map(str, held))
-        return "(none)" if held is None else str(held)
+        if item["default"] is None:
+            return "(none)"
+        return self.start(item) or "(empty)"
+
+    @staticmethod
+    def start(item):
+        """The default as text to edit, or nothing."""
+        held = item.get("default")
+        if held is None or item.get("sensitive"):
+            return ""
+        return shlex.join(map(str, held)) if isinstance(held, list) else str(held)
 
     def edit(self, screen, item):
         name = item["name"]
@@ -64,15 +71,18 @@ class Form:
             return
         label = f"{name} (separate with spaces)" if item.get("many") else name
         secret = bool(item.get("sensitive"))
-        start = self.draft.get(name)
-        if start is None:
-            shown = self.shown(item)
-            start = "" if shown[:1] == "(" else shown
-        given = screen.ask(label, "" if secret else start, secret=secret)
-        if given is not None:
-            self.draft[name] = given
-            if given == "" and not item["required"]:
-                del self.draft[name]  # Back to the default.
+        first = self.start(item)
+        start = "" if secret else self.draft.get(name, first)
+        given = screen.ask(label, start, secret=secret)
+        if given is None:
+            return
+        self.draft[name] = given
+        # Text and lists can be empty. For anything else that means the default.
+        empty = item["kind"] == "str" or item.get("many")
+        if not item["required"] and (
+            given == first or given == "" and not (empty and first)
+        ):
+            del self.draft[name]
 
     def values(self):
         found = dict(self.draft)
@@ -96,7 +106,11 @@ class Form:
                     screen.message = "Stopped. Nothing was done."
                     return
         # What the function prints would break the screen.
-        with open(os.devnull, "w") as quiet, redirect_stdout(quiet):
+        with (
+            open(os.devnull, "w") as quiet,
+            redirect_stdout(quiet),
+            redirect_stderr(quiet),
+        ):
             screen.message = self.answer()
 
     def answer(self):

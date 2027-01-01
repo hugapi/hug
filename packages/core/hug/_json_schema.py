@@ -75,13 +75,15 @@ def entry(item):
 
 def result(hint, around=()):
     """The public shape of a result, which is what the caller gets to see."""
-    while typing.get_origin(hint) is typing.Annotated:
+    if type(hint).__name__ == "TypeAliasType":
+        return result(hint.__value__, around)
+    if typing.get_origin(hint) is typing.Annotated:
         from hug._describe import _read_type
 
         if any(type(mark) is not str for mark in hint.__metadata__):
             item, _ = _read_type("result", hint)
             return entry(item)
-        hint = typing.get_args(hint)[0]
+        return result(typing.get_args(hint)[0], around)
     if hint is typing.Any:
         return {}
     if hint in (None, type(None)):
@@ -103,7 +105,7 @@ def result(hint, around=()):
             "additionalProperties": False,
         }
     if origin is typing.Literal:
-        kind = "string" if type(parts[0]) is str else "integer"
+        kind = {str: "string", bool: "boolean"}.get(type(parts[0]), "integer")
         return {"type": kind, "enum": list(parts)}
     if origin in (typing.Union, types.UnionType):
         return {"anyOf": [result(part, around) for part in parts]}
@@ -128,12 +130,10 @@ def result(hint, around=()):
         }
     if origin in (list, tuple):
         return {"type": "array", "items": result(parts[0], around)}
-    if hint in (list, tuple):
+    if hint in (list, tuple, set):
         return {"type": "array", "items": {}}
     if isinstance(hint, type) and issubclass(hint, Enum):
-        values = [member.value for member in hint]
-        text = {"type": "string"} if all(type(v) is str for v in values) else {}
-        return {"enum": values, **text}
+        return {"type": "string", "enum": [member.value for member in hint]}
     if dataclasses.is_dataclass(hint):
         if hint in around:
             return {"type": "object"}  # The record holds itself.

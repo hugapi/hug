@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable, Iterable
 from http import HTTPStatus
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import hug
 
@@ -30,7 +30,7 @@ class Application:
         if not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?", host):
             raise ValueError("Supply a host name with optional port, without a scheme.")
         self._host, self._prefix, self._scheme = host.lower(), prefix, scheme
-        self._ready = App(app)
+        self._ready = App(app, prefix)
 
     def __call__(
         self, environ: dict[str, Any], start_response: Callable[..., Any]
@@ -56,14 +56,21 @@ class Application:
             path = environ.get("PATH_INFO", "").encode("latin1").decode("utf-8")
         except UnicodeError:
             return _plain(400)
-        # Some servers keep the target as it was sent, where %2F is not a slash.
-        raw = environ.get("RAW_URI") or environ.get("REQUEST_URI") or ""
-        target = raw.partition("?")[0] if raw.startswith("/") else quote(path, safe="/")
-        prefix = self._prefix
-        if prefix and environ.get("SCRIPT_NAME") != prefix:
+        prefix, target = self._prefix, quote(path, safe="/")
+        if environ.get("SCRIPT_NAME", "") != prefix:
             return _plain(400)
-        if prefix and target.startswith(prefix + "/"):
-            target = target[len(prefix) :]
+        # Some servers keep the target as it was sent, where %2F is not a slash.
+        # It has the prefix still, and must name the same path.
+        raw = environ.get("RAW_URI") or environ.get("REQUEST_URI") or ""
+        if raw.startswith("/"):
+            whole = raw.partition("?")[0]
+            try:
+                same = unquote(whole, errors="strict") == prefix + path
+            except UnicodeDecodeError:
+                same = False
+            if not same or prefix and not (whole + "/").startswith(prefix + "/"):
+                return _plain(400)
+            target = whole[len(prefix) :]
         query = environ.get("QUERY_STRING", "")
         target = (target or "/") + ("?" + query if query else "")
         if len(target) > 8192:
@@ -71,17 +78,18 @@ class Application:
         if not local(target) or not re.fullmatch(r"[!-~]+", target):
             return _plain(400)
         method = environ["REQUEST_METHOD"]
+        if not re.fullmatch("[A-Z]+", method):
+            return _plain(400)
         if environ.get("HTTP_TRANSFER_ENCODING") and not environ.get(
             "wsgi.input_terminated"
         ):
             return _plain(400)
-        try:
-            size = int(environ.get("CONTENT_LENGTH") or 0)
-        except ValueError:
+        size = environ.get("CONTENT_LENGTH") or "0"
+        if not re.fullmatch("[0-9]{1,18}", size):
             return _plain(400)
-        limit = self._ready.limit(method, target)
-        if not 0 <= size <= limit:
-            return _plain(413 if size > limit else 400)
+        size, limit = int(size), self._ready.limit(method, target)
+        if size > limit:
+            return _plain(413)
         ended = environ.get("wsgi.input_terminated") and not size
         body = environ["wsgi.input"].read(limit + 1 if ended else size)
         if len(body) != size and not ended:
@@ -95,6 +103,8 @@ class Application:
         ]
         if media := environ.get("CONTENT_TYPE"):
             headers.append(("content-type", media))
+        if not all(re.fullmatch(r"[\t -~]*", value) for _, value in headers):
+            return _plain(400)
         return self._ready.answer(method, target, headers, body)
 
 

@@ -30,9 +30,15 @@ SHAPE = (
 
 
 class Request:
-    """What a check may ask about a call. It has the headers and not the body."""
+    """What a check may ask about a call. It has the headers and not the body.
+
+    repeated names the headers that stand twice. Nobody can tell which one a proxy
+    acted on, so a call that is checked may have none.
+    """
 
     def __init__(self, method, path, headers):
+        names = [name.lower() for name, _ in headers]
+        self.repeated = {name for name in names if names.count(name) > 1}
         self.method, self.path = method, path
         self.headers = {name.lower(): value for name, value in headers}
         self.context, self.env = {}, {}
@@ -67,8 +73,8 @@ def _encoded(value):
 
 def _object(pairs):
     found = dict(pairs)
-    if len(found) != len(pairs):
-        raise ValueError("A name stands twice.")
+    if len(found) != len(pairs) or any("." in name for name in found):
+        raise ValueError("A name stands twice, or has a dot.")
     return found
 
 
@@ -82,8 +88,13 @@ def _document(body):
         text = body.decode("utf-8")
         if text[:1] == "\ufeff":
             raise ValueError("A byte order mark is no JSON.")
-        found = json.loads(text, object_pairs_hook=_object, parse_constant=constant)
-        if type(found) is not dict or any("." in name for name in found):
+        found = json.loads(
+            text,
+            object_pairs_hook=_object,
+            parse_constant=constant,
+            parse_int=_whole,
+        )
+        if type(found) is not dict:
             raise ValueError("Expected an object.")
         json.dumps(found, ensure_ascii=False).encode("utf-8")
     except (ValueError, RecursionError):
@@ -92,6 +103,11 @@ def _document(body):
         message = "JSON number is outside the supported range."
         raise _Refused(400, [issue_of("body", "", "invalid_json", message)])
     return found
+
+
+def _whole(text):
+    """Python stops at 4,300 digits, and no float holds even a tenth of that."""
+    return int(text) if len(text) <= 400 else float("inf")
 
 
 def _holds(value):
@@ -111,8 +127,8 @@ def _holds(value):
 class App:
     """The routes of a group, ready to answer."""
 
-    def __init__(self, group):
-        self.operations = operations(group)
+    def __init__(self, group, prefix=""):
+        self.operations, self.prefix = operations(group), prefix
         self.tree = {}
         for operation in self.operations:
             methods = self.tree.setdefault(operation.shape, {})
@@ -147,6 +163,9 @@ class App:
         """Return the status, the headers and the body."""
         path, mark, query = target.partition("?")
         method = method.lower()
+        request = Request(method.upper(), path, headers)
+        if "content-type" in request.repeated:
+            return 400, [], b""
         if path == "/openapi.json" and self.schema is not None:
             if method != "get":
                 return self._reply(405, allow="GET")
@@ -155,12 +174,12 @@ class App:
         if methods is None:
             other = path[:-1] if path.endswith("/") else path + "/"
             if other and self._match(other):
-                return 307, [("location", other + mark + query), _length(b"")], b""
+                place = "location", self.prefix + other + mark + query
+                return 307, [place, _length(b"")], b""
             return 404, [_length(b"")], b""
         operation = methods.get(method)
         if operation is None:
             return self._reply(405, allow=", ".join(sorted(methods)).upper())
-        request = Request(method.upper(), path, headers)
         try:
             status, data = self._run(operation, request, path, query, body)
         except _Refused as refused:
@@ -193,6 +212,9 @@ class App:
 
     def _run(self, operation, request, path, query, body):
         given = self._body(operation, request, body)
+        guarded = operation.checks or operation.confirm
+        if request.repeated if guarded else "authorization" in request.repeated:
+            raise _malformed()
         self._permit(operation, request)
         if operation.confirm and request.get_header(AGREED, "").lower() != "yes":
             issue = issue_of(

@@ -52,6 +52,7 @@ jobs:
           target/http-env/bin/python -I packages/tests/test_core.py
           target/http-env/bin/python -I packages/tests/test_http.py
           target/http-env/bin/python -I packages/tests/test_mcp.py
+          target/http-env/bin/python -I packages/tests/test_action.py
           for name in storage tui; do
             python -m venv target/$name-env
             target/$name-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-$name

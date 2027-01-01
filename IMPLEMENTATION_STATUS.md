@@ -29,12 +29,14 @@ and not to the function.
 
 **Shared core, Stage 3.** hug-http is complete on the core: several routes,
 permission, OpenAPI, a test client and ASGI or WSGI in a 61 KB install. It gives the same
-answers as hug-dev on 212 recorded requests. The [evidence](research/shared-core-stage-3.md)
+answers as hug-dev on 241 recorded requests. The [evidence](research/shared-core-stage-3.md)
 lists the few differences. hug-mcp offers several tools without the SDK of MCP, and
 its official client works with it. hug[tui] shows a function or a page
 in a terminal, and hug[storage] keeps records without any interface. Both moved out
 of hug-dev, which now depends on them, so each file has one owner. The older small
-builds are removed. Nobody has reviewed this stage.
+builds are removed. `hug.action` says that a function changes or deletes something,
+and every interface can ask before it runs. `hug.MCP(requires=)` guards a server. A
+first independent review found faults that are fixed since. It has not signed off.
 
 **31 December 2026 · [Terminal composition](docs/terminal-composition.md).**
 The curses host renders portable sessions with optional Textual embedding,

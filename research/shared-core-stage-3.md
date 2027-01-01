@@ -11,9 +11,9 @@ ASGI application. It uses the public names that exist already.
 
 | Gate | Result |
 | --- | --- |
-| API-only install at most 500 KB | 61 KB: hug 41,418 bytes and hug-http 19,152 |
+| API-only install at most 500 KB | 61 KB: hug 42,405 bytes and hug-http 19,152 |
 | No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
-| No change to the public HTTP contract | 212 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
+| No change to the public HTTP contract | 241 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
 | Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
 | Python versions | Package tests pass on 3.11, 3.12 and 3.14 |
 | A real server | A few requests each through uvicorn and gunicorn. No load test |
@@ -34,10 +34,11 @@ hug-dev and hug-http alone.
 - `/docs` and `/redoc` answer 404. The page is part of hug-dev.
 - An optional datetime in a body is described as text or null. hug-dev accepts
   null too, and its description leaves that out.
-- A Literal of integers works. hug-dev refuses it, which the corpus lists as open.
+- A Literal of integers works as an input. hug-dev refuses it, which the corpus lists as open.
 - A default beyond 64 bits works. hug-dev refuses to start.
 - Mistakes in a declaration name the route and the function, and use ValueError or
   TypeError.
+- A `type` alias works as a result type. hug-dev refuses it.
 - bytes results, TypedDict results, several paths for one route, async functions
   and everything else of hug-dev are refused with what to install or use.
 
@@ -59,7 +60,7 @@ standard input and output. It speaks JSON-RPC itself and needs no SDK.
 | Gate | Result |
 | --- | --- |
 | Several tools on the core | Yes, with the rules, messages and public results of the core |
-| Same answers as hug-dev with the SDK | 52 tool descriptions and 154 recorded calls are equal |
+| Same answers as hug-dev with the SDK | 52 tool descriptions and 165 recorded calls are equal |
 | A real client | The client of the official SDK lists and calls tools, and checks results against the schemas |
 | Same rules as every interface | 88 corpus cases and 7,200 random calls |
 | Size | 53 KB with the core |
@@ -72,7 +73,6 @@ With hug-dev but no SDK, `hug.MCP` is the one of hug-mcp when that is installed.
 - With `strict_input_validation` it says which argument is wrong. The SDK's check
   gives one general message.
 - It needs a type on each input, and a tool name of letters, digits, `.`, `-`, `_`.
-- It says when a tool result is a plain date. hug-dev fails for one without a type.
 - A float result that is not finite fails like any other, without its own message.
 - Resources, prompts, HTTP, sessions, timeouts and async functions are refused with
   what to install.
@@ -126,7 +126,7 @@ resources, templates, prompts, completions and mounted applications too.
 
 ## The core
 
-41,418 bytes of at most 50,000. `import hug` takes 0.6 ms on top of bare Python, as
+42,405 bytes of at most 50,000. `import hug` takes 0.6 ms on top of bare Python, as
 before.
 
 ## One owner for each file
@@ -136,6 +136,30 @@ hug-mcp, whose names hug-dev has in a fuller form. A test checks that no two of 
 folders have a module of the same name, except `hug.asgi` and `hug.wsgi`, where that is meant. The
 older hug-core, hug-http, hug-mcp and hug-tui builds are removed. So is their fast=
 setting for orjson. `hug.wsgi` keeps what their HTTP build had.
+
+## The first review
+
+An independent model read hug-http, hug-mcp, hug-tui and hug-storage and did not sign
+them off. All its findings were real, and each has a test or a recorded answer now.
+
+- A header that stood twice counted once, as the last one, so a proxy and a check could
+  each act on another value. A call with a check or a confirmation is refused when any
+  header stands twice. Two `Authorization` or `Content-Type` headers are always refused.
+- `hug.wsgi` under a prefix could take the prefix off twice, and had no answer for the
+  root of the mount. The path and the target as it was sent must now agree.
+- hug-mcp gave a function half of a surrogate pair as text. That is a wrong argument.
+- A redirect to the other slash left out the prefix.
+- Over MCP, the reason of `hug.Busy` and an `InvalidArguments` from inside a function
+  reached the client. The second also said that nothing had run.
+- A local time with an offset was published as it was, and a date, a path, a set or
+  an Enum of numbers without a declared type. These are withheld, as in hug-dev.
+- The schema was wrong for `Literal[True]`, a plain `set` and a `type` alias.
+- hug-storage accepted a whole number beyond any float. hug-http named a number of
+  5,000 digits a wrong object, and accepted dotted names inside one. `hug.wsgi` did
+  not check the method and the characters of headers.
+- A form could not empty a text that has a default, and hid a default such as `(a)`.
+- `hug check` did not see what a server uses of the SDK beyond the settings of
+  `hug.MCP`, nor `tui()` and `ui()` imported by name.
 
 ## Still open
 
@@ -156,4 +180,5 @@ setting for orjson. `hug.wsgi` keeps what their HTTP build had.
 ## Not tested
 
 Windows, macOS, ARM, Python 3.13, the changed CI workflows, and hug-http under load
-or behind a proxy. A screen reader or another terminal than xterm. Nobody has reviewed this stage.
+or behind a proxy. A screen reader or another terminal than xterm. The changes after the first review
+are not reviewed yet.

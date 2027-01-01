@@ -19,6 +19,8 @@ from ._record import _read
 
 _DEPTH = 64
 _PLAIN = {bool, int, float, str, date, time, datetime, Path}
+# What needs no declared type to be understood.
+_CLEAR = {bool, int, float, str}
 
 
 def _wrong(where, problem):
@@ -39,23 +41,31 @@ def _scalar(value, where):
             value.encode("utf-8")
         except UnicodeEncodeError:
             raise _wrong(where, "expected valid Unicode text") from None
+    if kind is time and (value.tzinfo is not None or value.fold):
+        raise _wrong(where, "expected a local time without an offset")
     if kind in (date, time, datetime):
         return value.isoformat()
     return str(value) if isinstance(value, Path) else value
 
 
 def _any(value, where, depth):
-    """Without a type the value itself says what is public."""
+    """Without a type the value itself says what is public.
+
+    A date, a local time, a path and a set need a declared type, which tells the
+    caller how to read them.
+    """
     kind = type(value)
-    if value is None or kind in _PLAIN or isinstance(value, Path):
+    if value is None or kind in _CLEAR:
+        return _scalar(value, where)
+    if kind is datetime and value.utcoffset() is not None:
         return _scalar(value, where)
     if depth > _DEPTH:
         raise _wrong(where, "the result is nested too deeply")
-    if kind in (list, tuple, set):
+    if kind in (list, tuple):
         return [_any(v, f"{where}[{i}]", depth + 1) for i, v in enumerate(value)]
     if kind is dict:
         return _mapping(_any, value, where, depth)
-    if isinstance(value, Enum):
+    if isinstance(value, Enum) and isinstance(value.value, str):
         return _any(value.value, where, depth + 1)
     if kind is Page:
         return {
@@ -140,6 +150,10 @@ def _exactly(kind):
 
 
 def _choice(choices):
+    if {type(choice) for choice in choices} not in ({str}, {int}, {bool}):
+        raise TypeError(
+            "Use one kind of Literal choices: text, whole numbers or a bool."
+        )
     known = [(type(choice), choice) for choice in choices]
 
     def show(value, where, depth):
@@ -151,6 +165,9 @@ def _choice(choices):
 
 
 def _member(kind):
+    if not all(isinstance(member.value, str) for member in kind):
+        raise TypeError("Use an Enum with text as its values.")
+
     def show(value, where, depth):
         if type(value) is not kind:
             raise _wrong(where, f"expected {kind.__name__}")

@@ -10,7 +10,7 @@ import json
 import sys
 from contextlib import redirect_stderr
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -177,6 +177,16 @@ CALLS = [
     *result("refusal", str, PermissionError("private")),
     *result("busy", str, hug.Busy()),
     *result("public", str, hug.MCP.Error("Public.")),
+    *result("busy_reason", str, hug.Busy("private")),
+    *result("too_late", str, hug.MCP.InvalidArguments("private")),
+    *result("time_aware", time, time(3, tzinfo=UTC)),
+    *result("any_local", Any, datetime(2027, 1, 2, 3)),
+    *result("any_aware", Any, datetime(2027, 1, 2, 3, tzinfo=UTC)),
+    *result("any_date", Any, date(2027, 1, 2)),
+    *result("true", Literal[True], True),
+    *result("plain_set", set, {1}),
+    *kind("text", str, "\ud800", "a\udc00b"),
+    *kind("texts", list[str], ["\ud800"]),
     *result("unknown_field", str, hug.InputError("zz", "Bad.")),
 ]
 
