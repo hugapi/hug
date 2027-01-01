@@ -1,1 +1,1 @@
-from _hug_dev.terminal_interop import *
+from _hug_tui.public.terminal_interop import *

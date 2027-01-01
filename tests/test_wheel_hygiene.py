@@ -70,7 +70,8 @@ class WheelHygiene(unittest.TestCase):
             CHECK["distribution"](self.root)
         source.write_bytes(b"source")
         others = [
-            self.root / f"{n}-3.0.0a1-py3-none-any.whl" for n in ("hug", "hug_cli")
+            self.root / f"{n}-3.0.0a1-py3-none-any.whl"
+            for n in ("hug", "hug_cli", "hug_storage", "hug_tui")
         ]
         with self.assertRaises(FileNotFoundError):
             CHECK["distribution"](self.root)

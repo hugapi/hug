@@ -23,6 +23,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 
+# What hug[dev] installs.
+FULL = {"hug", *(f"hug-{n}" for n in ["cli", "http", "mcp", "storage", "tui", "dev"])}
+
 # For each packaged example: what an installation has besides the example, and a
 # check in its own environment.
 ALONE = {
@@ -47,12 +50,12 @@ ALONE = {
         ),
     ),
     "inventory": (
-        {"hug", "hug-cli", "hug-dev"},
+        FULL,
         ROOT / "tests/check_inventory_cli.py",
     ),
-    "instrument/wheel": ({"hug", "hug-cli", "hug-dev"}, "import hug_meter\n"),
-    "terminal_lab/wheel": ({"hug", "hug-cli", "hug-dev"}, "import field_meter\n"),
-    "unique/plugins": ({"hug", "hug-cli", "hug-dev"}, "import ledger_stamp\n"),
+    "instrument/wheel": (FULL, "import hug_meter\n"),
+    "terminal_lab/wheel": (FULL, "import field_meter\n"),
+    "unique/plugins": (FULL, "import ledger_stamp\n"),
 }
 
 # What these need beyond hug[dev]. Each README or file says so.

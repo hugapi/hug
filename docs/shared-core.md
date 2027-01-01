@@ -149,7 +149,8 @@ def order(number: int, full: bool = False) -> Order: ...
 app = Application(api, host="shop.example", scheme="https", concurrency=4)
 ```
 
-Run it with `uvicorn orders:app`. `GET /openapi.json` describes every route, and
+Run it with `uvicorn orders:app`. For a WSGI server such as gunicorn, import
+`Application` from `hug.wsgi` and leave out `concurrency`. `GET /openapi.json` describes every route, and
 so does `api.openapi()`. Path parameters stand in the path. GET and DELETE read
 the other inputs from the query. POST, PUT and PATCH take a JSON object or a form,
 and the query too. A caller gets every mistake at once:
@@ -214,6 +215,60 @@ These answer as they do with `hug[mcp-sdk]`, which adds resources, prompts, HTTP
 progress and async functions. Without it each of them says what to install. A
 server has no permission of its own here. Whoever can start it can use it.
 
+## Show functions in a terminal
+
+`hug[tui]` shows a function as a form, or a page that you compose. It is pure Python
+and needs curses, which Windows does not have.
+
+```python
+import hug
+
+hug.tui.form(quote)
+```
+
+Tab moves, Enter edits or submits and `q` leaves. Each input shows its default and
+what it asks for. Nothing runs before you submit, and a mistake says what to correct.
+A password stays hidden. What the function prints is not shown.
+
+```python
+from hug import ui
+
+
+@ui.page("/", state=list)
+def page(items):
+    return ui.column(
+        ui.display(f"Added {len(items)}" if items else "Empty"),
+        ui.button("Add", items.append, 1, key="add"),
+    )
+
+
+hug.tui.run(page)
+```
+
+Without a terminal both raise RuntimeError before they change anything. Test a page
+with `hug.tui.View(ui.session(page))` and its `frame(width, height)` and `key(name)`.
+[Terminal composition](terminal-composition.md) covers the rest. Forms inside a page,
+`@hug.tui()` and web elements need `hug[dev]`.
+
+## Keep records
+
+`hug[storage]` keeps dataclasses in SQLite under the same rules, and brings no
+interface.
+
+```python
+@dataclass
+class Order:
+    item: Annotated[str, hug.Length(max=40)]
+    units: Annotated[int, hug.Range(ge=1)] = 1
+
+
+orders = hug.store.sqlite("orders.sqlite3").collection("orders", Order)
+number = orders.add(Order("tea", 3))
+```
+
+A record that breaks a rule is not saved, whoever calls. `orders.recent()` returns a
+`hug.Page`, which HTTP gives as `items` and `next_cursor`. See [records](records.md).
+
 ## Say what you ship
 
 List the interface in your dependencies, and nothing you do not use:
@@ -222,8 +277,10 @@ List the interface in your dependencies, and nothing you do not use:
 | --- | --- |
 | Rules, examples, `hug.local` | `hug` |
 | `hug.Command`, `group.cli`, `group.main` | `hug[cli]` |
-| `group.get` and the like, `group.openapi`, `hug.TestClient`, `hug.asgi` | `hug[http]` |
-| Anything else, such as `hug.get`, `hug.store` or `hug.ui` | `hug[dev]` |
+| `group.get` and the like, `group.openapi`, `hug.TestClient`, `hug.asgi`, `hug.wsgi` | `hug[http]` |
+| `hug.tui.form`, `hug.tui.run` and pages with `hug.ui` | `hug[tui]` |
+| `hug.store`, `hug.Reference`, `hug.Unique` | `hug[storage]` |
+| Anything else, such as `hug.get` or `hug.table` | `hug[dev]` |
 | Tools with `hug.MCP`, and `hug.MCPClient` in tests | `hug[mcp]` |
 | `hug.mcp`, and resources, prompts, HTTP or sessions of MCP | `hug[mcp-sdk]` |
 
@@ -307,12 +364,13 @@ a command needs has moved.
 | Groups: names, groups inside groups, description, version, tags | CLI, HTTP, MCP | In the core |
 | Permission for a group or one entry, without knowing the caller | CLI, HTTP, MCP, terminal | In the core. Only True allows |
 | Public form of a result: records without private fields, dates, enums | HTTP, MCP | In the core |
-| Records as input, lists of records, files, streams | HTTP, MCP, terminal, storage | Stage 3. An input or result of its own kind, with the same rules on its fields |
-| Headings, text, tables, images, links, pages of results | CLI, HTTP, MCP, terminal | Stage 3. Plain data with a fallback in text. No layout |
-| Whether a call reads, changes or deletes, and needs confirmation | CLI, HTTP, MCP, terminal | Stage 3. Stated once by the author and never guessed. Unstated stays unstated |
-| Permission that needs the request or the signed-in person | HTTP, MCP, terminal | Stage 3. hug-cli refuses a check that takes arguments |
-| Values the host supplies, such as the signed-in person | HTTP, MCP, terminal | Stage 3. Left out of the description of inputs |
-| Progress | CLI, MCP, terminal | Stage 3 |
+| Records as input, lists of records, files, streams | HTTP, MCP, terminal, storage | Designed, not moved. A result may be a record. An input may not, without hug-dev |
+| Pages of results: `hug.Page` | HTTP, MCP, storage | In the core |
+| Headings, text, tables, images, links | CLI, HTTP, MCP, terminal | Designed, not moved. Plain data with a fallback in text. No layout |
+| Whether a call reads, changes or deletes, and needs confirmation | CLI, HTTP, MCP, terminal | Designed, not moved. Stated once by the author and never guessed. Unstated stays unstated |
+| Permission that needs the request or the signed-in person | HTTP, MCP, terminal | hug-http gives `request`. hug-cli refuses a check that takes arguments |
+| Values the host supplies, such as the signed-in person | HTTP, MCP, terminal | Designed, not moved. Left out of the description of inputs |
+| Progress | CLI, MCP, terminal | Designed, not moved |
 | Flags, sections, exit status | CLI only | Stays in hug-cli |
 | Routes, status codes, login, styling, storage | One interface | Stays out |
 

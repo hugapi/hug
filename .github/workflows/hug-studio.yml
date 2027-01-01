@@ -84,7 +84,7 @@ jobs:
         run: python -IB -m unittest discover -s designer/tests -p test_trials.py -v
       - name: Build hug and stage the editor source archive from the tested commit
         run: |
-          python -IB -m pip wheel --no-index --no-deps --no-build-isolation --no-cache-dir --wheel-dir designer/wheelhouse packages/core packages/cli .
+          python -IB -m pip wheel --no-index --no-deps --no-build-isolation --no-cache-dir --wheel-dir designer/wheelhouse packages/core packages/cli packages/storage packages/tui .
           python -IB designer/tools/source.py HEAD --outdir designer/artifacts/source
       - name: Build the editor wheel from its source archive
         env:

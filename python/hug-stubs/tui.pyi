@@ -1,1 +1,1 @@
-from _hug_dev.tui import *
+from _hug_tui.public.tui import *

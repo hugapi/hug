@@ -31,6 +31,12 @@ class SmallPackages(unittest.TestCase):
     def test_mcp(self):
         self.check("test_mcp.py")
 
+    def test_storage(self):
+        self.check("test_storage.py")
+
+    def test_tui(self):
+        self.check("test_tui.py")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,7 +26,10 @@ class Standalone(unittest.TestCase):
             archive.writestr(
                 "never.pth", 'import pathlib; pathlib.Path("imported").touch()'
             )
-        others = [self.root / f"{n}-1-py3-none-any.whl" for n in ("hug_cli", "hug_dev")]
+        others = [
+            self.root / f"{n}-1-py3-none-any.whl"
+            for n in ("hug_cli", "hug_storage", "hug_tui", "hug_dev")
+        ]
         for path in others:
             path.write_bytes(self.wheel.read_bytes())
         self.wheels = [self.wheel, *others]

@@ -78,7 +78,10 @@ class PairedInstall(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         core = root / "hug_dev-3-cp311-abi3-linux_x86_64.whl"
         studio = root / "hug_studio-1-py3-none-linux_x86_64.whl"
-        pure = [root / f"{name}-3-py3-none-any.whl" for name in ("hug", "hug_cli")]
+        pure = [
+            root / f"{name}-3-py3-none-any.whl"
+            for name in ("hug", "hug_cli", "hug_storage", "hug_tui")
+        ]
         for wheel in (core, *pure, studio):
             wheel.write_bytes(wheel.name.encode())
         report = {

@@ -1,0 +1,10 @@
+BEGIN TRANSACTION;
+CREATE TABLE hug_collections (name TEXT PRIMARY KEY, definition TEXT NOT NULL);
+INSERT INTO "hug_collections" VALUES('projects','{"archived": "bool", "owner": "str", "title": {"type": "str", "unique": "exact"}}');
+INSERT INTO "hug_collections" VALUES('orders','{"at": "time", "day": "date", "kind": {"choices": ["cold", "hot"], "type": "enum"}, "lines": {"type": "list", "value": {"count": "int", "sku": "str"}}, "made": "datetime", "minutes": "duration:minutes", "name": "str", "project": {"owner": null, "reference": "projects", "source_owner": null, "type": "int?"}, "reason": "str?", "size": {"choices": ["l", "s"], "type": "literal"}, "tags": {"type": "list", "value": "str"}, "urgent": "bool", "weight": "float"}');
+CREATE TABLE hug_records (id INTEGER PRIMARY KEY, collection TEXT NOT NULL, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
+INSERT INTO "hug_records" VALUES(1,'projects','{"archived": false, "owner": "ada", "title": "Garden \u00e9"}',1);
+INSERT INTO "hug_records" VALUES(2,'orders','{"at": "09:30:00", "day": "2027-01-02", "kind": "hot", "lines": [{"count": 2, "sku": "x"}], "made": "2027-01-02T03:04:05+00:00", "minutes": 5, "name": "tea", "project": 1, "reason": null, "size": "s", "tags": ["a"], "urgent": false, "weight": 2.5}',1);
+INSERT INTO "hug_records" VALUES(3,'orders','{"at": "09:30:00", "day": "2027-01-02", "kind": "cold", "lines": [], "made": "2027-01-02T03:04:05+00:00", "minutes": 5, "name": "ice", "project": null, "reason": "It melts.", "size": "l", "tags": [], "urgent": true, "weight": 1.0}',2);
+CREATE INDEX hug_recent ON hug_records(collection, id);
+COMMIT;

@@ -799,7 +799,7 @@ print(*(set({heavy}) & (set(sys.modules) - before)))
         if find_spec("_hug_dev"):
             self.assertTrue(callable(hug.post))
         else:
-            for name in ("post", "store"):
+            for name in ("post", "table"):
                 with self.assertRaisesRegex(ImportError, r'"hug\[dev\]"'):
                     getattr(hug, name)
 

@@ -9,7 +9,6 @@ import inspect
 import io
 import json
 import re
-import subprocess
 import sys
 import types
 from contextlib import redirect_stderr, redirect_stdout
@@ -315,88 +314,6 @@ class Managed(Adapter):
         return Outcome("ok", value)
 
 
-class SmallHttp(Adapter):
-    name = "hug-http"
-
-    def bind(self, function):
-        import hug_http
-
-        return hug_http.application(function, authorize=lambda environ: True)
-
-    @staticmethod
-    def request(app, method, path, body=b""):
-        status = []
-        environ = {
-            "REQUEST_METHOD": method,
-            "PATH_INFO": path,
-            "CONTENT_TYPE": "application/json",
-            "CONTENT_LENGTH": str(len(body)),
-            "wsgi.input": io.BytesIO(body),
-        }
-        data = b"".join(app(environ, lambda line, headers: status.append(line)))
-        return int(status[0].split()[0]), json.loads(data)
-
-    def call(self, bound, function, case):
-        body = json.dumps(case.inputs).encode()
-        status, data = self.request(bound, "POST", "/", body)
-        if status == 200:
-            return Outcome("ok", data["result"])
-        assert status == 422, (status, data)
-        field = data["error"].partition(":")[0] if ":" in data["error"] else None
-        return Outcome("rejected", field, data["error"])
-
-
-class SmallMcp(Adapter):
-    """One subprocess per call, because hug-mcp owns both standard streams."""
-
-    name = "hug-mcp"
-
-    def bind(self, function):
-        from hug_core.binding import Binding
-
-        return Binding(function)  # The same check hug_mcp.serve makes first.
-
-    def exchange(self, case, *requests):
-        frames = [
-            (
-                "initialize",
-                {
-                    "protocolVersion": "2025-06-18",
-                    "capabilities": {},
-                    "clientInfo": {"name": "corpus", "version": "1"},
-                },
-            ),
-            ("notifications/initialized", {}),
-            *requests,
-        ]
-        text = ""
-        for index, (method, params) in enumerate(frames):
-            frame = {"jsonrpc": "2.0", "method": method, "params": params}
-            if not method.startswith("notifications/"):
-                frame["id"] = index
-            text += json.dumps(frame) + "\n"
-        result = subprocess.run(
-            [sys.executable, "-I", __file__, case.module, case.function],
-            input=text,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=30,
-        )
-        # The other process reports what really ran. An error may come after.
-        self.modules[case.module].CALLS.extend(json.loads(result.stderr))
-        return [json.loads(line)["result"] for line in result.stdout.splitlines()][1:]
-
-    def call(self, bound, function, case):
-        request = {"name": case.function, "arguments": case.inputs}
-        (result,) = self.exchange(case, ("tools/call", request))
-        text = result["content"][0]["text"]
-        if not result["isError"]:
-            return Outcome("ok", text if bound.output is str else json.loads(text))
-        field = text.partition(":")[0] if ":" in text else None
-        return Outcome("rejected", field, text)
-
-
 class Core(Adapter):
     """The shared core through hug.local, with Python values."""
 
@@ -451,37 +368,12 @@ class SavedCommand(Command):
 
 
 FULL = (Native, Http, Mcp, Managed)
-SMALL = (SmallHttp, SmallMcp)
 SHARED = (Core, CoreJson, Command, SavedCommand, HttpAlone, McpAlone)
-ADAPTERS = {item.name: item for item in (*FULL, *SMALL, *SHARED)}
-FIXED = ("hug-http", "hug-mcp")  # Closed scalar contracts, too narrow to fuzz.
+ADAPTERS = {item.name: item for item in (*FULL, *SHARED)}
 
 
 def implementation(adapter):
     """Load the names an adapter needs."""
     import importlib
 
-    try:
-        return importlib.import_module("hug")
-    except ModuleNotFoundError as error:
-        if error.name != "hug" or adapter not in SMALL:
-            raise
-    # These packages have no Option of their own, so borrow inert markers.
-    return markers()
-
-
-def markers():
-    module = types.ModuleType("hug")
-    module.Option = module.Argument = lambda *args, **settings: None
-    return module
-
-
-if __name__ == "__main__":
-    from hug_mcp import serve
-
-    module = load(sys.argv[1], implementation(SmallMcp))
-    errors = sys.stderr
-    try:
-        serve(getattr(module, sys.argv[2]), authorize=lambda: True)
-    finally:
-        print(json.dumps(module.CALLS), file=errors)
+    return importlib.import_module("hug")

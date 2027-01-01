@@ -176,7 +176,9 @@ def local_dump(schema, context):
 
 def _read_field(value, key, path):
     """Only read stored values. Never cause a lazy ORM load or call a getter."""
-    from ._projection import ProjectionError, _read
+    from hug._record import _read
+
+    from ._projection import ProjectionError
 
     if type(value) in (dict, OrderedDict):
         if key in value:
@@ -197,7 +199,9 @@ def _read_field(value, key, path):
 def plan(schema, *, output):
     from marshmallow import fields, missing, validate
 
-    from ._projection import ProjectionError, _scalar
+    from hug._record import _scalar
+
+    from ._projection import ProjectionError
 
     kinds = {
         fields.String: (str, "string"),

@@ -14,6 +14,8 @@ from math import isfinite
 from pathlib import Path
 
 from ._check import GuaranteeError, _reader
+from ._page import Page
+from ._record import _read
 
 _DEPTH = 64
 _PLAIN = {bool, int, float, str, date, time, datetime, Path}
@@ -55,10 +57,15 @@ def _any(value, where, depth):
         return _mapping(_any, value, where, depth)
     if isinstance(value, Enum):
         return _any(value.value, where, depth + 1)
+    if kind is Page:
+        return {
+            "items": _any(value.items, f"{where}.items", depth + 1),
+            "next_cursor": value.next_cursor,
+        }
     if dataclasses.is_dataclass(kind):
         return {
             field.name: _any(
-                getattr(value, field.name), f"{where}.{field.name}", depth + 1
+                _read(value, field.name, where), f"{where}.{field.name}", depth + 1
             )
             for field in dataclasses.fields(value)
             if field.name[0] != "_"
@@ -97,6 +104,8 @@ def _build(hint, records):
     if isinstance(hint, type) and hint in _PLAIN:
         return _exactly(hint)
     origin, parts = typing.get_origin(hint), typing.get_args(hint)
+    if hint is Page or origin is Page:
+        return _part(_build(parts[0], records) if parts else _any)
     if origin is typing.Literal:
         return _choice(parts)
     if origin in (typing.Union, types.UnionType):
@@ -205,6 +214,21 @@ def _container(kind, item):
     return show
 
 
+def _part(item):
+    def show(value, where, depth):
+        if type(value) is not Page:
+            raise _wrong(where, "expected a hug.Page")
+        return {
+            "items": [
+                item(v, f"{where}.items[{i}]", depth + 1)
+                for i, v in enumerate(value.items)
+            ],
+            "next_cursor": value.next_cursor,
+        }
+
+    return show
+
+
 def _fixed(items):
     def show(value, where, depth):
         if type(value) is not tuple or len(value) != len(items):
@@ -239,7 +263,7 @@ def _record(kind, records):
         if depth > _DEPTH:
             raise _wrong(where, "the result is nested too deeply")
         return {
-            name: one(getattr(value, name), f"{where}.{name}", depth + 1)
+            name: one(_read(value, name, where), f"{where}.{name}", depth + 1)
             for name, one in shows.items()
         }
 

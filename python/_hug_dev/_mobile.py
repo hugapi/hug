@@ -125,12 +125,22 @@ def build(args):
     try:
         # The native toolchain and Rust checkout are trusted build inputs.
         # Match the selector, runtime and framework Python to the wheel.
+        import _hug_storage
+        import _hug_tui
+
         import _hug_cli
         import hug
 
         pairs = (
             (root / "packages/core/hug", Path(hug.__file__).parent),
-            (root / "packages/cli/_hug_cli", Path(_hug_cli.__file__).parent),
+            *(
+                (root / f"packages/{name}/_hug_{name}", Path(part.__file__).parent)
+                for name, part in (
+                    ("cli", _hug_cli),
+                    ("storage", _hug_storage),
+                    ("tui", _hug_tui),
+                )
+            ),
             (root / "python/_hug_dev", Path(__file__).parent),
         )
         bridge = Path(_app_session.__file__)

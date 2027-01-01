@@ -72,7 +72,7 @@ class LocalRoutes(unittest.TestCase):
             "runtime": self.root / "runtime",
             "wheels": [
                 self.root / f"{n}-1-py3-none-any.whl"
-                for n in ("hug", "hug_cli", "hug_dev")
+                for n in ("hug", "hug_cli", "hug_storage", "hug_tui", "hug_dev")
             ],
             "actions": set(POST),
             "feeds": set(GET),

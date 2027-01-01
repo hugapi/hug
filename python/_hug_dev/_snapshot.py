@@ -14,12 +14,14 @@ from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 from uuid import UUID
 
-from ._components import Page
-from ._invariants import bounds, control, requirements, result_bounds
+from hug._page import Page
+
+from ._invariants import control, requirements
 from ._lifespan import registered
 from ._models import is_model, wire_name
 from ._postconditions import guarantees
 from ._projection import _public_hints, _selection, planning
+from ._record_rules import bounds, result_bounds
 from ._registry import prepare_site, with_automatic_heads
 from ._signatures import signature as resolved_signature
 
@@ -68,7 +70,7 @@ def _shape(
 
     def visit(hint, selected=None, parents=(), prefix=""):
         nonlocal remaining
-        from ._invariants import normalize_optional
+        from ._record_rules import normalize_optional
 
         hint = normalize_optional(hint)
         remaining -= 1

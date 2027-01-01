@@ -38,7 +38,7 @@ class InstalledPackageTests(unittest.TestCase):
         version = _native.version()
         self.assertEqual(version, _worker._VERSION)
         self.assertEqual(_native.PROTOCOL, _worker._PROTOCOL)
-        for name in ("hug", "hug-cli", "hug-dev"):
+        for name in ("hug", "hug-cli", "hug-storage", "hug-tui", "hug-dev"):
             self.assertEqual(
                 importlib.metadata.version(name), version.replace("-alpha.", "a")
             )

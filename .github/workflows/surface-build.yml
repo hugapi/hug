@@ -48,7 +48,7 @@ jobs:
         run: |
           rustup toolchain install 1.100.0 --profile minimal
           rustup default 1.100.0
-          python -m pip install ./packages/core ./packages/cli .
+          python -m pip install ./packages/core ./packages/cli ./packages/storage ./packages/tui .
       - if: matrix.target != 'web'
         shell: bash
         run: |

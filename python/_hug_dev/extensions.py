@@ -945,7 +945,9 @@ def interface_signature(function):
 
 def record_fields(record):
     """Declared public fields only. Never evaluate private annotations."""
-    from ._projection import _plain_fields, _public_hints
+    from hug._record import _plain_fields
+
+    from ._projection import _public_hints
 
     hints = dict(_public_hints(record, record.__name__, None))
     _plain_fields(record, hints)
@@ -954,7 +956,7 @@ def record_fields(record):
 
 def field_reader(record):
     """Compile a public projection once, checking every live value statically."""
-    from ._projection import _read
+    from hug._record import _read
 
     public = record_fields(record)
 

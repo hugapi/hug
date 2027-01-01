@@ -15,18 +15,21 @@ use std::{
 /// Names an application with only the core and hug-cli can use. The tables
 /// repeat those of the core, hug-cli and `_registry.py`. tests/test_declared_needs.py
 /// compares them.
-const CORE: &str = "Busy Duration Email Entry Group GuaranteeError InputError Length NonEmpty \
+const CORE: &str =
+    "Busy Duration Email Entry Group GuaranteeError InputError Length NonEmpty Page \
 Prepared Range RuleError describe ensure example local not_before prepare require required_if \
 requires_positive";
 const CLI: &str = "Argument Command Option run_saved";
-const HTTP: &str = "TestClient asgi";
+const HTTP: &str = "TestClient asgi wsgi";
+const STORAGE: &str = "Reference Unique store";
+const TUI: &str = "tui ui";
 const MCP: &str = "MCP MCPClient";
 /// What hug.MCP takes from hug-mcp. Any other setting needs the SDK of MCP.
 const MCP_SETTINGS: &str = "instructions name strict_input_validation version";
 const DEV: &str = "Abort BackgroundTasks BinaryInput BinaryOutput CLI CliRunner CommandError \
-EffectError Exit File FileResponse MissingParameter Page ParameterConflict Post \
-PydanticDatetime Reference Response ServerSentEvent TextAppend TextArea \
-TextExclusive TextInput TextOutput UNSET Unique UnknownOption UploadFile UsageError \
+EffectError Exit File FileResponse MissingParameter ParameterConflict Post \
+PydanticDatetime Response ServerSentEvent TextAppend TextArea \
+TextExclusive TextInput TextOutput UNSET UnknownOption UploadFile UsageError \
 add_middleware argument assets auth authentication bind bounds call cli collection column \
 commands component config_dir confirm console context_factory count debug \
 default_input_format default_output_format delete delete_context directive directives docs \
@@ -36,7 +39,7 @@ markdown middleware middleware_class mount not_found openapi openapi_for_python_
 option options output_format page parse patch post preview preview_image preview_table \
 progress progressbar prompt prompts provider put pwa redirect refresh reqresp_middleware \
 request_middleware response_middleware route row run schedule sink site startup static \
-store stream style surface table test text tui type types ui use version_diff web";
+stream style surface table test text type types use version_diff web";
 const GROUP_CLI: &str = "cli complete main";
 const GROUP_HTTP: &str = "delete get head openapi options patch post put route";
 const GROUP_DEV: &str = "lifespan stream";
@@ -75,6 +78,10 @@ fn extra(name: &str) -> Option<&'static str> {
         Some("http")
     } else if has(MCP, name) {
         Some("mcp")
+    } else if has(STORAGE, name) {
+        Some("storage")
+    } else if has(TUI, name) {
+        Some("tui")
     } else if name == "mcp" {
         Some("mcp-sdk")
     } else if has(DEV, name) {
@@ -83,6 +90,9 @@ fn extra(name: &str) -> Option<&'static str> {
         None // A misspelled or unknown name is not a packaging question.
     }
 }
+
+/// Every part that hug[dev] brings beside hug-dev.
+const ALL: [&str; 5] = ["cli", "http", "mcp", "storage", "tui"];
 
 pub(super) struct Need {
     pub(super) extra: &'static str,
@@ -180,6 +190,10 @@ impl Uses {
             .as_attribute_expr()
             .filter(|attribute| self.is_group(&attribute.value))
             .map(|attribute| attribute.attr.as_str());
+        // Called, these register a function for hug-dev. Used, they are a terminal.
+        if let Some(name @ ("tui" | "ui")) = self.public(&call.func) {
+            self.need(Some("dev"), format!("hug.{name}()"), call.range());
+        }
         if self.public(&call.func) == Some("MCP") {
             for keyword in &call.arguments.keywords {
                 let name = keyword.arg.as_deref().unwrap_or_default();
@@ -516,11 +530,17 @@ impl Declared {
                             "cli" => drop(extras.insert("cli")),
                             "http" => drop(extras.insert("http")),
                             "mcp" => drop(extras.insert("mcp")),
+                            "storage" => drop(extras.insert("storage")),
+                            "tui" => drop(extras.insert("tui")),
                             "mcp-sdk" | "everything" | "all" => {
-                                extras.extend(["cli", "http", "dev", "mcp", "mcp-sdk"]);
+                                extras.extend(ALL);
+                                extras.extend(["dev", "mcp-sdk"]);
                             }
                             // Every other extra adds one part to the full toolkit.
-                            _ => extras.extend(["cli", "http", "dev"]),
+                            _ => {
+                                extras.extend(ALL);
+                                extras.insert("dev");
+                            }
                         }
                     }
                 }
@@ -528,9 +548,9 @@ impl Declared {
                     found = true;
                     extras.insert("cli");
                 }
-                "hug-mcp" => {
+                name @ ("hug-mcp" | "hug-storage" | "hug-tui") => {
                     found = true;
-                    extras.insert("mcp");
+                    extras.extend(ALL.iter().filter(|e| name.strip_prefix("hug-") == Some(e)));
                 }
                 "hug-http" => {
                     found = true;
@@ -538,7 +558,7 @@ impl Declared {
                 }
                 "hug-dev" => {
                     found = true;
-                    extras.extend(["cli", "http", "dev"]);
+                    extras.extend(["cli", "http", "storage", "tui", "dev"]);
                 }
                 "mcp" => protocol = true,
                 _ => {}
@@ -616,9 +636,9 @@ impl Declared {
         needs.retain(|need| !self.extras.contains(need.extra) && seen.insert(need.extra));
         // hug[mcp-sdk] brings hug[dev], which has what hug[cli] and hug[http] have.
         let covered: &[&str] = if seen.contains("mcp-sdk") {
-            &["cli", "http", "mcp", "dev"]
+            &["cli", "http", "mcp", "storage", "tui", "dev"]
         } else if seen.contains("dev") {
-            &["cli", "http"]
+            &["cli", "http", "mcp", "storage", "tui"]
         } else {
             &[]
         };

@@ -15,8 +15,10 @@ license-files = ["LICENSE"]
 cli = ["hug-cli==3.0.0a3"]
 http = ["hug-http==3.0.0a3"]
 mcp = ["hug-mcp==3.0.0a3"]
+storage = ["hug-storage==3.0.0a3"]
+tui = ["hug-tui==3.0.0a3"]
 # The full toolkit. Each extra below it adds one more part.
-dev = ["hug-dev==3.0.0a3"]
+dev = ["hug-dev==3.0.0a3", "hug-http==3.0.0a3", "hug-mcp==3.0.0a3"]
 graphql = ["hug[dev]", "hug-graphql==0.1.0a2"]
 tasks = ["hug[dev]", "hug-tasks==0.1.0a2"]
 app = ["hug[dev]", "hug-flutter==0.1.0a2"]
@@ -36,7 +38,7 @@ sites = [
 browser = ["hug[dev]", "playwright>=1.49"]
 # Everything of MCP, with its SDK: resources, prompts, sessions and HTTP.
 mcp-sdk = ["hug[dev]", "mcp>=1.30,<2", "packaging>=24.2", "docstring-parser>=0.17,<1"]
-everything = ["hug[cli,http,mcp,mcp-sdk,graphql,tasks,app,aws,studio,scripts,sites,browser]"]
+everything = ["hug[cli,http,mcp,tui,storage,mcp-sdk,graphql,tasks,app,aws,studio,scripts,sites,browser]"]
 all = ["hug[everything]"]
 
 [tool.hatch.build.targets.wheel]

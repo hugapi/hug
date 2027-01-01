@@ -21,6 +21,7 @@ _CORE = {
     "InputError": "_errors",
     "Length": "_rules",
     "NonEmpty": "_rules",
+    "Page": "_page",
     "Prepared": "_check",
     "Range": "_rules",
     "RuleError": "_check",
@@ -42,15 +43,28 @@ _INTERFACES = {
     "Command": "_hug_cli",
     "Option": "_hug_cli",
     "run_saved": "_hug_cli",
+    "Reference": "_hug_storage",
+    "Unique": "_hug_storage",
+    "store": "_hug_storage",
+    "tui": "_hug_tui",
+    "ui": "_hug_tui",
+}
+# The module of each name of hug-storage and hug-tui. These join this package.
+_JOINED = {
+    "Reference": "_references",
+    "Unique": "_unique",
+    "store": "store",
+    "tui": "tui",
+    "ui": "_ui",
 }
 
 # What hug-dev adds. It keeps the table of owners and gives the values. These are
 # the names only, to say what to install. They include names of Hug 2.
 _DEV = """
 Abort BackgroundTasks BinaryInput BinaryOutput CLI CliRunner CommandError
-EffectError Exit File FileResponse MissingParameter Page
-ParameterConflict Post PydanticDatetime Reference Response ServerSentEvent
-TextAppend TextArea TextExclusive TextInput TextOutput UNSET Unique
+EffectError Exit File FileResponse MissingParameter
+ParameterConflict Post PydanticDatetime Response ServerSentEvent
+TextAppend TextArea TextExclusive TextInput TextOutput UNSET
 UnknownOption UploadFile UsageError add_middleware argument assets auth
 authentication bind bounds call cli collection column commands component config_dir
 confirm console context_factory count debug default_input_format
@@ -61,8 +75,8 @@ middleware middleware_class mount not_found openapi openapi_for_python_client op
 options output_format page parse patch post preview preview_image preview_table
 progress progressbar prompt prompts provider put pwa redirect refresh
 reqresp_middleware request_middleware response_middleware route row run schedule
-sink site startup static store stream style surface table test text tui type types
-ui use version_diff web
+sink site startup static stream style surface table test text type types
+use version_diff web
 """
 
 if TYPE_CHECKING:
@@ -82,6 +96,7 @@ if TYPE_CHECKING:
     from ._group import Entry as Entry
     from ._group import Group as Group
     from ._local import local as local
+    from ._page import Page as Page
     from ._rules import Duration as Duration
     from ._rules import Email as Email
     from ._rules import Length as Length
@@ -113,15 +128,14 @@ else:
     _match(_dev.__version__)
     __path__.append(_dev.FOLDER)
 
-if _dev is None:
-    # hug-http has one module of its own too, hug.asgi. hug-dev has the same.
+# These have modules of their own too, such as hug.store and hug.asgi. hug-dev is
+# first, because it has a fuller form of hug.asgi.
+for _name in ("_hug_http", "_hug_storage", "_hug_tui"):
     try:
-        import _hug_http as _http
-    except ModuleNotFoundError as error:
-        if error.name != "_hug_http":
+        __path__.append(__import__(_name).FOLDER)
+    except ModuleNotFoundError as _error:
+        if _error.name != _name:
             raise
-    else:
-        __path__.append(_http.FOLDER)
 
 
 def _missing(owner, shown):
@@ -162,6 +176,16 @@ def _load(name):
         value = getattr(module, name)
     elif _dev and _INTERFACES.get(name) in _FULLER and not _light(name):
         return _from_dev(name)  # The same names, with everything that it adds.
+    elif name in _JOINED:
+        path = f"{__name__}.{_JOINED[name]}"
+        try:
+            found = __import__(path, fromlist=[name])
+        except ModuleNotFoundError as error:
+            if error.name != path:
+                raise
+            text = _missing(_INTERFACES[name], name)
+            raise ImportError(text, name=error.name) from None
+        value = found if name == _JOINED[name] else getattr(found, name)
     elif name in _INTERFACES:
         value = _owned(_INTERFACES[name], name, name)
     elif name == "__all__":

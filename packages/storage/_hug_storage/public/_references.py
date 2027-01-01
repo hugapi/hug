@@ -4,8 +4,8 @@ from dataclasses import dataclass, field
 
 from hug._errors import InputError
 
-from ._projection import _read
-from ._signatures import _hide_default
+from ._record import _read
+from ._sensitive import _hide_default
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -24,10 +24,16 @@ class Reference:
     archived: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
-        from ._linked import Collection
         from .store import _Collection
 
-        if not isinstance(self.collection, (_Collection, Collection)):
+        kinds = [_Collection]
+        try:
+            from ._linked import Collection
+        except ImportError:  # Shared documents are part of hug-dev.
+            pass
+        else:
+            kinds.append(Collection)
+        if not isinstance(self.collection, tuple(kinds)):
             raise TypeError("Reference requires a hug.store collection.")
         fields = self.collection._fields
         if (

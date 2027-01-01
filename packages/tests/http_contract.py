@@ -249,6 +249,8 @@ RESULTS = {
     "records": (list[Item], [Item("1", 2)]),
     "path": (Path, Path("/a")),
     "set": (set[int], {1}),
+    "page": (hug.Page[Item], hug.Page([Item("1", 2)], next_cursor="more")),
+    "page-any": (Any, hug.Page([Item("1", 2)])),
 }
 
 

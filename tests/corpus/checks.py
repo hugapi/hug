@@ -54,7 +54,7 @@ def field(kind, required, default=None, choices=(), limits=None):
 
 
 def json_fields(schema):
-    """Read JSON Schema as published by HTTP, MCP and the small packages."""
+    """Read JSON Schema as published by HTTP and MCP."""
     return {
         name: field(
             item["type"],
@@ -114,21 +114,14 @@ def published(name, module, function):
             return None
         adapter.bound[module, function] = bound
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            if name == "http":
+            if name.startswith("http"):
                 document = bound.get("/openapi.json").data
                 operation = document["paths"]["/corpus"]["post"]
                 schema = operation["requestBody"]["content"]["application/json"]
                 return schema["schema"], json.dumps(operation, ensure_ascii=False)
-            if name == "mcp":
-                (tool,) = adapter.session(bound, lambda c: c.list_tools())
-                return tool.inputSchema, tool.model_dump_json()
-            if name == "hug-http":
-                _, data = adapter.request(bound, "GET", "/schema")
-                return data["input"], json.dumps(data)
-        case = Case(module, function, None, {})
-        (listing,) = adapter.exchange(case, ("tools/list", {}))
-        (tool,) = listing["tools"]
-        return tool["inputSchema"], json.dumps(tool)
+            (tool,) = adapter.session(bound, lambda c: c.list_tools())
+            schema = tool.inputSchema
+            return schema, json.dumps([tool.title, tool.description, schema])
     finally:
         adapter.close()
 
@@ -146,7 +139,7 @@ def descriptions(names):
         if alone and key[0] != "plain":
             continue
         views = {}
-        for name in ("http", "mcp", "hug-http", "hug-mcp"):
+        for name in ("http", "http-alone", "mcp", "mcp-alone"):
             if name in names and (found := published(name, *key)):
                 views[name] = json_fields(found[0])
         if "core" in names:

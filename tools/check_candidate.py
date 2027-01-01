@@ -51,8 +51,8 @@ def verify_manual(core, expected):
 
 def read_receipt(path):
     receipt = json.loads(path.read_bytes())
-    # Releases since the shared core pin two pure wheels beside the toolkit.
-    pure = {"hug", "hug_cli"}
+    # Releases since the shared core pin pure wheels beside the toolkit.
+    pure = {"hug", "hug_cli", "hug_storage", "hug_tui"}
     if not isinstance(receipt, dict) or receipt.keys() - pure != {
         "wheel",
         "sdist",

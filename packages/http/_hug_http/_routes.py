@@ -162,6 +162,9 @@ class Operation:
     """One route with everything that the groups around it add."""
 
     def __init__(self, group, entry):
+        if entry.record is not None:
+            # hug-dev recorded more than this package knows how to keep.
+            raise TypeError("Serve this group with hug.asgi or hug serve of hug-dev.")
         self.method, path = entry.name.split(" ", 1)
         around = [(group, ""), *((item.group, item.prefix) for item in entry.within)]
         given = {}

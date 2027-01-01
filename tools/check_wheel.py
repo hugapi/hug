@@ -433,21 +433,13 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "tools/check_extension_boundaries.py",
             "tools/build_hug.py",
             "tools/write_stubs.py",
-            "tools/build_runtimes.py",
-            "tools/check_runtimes.py",
-            "tools/measure_runtimes.py",
-            "tools/check_runtime_sdk.py",
-            "tools/runtime_cases.py",
-            "tools/runtime_pty.py",
-            "runtimes/**/*.py",
             "packages/**/*.py",
+            "packages/tests/*.json",
+            "packages/tests/*.sql",
             "packages/*/pyproject.toml",
             "packages/*/LICENSE",
             "packages/*/README.md",
             "packages/**/py.typed",
-            "packaging/runtimes/*/*.py",
-            "packaging/runtimes/*/pyproject.toml",
-            "docs/standalone-runtimes.patch",
             "docs/shared-core.patch",
             "examples/field_notes/site.toml",
             "examples/hybrid/site.toml",
@@ -715,23 +707,29 @@ def distribution(path: Path, *, require_sdist=True):
     return report
 
 
+# The pure wheels that hug-dev needs: the source of each and what it installs.
+COMPANIONS = {
+    "hug": ("core", "hug"),
+    "hug_cli": ("cli", "_hug_cli"),
+    "hug_storage": ("storage", "_hug_storage"),
+    "hug_tui": ("tui", "_hug_tui"),
+}
+
+
 def companions(wheel: Path) -> list[Path]:
     """The pure Python wheels that hug-dev pins, from the same folder."""
     if not wheel.name.startswith("hug_dev-"):
         return []
     version = wheel.name.split("-")[1]
     return [
-        wheel.with_name(f"{name}-{version}-py3-none-any.whl")
-        for name in ("hug", "hug_cli")
+        wheel.with_name(f"{name}-{version}-py3-none-any.whl") for name in COMPANIONS
     ]
 
 
 def verify_companion(wheel: Path, checkout: Path = ROOT):
     """Each pure wheel has exactly the files of its own folder."""
     version = wheel.name.split("-")[1]
-    part, folder = {"hug": ("core", "hug"), "hug_cli": ("cli", "_hug_cli")}[
-        wheel.name.split("-")[0]
-    ]
+    part, folder = COMPANIONS[wheel.name.split("-")[0]]
     source = checkout / "packages" / part / folder
     sources = {
         f"{folder}/{path.relative_to(source).as_posix()}": path
@@ -887,7 +885,16 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
         run(*install, "--upgrade", "--force-reinstall")
         run(python, "-IB", Path(__file__).resolve(), "--installed", wheel.resolve())
         run(python, "-I", ROOT / "tests/test_packaging.py", "-v")
-        run(*pip, "uninstall", "-y", "hug", "hug-cli", "hug-dev")
+        run(
+            *pip,
+            "uninstall",
+            "-y",
+            "hug",
+            "hug-cli",
+            "hug-storage",
+            "hug-tui",
+            "hug-dev",
+        )
         if hug.exists():
             raise RuntimeError("Uninstall left the executable on PATH")
         run(

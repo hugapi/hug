@@ -8,7 +8,16 @@ from contextlib import suppress
 
 from hug._errors import InputError, public_correction
 
-from ._components import Form
+try:
+    from ._components import Form
+except ModuleNotFoundError as error:
+    if error.name != "hug._components":
+        raise
+
+    class Form:
+        """A form inside a page is part of hug-dev. Use hug.tui.form here."""
+
+
 from ._ui import Node, Style, _check
 
 

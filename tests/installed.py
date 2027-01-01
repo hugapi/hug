@@ -1,13 +1,19 @@
-"""The folders that the installed hug, hug-cli and hug-dev own."""
+"""The folders that the installed hug, hug-dev and what it needs own."""
 
 import shutil
 from pathlib import Path
+
+import _hug_storage
+import _hug_tui
 
 import _hug_cli
 import _hug_dev
 import hug
 
-FOLDERS = tuple(Path(part.__file__).parent for part in (hug, _hug_cli, _hug_dev))
+FOLDERS = tuple(
+    Path(part.__file__).parent
+    for part in (hug, _hug_cli, _hug_storage, _hug_tui, _hug_dev)
+)
 
 
 def link(site):

@@ -31,21 +31,23 @@ from hug._errors import InputError
 from hug._rules import Duration
 
 from . import _unique
-from ._components import Page
 from ._enums import Choices
-from ._invariants import (
+from ._page import Page
+from ._record import _plain_fields, _read, _scalar
+from ._record_rules import (
     RuleInput,
     record_requirements,
     result_bounds,
     rule_hints,
 )
-from ._projection import _plain_fields, _read, _scalar
 from ._references import Reference
-from ._signatures import _hide_default
+from ._sensitive import _hide_default
 
 __all__ = ["Conflict", "Migration", "Snapshot", "memory", "sqlite"]
 
 _T = TypeVar("_T")
+# As in the native binder, so what a form accepts can be kept.
+MAX_ITEMS, MAX_ROWS = 128, 32
 _SCHEMA_ERROR = (
     "Collection schema changed. Migrate the data or choose a new collection. "
     "Use plan_migration() to check for safe field additions."
@@ -420,9 +422,7 @@ class _RecordShape(Generic[_T]):
 
     @staticmethod
     def _check_list(value, child, *, encoded=False):
-        from . import _native
-
-        limit = _native.MAX_ROWS if child is not None else _native.MAX_ITEMS
+        limit = MAX_ROWS if child is not None else MAX_ITEMS
         expected = str if child is None else (dict if encoded else child._record)
         if (
             type(value) is not list

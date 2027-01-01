@@ -49,27 +49,30 @@ class NativeDistribution(unittest.TestCase):
         metadata = importlib.metadata.metadata("hug")
         self.assertEqual(metadata["Requires-Python"], ">=3.11")
         dev = "hug-dev==3.0.0a3"
+        full = [dev, "hug-http==3.0.0a3", "hug-mcp==3.0.0a3"]
         expected = {
             "cli": ["hug-cli==3.0.0a3"],
             "http": ["hug-http==3.0.0a3"],
-            "dev": [dev],
-            "graphql": [dev, "hug-graphql==0.1.0a2"],
-            "tasks": [dev, "hug-tasks==0.1.0a2"],
-            "app": [dev, "hug-flutter==0.1.0a2"],
-            "ui": [dev, "hug-flutter==0.1.0a2"],
-            "aws": [dev, "boto3[crt]<2,>=1.41"],
+            "storage": ["hug-storage==3.0.0a3"],
+            "tui": ["hug-tui==3.0.0a3"],
+            "dev": [dev, "hug-http==3.0.0a3", "hug-mcp==3.0.0a3"],
+            "graphql": [*full, "hug-graphql==0.1.0a2"],
+            "tasks": [*full, "hug-tasks==0.1.0a2"],
+            "app": [*full, "hug-flutter==0.1.0a2"],
+            "ui": [*full, "hug-flutter==0.1.0a2"],
+            "aws": [*full, "boto3[crt]<2,>=1.41"],
             "mcp": ["hug-mcp==3.0.0a3"],
             "mcp-sdk": [
-                dev,
+                *full,
                 "mcp<2,>=1.30",
                 "packaging>=24.2",
                 "docstring-parser<1,>=0.17",
             ],
-            "studio": [dev, "hug-studio==0.1.0a2"],
-            "scripts": [dev, "packaging>=24.2"],
-            "templates": [dev, "jinja2>=3.1.6"],
+            "studio": [*full, "hug-studio==0.1.0a2"],
+            "scripts": [*full, "packaging>=24.2"],
+            "templates": [*full, "jinja2>=3.1.6"],
             "sites": [
-                dev,
+                *full,
                 "jinja2>=3.1.6",
                 "markdown>=3.6",
                 "pygments>=2.17",
@@ -77,7 +80,7 @@ class NativeDistribution(unittest.TestCase):
                 "pillow>=11",
                 "pyyaml>=6",
             ],
-            "browser": [dev, "playwright>=1.49"],
+            "browser": [*full, "playwright>=1.49"],
         }
         # Naming a new extra without adding it to these two fails here.
         expected["everything"] = expected["all"] = {
@@ -100,7 +103,8 @@ class NativeDistribution(unittest.TestCase):
         full = importlib.metadata.metadata("hug-dev")
         self.assertEqual(full["Requires-Python"], ">=3.11")
         self.assertCountEqual(
-            full.get_all("Requires-Dist"), ["hug==3.0.0a3", "hug-cli==3.0.0a3"]
+            full.get_all("Requires-Dist"),
+            [f"{n}==3.0.0a3" for n in ("hug", "hug-cli", "hug-storage", "hug-tui")],
         )
 
     def setUp(self):

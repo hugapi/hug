@@ -1,9 +1,11 @@
-"""Component-only registration. No project discovery or automatic routes."""
+"""Pages without hug-dev. There is a terminal, and no route to register them for."""
 
 
-def ui(*args, **kwargs):
-    raise TypeError(
-        "Use ui.page for terminal components or install full hug for project registration."
+def ui(*args, **settings):
+    raise ImportError(
+        "hug.ui() for a function needs hug-dev. Install it with: pip install "
+        '"hug[dev]". In a terminal use hug.ui.page or hug.tui.form.',
+        name="_hug_dev",
     )
 
 

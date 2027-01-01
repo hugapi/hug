@@ -2,12 +2,14 @@
 
 import os  # Python has it loaded already.
 
+# Holds hug.asgi, which the core finds here when hug-dev is not installed.
+# It comes first, because hug asks for it while it loads.
+FOLDER = os.path.join(os.path.dirname(__file__), "public")
+
 import hug
 
 hug._match("3.0.0a3")
 
-# Holds hug.asgi, which the core finds here when hug-dev is not installed.
-FOLDER = os.path.join(os.path.dirname(__file__), "public")
 
 _OWNERS = {"TestClient": "_client", "settle": "_routes"}
 

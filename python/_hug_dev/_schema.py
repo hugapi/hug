@@ -190,7 +190,8 @@ def field_type(hint):
 
 def request(cls, name, many, codec_context):
     """Compile a closed JSON object without running any converters during planning."""
-    from ._projection import _scalar
+    from hug._record import _scalar
+
     from ._snapshot import _SCALARS
     from .types import Codec, InRange, Length, LongerThan, ShorterThan, text
 

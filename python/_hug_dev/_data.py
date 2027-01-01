@@ -8,9 +8,10 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import fields
 from pathlib import Path
 
-from ._invariants import requirements, result_bounds
+from ._invariants import requirements
 from ._postconditions import guarantees
 from ._projection import planning
+from ._record_rules import result_bounds
 from ._records import row_type
 from ._registry import bindings
 from ._signatures import _hide_default, operation_signature, signature

@@ -17,6 +17,10 @@ _WHEEL = re.compile(
 )
 
 
+# hug-dev and what it needs to run.
+_HUG = {"hug", "hug-cli", "hug-storage", "hug-tui", "hug-dev"}
+
+
 def _check(names):
     projects = set()
     for name in names:
@@ -27,7 +31,7 @@ def _check(names):
         if project in projects:
             raise ValueError(f"Choose only one wheel for {project}")
         projects.add(project)
-    if missing := sorted({"hug", "hug-cli", "hug-dev"} - projects):
+    if missing := sorted(_HUG - projects):
         raise ValueError(
             "Supply --wheel PATH to the trusted wheels of Hug. Missing "
             + ", ".join(missing)

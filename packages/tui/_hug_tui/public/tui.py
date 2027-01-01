@@ -26,8 +26,16 @@ class _TerminalModule(ModuleType):
     """Keep hug.tui.Application available alongside the registration decorator."""
 
     def __call__(self, name=None):
-        from ._registry import tui
-
+        try:
+            from ._registry import tui
+        except ModuleNotFoundError as error:
+            if error.name != "hug._registry":
+                raise
+            raise ImportError(
+                "@hug.tui() needs hug-dev. Install it with: pip install "
+                '"hug[dev]". Use hug.tui.form or hug.tui.run here.',
+                name="_hug_dev",
+            ) from None
         return tui(name)
 
 
@@ -1788,22 +1796,53 @@ def _terminal(host):
         sys.stdout.flush()
 
 
-def run(session):
-    def host(window):
-        screen = Screen(window)
-        if getattr(session, "windows", None) is None:
-            return screen.loop(Application(session))
-        view = View(
-            session,
-            getattr(session, "terminal_options", None),
-            ascii_only=bool(os.getenv("HUG_ASCII")),
-        )
+def _interactive():
+    """Say so before anything changes the terminal."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()) or os.getenv("TERM") in (
+        None,
+        "",
+        "dumb",
+    ):
+        raise RuntimeError("Open an interactive terminal or use View with ui.session.")
+
+
+def form(function):
+    """Edit the inputs of a function and submit them, as often as you like."""
+    from ._tui_form import Form
+
+    shown = Form(function)
+    _interactive()
+    return _terminal(lambda window: Screen(window).loop(shown))
+
+
+def run(session, *, state=None, options=None):
+    """Show a page of hug.ui, or a session that already runs, until it ends."""
+    if callable(session):
+        from ._ui import ui
+
+        _interactive()
+        options = options or getattr(session, "__hug_terminal__", None)
+        opened = ui.session(session, state=state)
         try:
-            return _components(screen, view)
+            return _terminal(lambda window: _page(window, opened, options))
         finally:
-            view.close()
+            opened.close()
+
+    def host(window):
+        if getattr(session, "windows", None) is None:
+            return Screen(window).loop(Application(session))
+        given = options or getattr(session, "terminal_options", None)
+        return _page(window, session, given)
 
     return _terminal(host)
+
+
+def _page(window, session, options):
+    view = View(session, options, ascii_only=bool(os.getenv("HUG_ASCII")))
+    try:
+        return _components(Screen(window), view)
+    finally:
+        view.close()
 
 
 def main():

@@ -430,7 +430,7 @@ class _Bounded:
 def _bounded(annotation, key):
     if get_origin(annotation) is not Annotated:
         return None
-    from ._invariants import bounds
+    from ._record_rules import bounds
 
     base, *metadata = get_args(annotation)
     if not isinstance(base, type) or base is bool or not issubclass(base, (int, float)):

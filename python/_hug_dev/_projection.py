@@ -1,7 +1,6 @@
 """Project trusted Python results onto the public data contract (HOPE 317)."""
 
 import inspect
-import math
 import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -10,91 +9,16 @@ from datetime import date, datetime, time
 from enum import EnumType
 from types import (
     BuiltinMethodType,
-    MemberDescriptorType,
     NoneType,
     SimpleNamespace,
     UnionType,
 )
 from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
-from hug._check import GuaranteeError
+from hug._page import Page
+from hug._record import ProjectionError, _read, _scalar
 
-from ._components import Page
 from ._models import is_model, public_fields, wire_name
-
-
-class ProjectionError(GuaranteeError, ValueError):
-    """Safe result diagnostic containing a location but no response data."""
-
-
-class _NonFinite(ProjectionError):
-    """A numeric result cannot cross a JSON boundary."""
-
-
-def _scalar(value, kind, path):
-    if kind is int and not -(2**63) <= value < 2**63:
-        raise ProjectionError(f"{path}: expected a signed 64-bit integer")
-    if kind is float and not math.isfinite(value):
-        raise _NonFinite(f"{path}: expected a finite number")
-    if kind is str and not value.isascii():
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError:
-            raise ProjectionError(f"{path}: expected valid Unicode text") from None
-    return value
-
-
-def _check_field(cls, name, value, path):
-    """Reject Python accessors and slots remapped from another field."""
-    if type(value) is MemberDescriptorType:
-        if value.__name__ != name or not any(
-            value.__objclass__ is base for base in cls.__mro__
-        ):
-            raise ProjectionError(f"{path}: aliased slot")
-        return
-    # Identity checks avoid running a custom metaclass equality operator.
-    kind = type(value)
-    if kind is str or kind is int or kind is bool or kind is float or value is None:
-        return
-    for base in kind.__mro__:
-        namespace = vars(base)
-        if (
-            "__get__" in namespace
-            or "__set__" in namespace
-            or "__delete__" in namespace
-        ):
-            raise ProjectionError(
-                f"{path}: use a plain dataclass field instead of a descriptor"
-            )
-
-
-def _plain_fields(cls, names):
-    """Check before binding and before restoring snapshots through a class."""
-    namespaces = [vars(base) for base in cls.__mro__]
-    for name in names:
-        for namespace in namespaces:
-            if name in namespace:
-                _check_field(
-                    cls,
-                    name,
-                    namespace[name],
-                    "record" if name.startswith("_") else f"record.{name}",
-                )
-                break
-
-
-def _read(record, name, path):
-    # Never run a getter, including one introduced by a subclass. A real
-    # __slots__ field has a native member descriptor instead of a dict entry.
-    try:
-        raw = inspect.getattr_static(record, name)
-        _check_field(type(record), name, raw, path)
-        if type(raw) is MemberDescriptorType:
-            return raw.__get__(record)
-        return raw
-    except AttributeError:
-        raise ProjectionError(f"{path}: missing declared field") from None
-
 
 _resolved = ContextVar("hug_record_hints", default=None)
 
@@ -326,8 +250,8 @@ def compile_result(
         }
 
     def build(hint, path, records, selection=None):
-        from ._invariants import normalize_optional
         from ._marshmallow import is_schema, result
+        from ._record_rules import normalize_optional
 
         hint = normalize_optional(hint)
 
@@ -453,7 +377,7 @@ def compile_result(
 
             return choice
         if origin is Annotated:
-            from ._invariants import bounds
+            from ._record_rules import bounds
 
             item = build(args[0], path, records)
             if get_origin(args[0]) in (list, set):

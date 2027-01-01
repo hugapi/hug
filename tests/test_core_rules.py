@@ -181,9 +181,9 @@ class Copies(unittest.TestCase):
         ]
         names = [p.stem for folder in folders for p in folder.glob("[!_]*.py")]
         names += [p.stem for folder in folders for p in folder.glob("_[!_]*.py")]
-        # hug-http has the part of hug.asgi that works without hug-dev.
+        # hug-http has the part of these that works without hug-dev.
         twice = {name for name in names if names.count(name) > 1}
-        self.assertEqual(twice, {"asgi"})
+        self.assertEqual(twice, {"asgi", "wsgi"})
 
     def test_the_core_lists_what_hug_dev_adds(self):
         """Without hug-dev the core has to know the names, to say what to install."""
@@ -193,7 +193,11 @@ class Copies(unittest.TestCase):
         own = {*core._CORE, *core._INTERFACES}
         self.assertEqual(set(core._DEV.split()), added - own)
         # hug-dev has a fuller form of what hug-http and hug-mcp offer, under the same names.
-        both = {name for name, owner in core._INTERFACES.items() if owner != "_hug_cli"}
+        both = {
+            name
+            for name, owner in core._INTERFACES.items()
+            if owner in ("_hug_http", "_hug_mcp")
+        }
         self.assertEqual(own & {*OWNERS, *MODULES}, both, "two owners")
         self.assertLessEqual(own | added, set(dir(hug)))
         for name in sorted(own | added):

@@ -25,23 +25,16 @@ The [evidence](research/shared-core-stage-2.md) covers the suites, offline
 installs, the examples with only what they declare, and the way from Hug 2.7 and
 back. All of it is from Linux x86-64. Independent reviews found faults that are
 fixed since, and the eighth signed the stage off. A check belongs to the group
-and not to the function. The older hug-core, hug-http, hug-mcp and hug-tui builds
-stay until Stage 3 replaces them.
+and not to the function.
 
 **Shared core, Stage 3.** hug-http is complete on the core: several routes,
-permission, OpenAPI, a test client and ASGI in a 54 KB install. It gives the same
-answers as hug-dev on 210 recorded requests. The [evidence](research/shared-core-stage-3.md)
+permission, OpenAPI, a test client and ASGI or WSGI in a 61 KB install. It gives the same
+answers as hug-dev on 212 recorded requests. The [evidence](research/shared-core-stage-3.md)
 lists the few differences. hug-mcp offers several tools without the SDK of MCP, and
-its official client works with it. hug-tui and hug[storage] are not started, and
-nobody has reviewed this part.
-
-**Standalone runtimes (HOPE 306, 309, 321, 336).** The [local runtime
-guide](docs/standalone-runtimes.md) describes five Python distributions
-with disjoint imports and an exact core pin. The [installed comparison](research/standalone-runtimes.md)
-records the 28,588-byte CLI and 47,159-byte TUI closures on Linux.
-The WSGI and stdio hosts cover explicit scalar operations. Full project
-discovery, registered policy and the native launcher remain in hug.
-These are local trials pending distribution-name and platform review.
+its official client works with it. hug[tui] shows a function or a page
+in a terminal, and hug[storage] keeps records without any interface. Both moved out
+of hug-dev, which now depends on them, so each file has one owner. The older small
+builds are removed. Nobody has reviewed this stage.
 
 **31 December 2026 · [Terminal composition](docs/terminal-composition.md).**
 The curses host renders portable sessions with optional Textual embedding,

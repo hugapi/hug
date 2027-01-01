@@ -7,6 +7,7 @@ from datetime import date, datetime, time
 from enum import Enum
 from pathlib import Path
 
+from ._page import Page
 from ._public import fields
 
 _TYPES = {
@@ -90,6 +91,17 @@ def result(hint, around=()):
     if isinstance(hint, type) and hint in _RESULTS:
         return dict(_TYPES[_RESULTS[hint]])
     origin, parts = typing.get_origin(hint), typing.get_args(hint)
+    if hint is Page or origin is Page:
+        inside = result(parts[0], around) if parts else {}
+        return {
+            "type": "object",
+            "properties": {
+                "items": {"type": "array", "items": inside},
+                "next_cursor": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+            },
+            "required": ["items", "next_cursor"],
+            "additionalProperties": False,
+        }
     if origin is typing.Literal:
         kind = "string" if type(parts[0]) is str else "integer"
         return {"type": kind, "enum": list(parts)}

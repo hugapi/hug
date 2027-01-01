@@ -455,9 +455,9 @@ def _invoke(
         return result
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - withhold application exception text
         from hug._errors import _safe_message
+        from hug._record import _NonFinite
 
         from ._mcp_app import MCP
-        from ._projection import _NonFinite
 
         if type(exc) is _NonFinite:
             return error(

@@ -109,7 +109,9 @@ def verify(core, studio, *, flutter=None):
     # A toolkit wheel brings the pure wheels of the same build from its folder.
     pure = companions(core)
     paths = [core, *pure, studio]
-    names = ["hug_dev", "hug", "hug_cli"] if pure else ["hug"]
+    names = (
+        ["hug_dev", *(path.name.split("-")[0] for path in pure)] if pure else ["hug"]
+    )
     names.append("hug_studio")
     if flutter:
         paths.append(flutter)

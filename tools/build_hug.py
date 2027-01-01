@@ -1,4 +1,4 @@
-"""Build hug, hug-cli, hug-http, hug-mcp and hug-dev, which install together, into one folder.
+"""Build hug and every package of its own beside it, into one folder.
 
     python tools/build_hug.py wheelhouse
 
@@ -15,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def build(folder, *options):
     # The pure packages are quick, and hug-dev needs the first two to install.
-    pure = tuple(f"packages/{name}" for name in ("core", "cli", "http", "mcp"))
+    pure = tuple(
+        f"packages/{name}" for name in ("core", "cli", "http", "mcp", "storage", "tui")
+    )
     for source in (*(ROOT / name for name in pure), ROOT):
         only = ["--wheel"] if source != ROOT else []
         subprocess.run(

@@ -23,8 +23,6 @@ from cases import CASES, TYPES
 from differences import DIFFERENCES
 
 NEEDS = {
-    "hug-http": "hug_http",
-    "hug-mcp": "hug_mcp",
     "core": "hug._describe",
     "core-json": "hug._describe",
     "command": "_hug_cli",
@@ -157,8 +155,6 @@ def main():
         for problem in problems:
             print("  " + problem)
     if args.rounds:
-        # hug-http and hug-mcp bind too little to join. The cases cover them.
-        names = [n for n in names if n not in adapters.FIXED]
         problems, count = fuzz.compare(
             names, seed=args.seed, rounds=args.rounds, each=12
         )

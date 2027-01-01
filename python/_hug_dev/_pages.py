@@ -6,9 +6,12 @@ from functools import lru_cache, partial
 from types import FunctionType
 from typing import Annotated, Literal, get_args, get_origin
 
-from ._components import Page, flatten_with_events, stable_function
+from hug._page import Page
+from hug._record import _read
+
+from ._components import flatten_with_events, stable_function
 from ._local_calls import function_checks, layers
-from ._projection import _public_hints, _read, compile_result
+from ._projection import _public_hints, compile_result
 from ._signatures import signature as resolved_signature
 
 

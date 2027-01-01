@@ -1,7 +1,7 @@
 """Write the type stubs that give hug-dev's modules their public hug.* names.
 
-hug-dev keeps its files in _hug_dev, and the core adds that folder to hug while
-Python runs. A type checker cannot follow that, so each public module has a stub
+hug-dev, hug-storage and hug-tui keep their files in folders of their own, which the
+core adds to hug while Python runs. A type checker cannot follow that, so each public module has a stub
 here that points at the real one: python tools/write_stubs.py [--check]
 """
 
@@ -10,7 +10,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "python/_hug_dev"
+# Each folder that joins hug, and how a type checker imports from it.
+SOURCES = {
+    ROOT / "python/_hug_dev": "_hug_dev",
+    ROOT / "packages/storage/_hug_storage/public": "_hug_storage.public",
+    ROOT / "packages/tui/_hug_tui/public": "_hug_tui.public",
+}
 STUBS = ROOT / "python/hug-stubs"
 
 
@@ -35,14 +40,15 @@ def public(path):
 
 def stubs():
     """Each stub below hug-stubs and its text, apart from the package itself."""
-    for path in sorted(SOURCE.rglob("*.py")):
-        relative = path.relative_to(SOURCE)
+    found = [(path, root) for root in SOURCES for path in root.rglob("*.py")]
+    for path, source in sorted(found):
+        relative = path.relative_to(source)
         if relative == Path("__init__.py") or any(
             part.startswith("_") and part != "__init__.py" for part in relative.parts
         ):
             continue
         parts = relative.with_suffix("").parts
-        name = ".".join(("_hug_dev", *(p for p in parts if p != "__init__")))
+        name = ".".join((SOURCES[source], *(p for p in parts if p != "__init__")))
         lines = [f"from {name} import *"]
         lines += [f"from {name} import {n} as {n}" for n in public(path)]
         yield STUBS / relative.with_suffix(".pyi"), "\n".join(lines) + "\n"

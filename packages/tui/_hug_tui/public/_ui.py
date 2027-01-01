@@ -6,11 +6,16 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
-from . import _registry
+try:
+    import hug._registry as _registry  # noqa: PLR0402 - the name of a missing one
+except ModuleNotFoundError as error:
+    if error.name != "hug._registry":
+        raise
+    from . import _ui_alone as _registry
 
 if TYPE_CHECKING:
     from ._components import Form
-    from .surface.extensions import Extension
+    from ._ui_extension import Extension
 
 
 @dataclass(frozen=True)

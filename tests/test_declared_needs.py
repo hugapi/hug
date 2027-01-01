@@ -64,7 +64,7 @@ class DeclaredNeeds(unittest.TestCase):
         for source, line, allowed, refused in (
             (command, 3, ("cli", "dev", "app", "mcp-sdk", "all"), (None,)),
             (route, 3, ("dev", "templates", "mcp-sdk", "everything"), (None, "cli")),
-            (tool, 3, ("mcp", "mcp-sdk", "all"), (None, "cli", "dev")),
+            (tool, 3, ("mcp", "mcp-sdk", "dev", "all"), (None, "cli")),
         ):
             for extra in (*allowed, *refused):
                 with self.subTest(source=source, extra=extra):
@@ -137,7 +137,7 @@ class DeclaredNeeds(unittest.TestCase):
                 [("dev", 4)],
             ),
             (
-                "import hug\nmatch {}:\n    case hug.Page() as hug: hug.Command\n",
+                "import hug\nmatch {}:\n    case hug.Response() as hug: hug.Command\n",
                 [("dev", 3)],
             ),
             (
@@ -174,8 +174,8 @@ class DeclaredNeeds(unittest.TestCase):
         for source, missing in (
             ("import hug as h\nh.Command(print)\n", [("cli", 2)]),
             ("from hug import Command\n", [("cli", 1)]),
-            ("import hug.store\n", [("dev", 1)]),
-            ("from hug.store import Store\n", [("dev", 1)]),
+            ("import hug.store\n", [("storage", 1)]),
+            ("from hug.store import Store\n", [("storage", 1)]),
             ("def later():\n    import hug\n    hug.Command(print)\n", [("cli", 3)]),
             ("import hug\nhug.Command(print)\nhug.get('/a')(print)\n", [("dev", 3)]),
             # None of these needs an installed interface.
@@ -225,6 +225,21 @@ class DeclaredNeeds(unittest.TestCase):
         more = "import hug\nhug.MCP('a', lifespan=x)\n"
         self.assertEqual(self.needs(more, "hug[mcp]"), [("mcp-sdk", 2)])
         self.assertEqual(self.needs(more, "hug[mcp-sdk]"), [])
+
+    def test_a_terminal_and_storage(self):
+        for source, found in (
+            ("import hug\nhug.tui.form(print)\n", [("tui", 2)]),
+            ("from hug import ui\n@ui.page('/')\ndef a(): ...\n", [("tui", 1)]),
+            ("import hug\n@hug.ui('/a')\ndef a(): ...\n", [("dev", 2)]),
+            ("import hug\n@hug.tui()\ndef a(): ...\n", [("dev", 2)]),
+            ("from hug import store\n", [("storage", 1)]),
+            (
+                "import hug\nhug.store.memory()\nhug.Command(a)\n",
+                [("storage", 2), ("cli", 3)],
+            ),
+        ):
+            self.assertEqual(self.needs(source, "hug"), found, source)
+            self.assertEqual(self.needs(source, "hug[dev]"), [], source)
 
     def test_scripts(self):
         def script(*names):
@@ -311,19 +326,23 @@ class DeclaredNeeds(unittest.TestCase):
             "dev": "get",
             "mcp": "MCP",
             "mcp-sdk": "mcp",
+            "storage": "store",
+            "tui": "tui",
         }
         packages = {
             "cli": "hug-cli",
             "http": "hug-http",
             "dev": "hug-dev",
             "mcp": "hug-mcp",
+            "storage": "hug-storage",
+            "tui": "hug-tui",
             "mcp-sdk": "mcp",
         }
         for extra in extras:
             inside = brings(extra)
             if "hug-dev" in inside:
                 # A dependency of hug-dev, and what it has itself.
-                inside |= {"hug-cli", "hug-http"}
+                inside |= {"hug-cli", "hug-http", "hug-storage", "hug-tui"}
             if {"hug-dev", "mcp"} <= inside:
                 inside.add("hug-mcp")  # The fuller form has the same names.
             for need, name in uses.items():

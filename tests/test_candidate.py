@@ -31,7 +31,10 @@ class Candidate(unittest.TestCase):
         self.source = dist / "hug_dev-3.0.0a2.tar.gz"
         self.source.write_bytes(b"source")
         self.previous.write_bytes(b"previous")
-        self.pure = [dist / f"{n}-3.0.0a2-py3-none-any.whl" for n in ("hug", "hug_cli")]
+        self.pure = [
+            dist / f"{n}-3.0.0a2-py3-none-any.whl"
+            for n in ("hug", "hug_cli", "hug_storage", "hug_tui")
+        ]
         for path in self.pure:
             path.write_bytes(path.name.encode())
         with ZipFile(self.core, "w") as archive:

@@ -491,7 +491,7 @@ def _build_options(commands):
         type=Path,
         action="append",
         default=[],
-        help="trusted wheels of hug, hug-cli, hug-dev and each dependency, repeat for each",
+        help="trusted wheels of hug, hug-cli, hug-storage, hug-tui, hug-dev and each dependency, repeat for each",
     )
     build.add_argument(
         "--platform",

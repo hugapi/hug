@@ -1,7 +1,7 @@
 """Ordinary functions every interface should understand in the same way.
 
 Loaded once per interface from source, so one registration never leaks into
-another. The small packages load this file with their own names as `hug`.
+another.
 """
 
 from typing import Annotated, Literal

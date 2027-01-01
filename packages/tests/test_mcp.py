@@ -235,9 +235,9 @@ class Alone(unittest.TestCase):
             text=True,
             check=True,
         )
-        names = {name.partition(".")[0] for name in eval(done.stdout)}
-        # The core asks each package for its folder, which loads nothing more.
-        self.assertLessEqual(names, {"_hug_mcp", "_hug_http"})
+        parts = {name for name in eval(done.stdout) if "." in name}
+        # The core asks each package for its folder, which loads no part of it.
+        self.assertEqual({name.partition(".")[0] for name in parts}, {"_hug_mcp"})
 
 
 if __name__ == "__main__":

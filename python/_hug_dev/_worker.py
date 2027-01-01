@@ -17,18 +17,12 @@ from hug._check import GuaranteeError, RuleError
 from hug._errors import Busy, InputError, _Corrections, _safe_message
 from hug._rules import Duration, Email, NonEmpty
 
-from ._invariants import (
-    bounds,
-    control,
-    control_rules,
-    preconditions,
-    requirements,
-    result_bounds,
-)
+from ._invariants import control, control_rules, preconditions, requirements
 from ._lifespan import registered, resources
 from ._models import flat_form, model_kind, request_model, root_model
 from ._postconditions import guarantees, postconditions
 from ._projection import ProjectionError, compile_result, planning
+from ._record_rules import bounds, result_bounds
 from ._references import InputFields, Reference
 from ._registry import UNSET, prepare_site
 from ._signatures import _hide_default, _sensitive, shape
@@ -252,7 +246,7 @@ def _fields(
             # in Python's default, outside the public plan and JSON schema.
             param = param.replace(default=empty)
         nullable = False
-        from ._invariants import normalize_optional
+        from ._record_rules import normalize_optional
 
         annotation = normalize_optional(annotation)
         if get_origin(annotation) in (UnionType, Union):

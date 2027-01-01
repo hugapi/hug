@@ -5,13 +5,19 @@ import sys
 from importlib.metadata import distribution
 from pathlib import Path
 
-PARTS = {"hug": "hug", "hug-cli": "_hug_cli", "hug-dev": "_hug_dev"}
+PARTS = {
+    "hug": "hug",
+    "hug-cli": "_hug_cli",
+    "hug-storage": "_hug_storage",
+    "hug-tui": "_hug_tui",
+    "hug-dev": "_hug_dev",
+}
 
 
 def identity(launcher):
     dist = distribution("hug")
     files = {}
-    # The core, hug-cli and hug-dev make one build. Each owns one folder.
+    # hug-dev and the packages that it needs make one build. Each owns one folder.
     for name, folder in PARTS.items():
         part = distribution(name)
         if part.version != dist.version:

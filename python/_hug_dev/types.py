@@ -543,7 +543,7 @@ def _convert(hint, value, context, cache, *, local=False):
         return value
     origin, args = get_origin(hint), get_args(hint)
     if origin is Annotated:
-        from ._invariants import bounds
+        from ._record_rules import bounds
 
         result = _convert(args[0], value, context, cache, local=local)
         rule = bounds(args[0], args[1:], "value")

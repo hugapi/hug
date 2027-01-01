@@ -304,6 +304,73 @@ class Server(unittest.TestCase):
                 Application(self.group, **wrong)
 
 
+@unittest.skipUnless(ALONE and find_spec("_hug_http"), "needs hug-http alone")
+class Wsgi(unittest.TestCase):
+    """hug.wsgi.Application, checked by the validator of the standard library."""
+
+    def ask(self, app, method="GET", path="/", body=b"", strict=False, **more):
+        from io import BytesIO
+        from wsgiref.util import setup_testing_defaults
+        from wsgiref.validate import validator
+
+        environ = {
+            "REQUEST_METHOD": method,
+            "SCRIPT_NAME": "",
+            "PATH_INFO": path,
+            "HTTP_HOST": "shop.test",
+            "CONTENT_TYPE": "application/json",
+            "CONTENT_LENGTH": str(len(body)),
+            "QUERY_STRING": "",
+            "wsgi.input": BytesIO(body),
+        }
+        setup_testing_defaults(environ)
+        environ |= more
+        seen = []
+        # The validator wants a media type on every answer, also an empty one.
+        checked = validator(app) if strict else app
+        parts = checked(environ, lambda status, fields, *_: seen.append(status))
+        try:
+            return int(seen[0][:3]), b"".join(parts)
+        finally:
+            if strict:
+                parts.close()
+
+    def test_requests(self):
+        from hug.wsgi import Application
+
+        group = hug.Group()
+
+        @group.get("/text/{x}", requires=lambda request: "x-no" not in request.headers)
+        def text(x: str) -> str:
+            return x
+
+        @group.post("/double")
+        def double(a: int) -> int:
+            return 2 * a
+
+        app = Application(group, host="shop.test")
+        raw = {"RAW_URI": "/text/a%2Fb"}
+        for given, wanted in (
+            ({"path": "/text/a b"}, (200, b'"a b"')),
+            ({"path": "/text/\u00c3\u00a9"}, (200, '"\u00e9"'.encode())),
+            ({"path": "/text/\u00ff"}, (400, b"")),
+            ({"path": "/text/a", "HTTP_X_NO": "1"}, (403, b"")),
+            ({"path": "/text/a", "HTTP_HOST": "evil.test"}, (403, b"")),
+            ({"path": "/text/a", "HTTP_ORIGIN": "http://evil.test"}, (403, b"")),
+            ({"path": "/text/a", "wsgi.url_scheme": "https"}, (403, b"")),
+            ({"path": "/text/a/b"}, (404, b"")),
+            ({"method": "POST", "path": "/double", "body": b'{"a":21}'}, (200, b"42")),
+            ({"method": "POST", "path": "/double", "body": b"a" * 70000}, (413, b"")),
+        ):
+            with self.subTest(given=str(given)[:90]):
+                strict = wanted[0] == 200
+                self.assertEqual(self.ask(app, strict=strict, **given), wanted)
+        # Only the target as it was sent tells this from two parts.
+        self.assertEqual(self.ask(app, path="/text/a/b", **raw)[0], 400)
+        short = self.ask(app, "POST", "/double", b"{}", CONTENT_LENGTH="9")
+        self.assertEqual(short[0], 400)
+
+
 class Alone(unittest.TestCase):
     @unittest.skipUnless(ALONE, "hug-dev loads more")
     def test_it_brings_nothing_else(self):
@@ -319,8 +386,9 @@ class Alone(unittest.TestCase):
             text=True,
             check=True,
         )
-        names = {name.partition(".")[0] for name in eval(done.stdout)}
-        self.assertEqual(names, {"_hug_http"})
+        parts = {name for name in eval(done.stdout) if "." in name}
+        # The core asks each package for its folder, which loads no part of it.
+        self.assertEqual({name.partition(".")[0] for name in parts}, {"_hug_http"})
 
     @unittest.skipIf(find_spec("_hug_http") or hug._dev, "hug-http is here")
     def test_what_to_install(self):

@@ -6,12 +6,9 @@ on:
       - .github/workflows/runtimes.yml
       - python/_hug_dev/**
       - pyproject.toml
-      - runtimes/**
       - packages/**
       - examples/outside_interface/**
       - tests/test_core_rules.py
-      - packaging/runtimes/**
-      - tools/*runtime*.py
       - tests/test_standalone_command.py
       - tests/corpus/**
       - tests/test_shared_corpus.py
@@ -38,15 +35,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -U pip build hatchling editables setuptools setuptools-rust
-      - run: python tools/build_runtimes.py target/runtimes
-      - name: Compare the small packages through the shared corpus
-        run: |
-          python -m venv target/small-corpus
-          target/small-corpus/bin/python -m pip install --no-index --find-links target/runtimes --pre hug-http hug-mcp
-          target/small-corpus/bin/python -I tests/corpus/run.py --rounds 150
       - name: Test the shared core and hug-cli on it
         run: |
-          for name in core cli http mcp; do
+          for name in core cli http mcp storage tui; do
             python -m build --no-isolation -o target/shared packages/$name
           done
           python -m venv target/core-env
@@ -61,27 +52,22 @@ jobs:
           target/http-env/bin/python -I packages/tests/test_core.py
           target/http-env/bin/python -I packages/tests/test_http.py
           target/http-env/bin/python -I packages/tests/test_mcp.py
+          for name in storage tui; do
+            python -m venv target/$name-env
+            target/$name-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-$name
+            target/$name-env/bin/python -I packages/tests/test_core.py
+            target/$name-env/bin/python -I packages/tests/test_$name.py
+          done
           target/http-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-cli
           target/http-env/bin/python -I tests/corpus/run.py http-alone mcp-alone --rounds 150
           target/shared-env/bin/python -I tests/corpus/run.py --rounds 150
           python -m pip install mypy
           python -m mypy --strict --python-executable target/shared-env/bin/python packages/tests/typed_app.py
-      - if: matrix.python != '3.12'
-        run: python tools/check_runtimes.py target/runtimes
       - if: matrix.python == '3.12'
-        run: |
-          python tools/build_runtimes.py target/repeat
-          for file in target/runtimes/*.whl target/runtimes/*.tar.gz; do
-            cmp "$file" "target/repeat/${file##*/}"
-          done
-          python tools/build_hug.py target/platform --no-isolation
-          python -m pip download --only-binary=:all: -d target/fast 'orjson>=3.10,<4'
-          python tools/check_runtimes.py target/runtimes --full target/platform --fast target/fast
-          python tools/measure_runtimes.py target/runtimes
+        run: python tools/build_hug.py target/platform --no-isolation
       - name: Compare every interface through the shared corpus
         if: matrix.python == '3.12'
         run: |
           python -m venv target/full-corpus
           target/full-corpus/bin/python -m pip install --only-binary=:all: --find-links target/platform --pre "hug[mcp-sdk]"
-          target/full-corpus/bin/python -m pip install --no-index --find-links target/runtimes --pre hug-http hug-mcp
           target/full-corpus/bin/python -I tests/corpus/run.py --rounds 150

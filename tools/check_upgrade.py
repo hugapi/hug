@@ -154,7 +154,16 @@ def check(previous, following, *, protocol_upgrade=False, release_rollback=False
             if bool(companions(previous)) != bool(companions(following)):
                 # One wheel had everything. Without dependencies pip can remove
                 # it after the others came, and the hug command with it.
-                run(*pip, "uninstall", "--yes", "hug", "hug-cli", "hug-dev")
+                run(
+                    *pip,
+                    "uninstall",
+                    "--yes",
+                    "hug",
+                    "hug-cli",
+                    "hug-storage",
+                    "hug-tui",
+                    "hug-dev",
+                )
             run(
                 *pip,
                 "install",
@@ -259,7 +268,16 @@ def check(previous, following, *, protocol_upgrade=False, release_rollback=False
                 "Candidate write, older reader, database restore and reactivation passed."
             )
             print("Verified rollback and pre-import refusal in both directions.")
-        run(*pip, "uninstall", "-y", "hug", "hug-cli", "hug-dev")
+        run(
+            *pip,
+            "uninstall",
+            "-y",
+            "hug",
+            "hug-cli",
+            "hug-storage",
+            "hug-tui",
+            "hug-dev",
+        )
         final = inventory(directory)
         if final != initial:
             raise RuntimeError(

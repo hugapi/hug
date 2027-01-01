@@ -173,7 +173,6 @@ OWNERS = {
         name: ("_components", name)
         for name in (
             "File",
-            "Page",
             "TextArea",
             "column",
             "form",
@@ -204,7 +203,6 @@ OWNERS = {
         name: ("_local_calls", name)
         for name in ("call", "context_factory", "delete_context", "managed")
     },
-    **{name: ("_references", name) for name in ("Reference",)},
     **{
         name: ("_registry", name)
         for name in (
@@ -230,12 +228,10 @@ OWNERS = {
             "web",
         )
     },
-    "ui": ("_ui", "ui"),
     **{
         name: ("_response", name)
         for name in ("BackgroundTasks", "FileResponse", "Response", "redirect")
     },
-    **{name: ("_unique", name) for name in ("Unique",)},
     "add_middleware": ("_compat", "add_middleware"),
     "default_input_format": ("_compat", "default_input_format"),
     "default_output_format": ("_compat", "default_output_format"),
@@ -311,10 +307,8 @@ MODULES = {
             "middleware",
             "output_format",
             "schedule",
-            "store",
             "surface",
             "test",
-            "tui",
             "types",
             "use",
         )

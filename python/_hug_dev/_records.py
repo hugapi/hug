@@ -6,10 +6,12 @@ from typing import get_args, get_origin
 
 from hug._check import evaluate
 from hug._errors import InputError
+from hug._record import _plain_fields
 from hug._rules import Duration
 
-from ._invariants import control_rules, record_requirements
-from ._projection import _plain_fields, _public_hints
+from ._invariants import control_rules
+from ._projection import _public_hints
+from ._record_rules import record_requirements
 from ._references import InputFields, Reference
 from ._signatures import _hide_default, shape
 

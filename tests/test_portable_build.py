@@ -30,7 +30,8 @@ class Portable(unittest.TestCase):
         (self.source / "bin/python").touch()
         self.output = self.root / "recipient"
         self.wheels = [
-            self.root / f"{n}-1-py3-none-any.whl" for n in ("hug", "hug_cli", "hug_dev")
+            self.root / f"{n}-1-py3-none-any.whl"
+            for n in ("hug", "hug_cli", "hug_storage", "hug_tui", "hug_dev")
         ]
         for wheel in self.wheels:
             wheel.write_bytes(b"invalid")

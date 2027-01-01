@@ -23,7 +23,7 @@ For a local installation on Linux or macOS, start from the repository root.
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install ./packages/core ./packages/cli ./packages/http ./packages/mcp .
+python -m pip install ./packages/core ./packages/cli ./packages/http ./packages/mcp ./packages/storage ./packages/tui .
 python -I -m unittest discover -s tests
 python benchmarks/startup.py > startup.json
 ```

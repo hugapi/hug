@@ -8,8 +8,9 @@ Start with an ordinary callable. Inspect what Hug discovers, then register each 
 
 Start even earlier with [a one-line Python script](docs/level-zero.md) in the local Level Zero trial.
 
-Shipping a command or a terminal app? See the [standalone runtime trial](docs/standalone-runtimes.md)
-for the smallest local dependency, working console projects and supported interfaces.
+Shipping a command or a terminal app? See [the shared core](docs/shared-core.md)
+for the smallest dependency: one part of Hug, for a command, an API, AI tools, a
+terminal or storage.
 
 ## One file, six interfaces
 

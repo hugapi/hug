@@ -7,7 +7,7 @@ fails when a listed
 difference stops happening, so fixing one means deleting it here.
 
 The shared core and hug.Command on top of it have no entry. What is listed
-belongs to the other interfaces of full Hug and to the older small packages.
+belongs to the other interfaces, of hug-dev and of the small packages.
 """
 
 from dataclasses import dataclass
@@ -46,7 +46,6 @@ class Difference:
         )
 
 
-SMALL = ("hug-http", "hug-mcp")
 POLICIES = ("double", "sampled", "span", "wrap", "timer")
 LIMITS = ("bounded", "floor", "label", "contact", "note")
 
@@ -56,22 +55,6 @@ def returned(field, message=""):
 
 
 DIFFERENCES = [
-    Difference(
-        SMALL,
-        "rules",
-        (*POLICIES, *LIMITS),
-        REFUSED,
-        INTERFACES,
-        "The small JSON packages bind plain str, bool and int parameters only.",
-    ),
-    Difference(
-        SMALL,
-        "plain",
-        ("greet", "pick", "grade", "collect", "switches", "workers"),
-        REFUSED,
-        INTERFACES,
-        "The small JSON packages bind plain str, bool and int parameters only.",
-    ),
     Difference(
         ("http", "mcp"),
         "plain",
@@ -126,7 +109,7 @@ DIFFERENCES = [
         (("--no-secret",),),
     ),
     Difference(
-        ("http", "http-alone", "mcp", "mcp-alone", *SMALL),
+        ("http", "http-alone", "mcp", "mcp-alone"),
         "plain",
         ("unlock",),
         REFUSED,
