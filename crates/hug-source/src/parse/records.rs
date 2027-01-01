@@ -36,14 +36,14 @@ impl Records<'_> {
             .filter(|r| r.end < ty.start())
     }
 
-    fn row(&self, ty: &Expr) -> Option<&Record> {
+    fn row(&self, ty: &Expr, aliases: &Aliases) -> Option<&Record> {
         let Expr::Subscript(sub) = ty else {
             return None;
         };
         if !self.unbound_list || !matches!(sub.value.as_ref(),Expr::Name(n) if n.id=="list") {
             return None;
         }
-        let row = self.earlier(&sub.slice)?;
+        let row = self.earlier(bare(&sub.slice, aliases))?;
         (row.records == 1
             && row.leaves.len() <= hug_core::MAX_COLUMNS
             && row.leaves.iter().all(|f| {
@@ -57,34 +57,34 @@ impl Records<'_> {
         .then_some(row)
     }
 
-    pub(super) fn row_annotation(&self, ty: &Expr) -> Option<String> {
-        self.row(ty)?;
+    pub(super) fn row_annotation(&self, ty: &Expr, aliases: &Aliases) -> Option<String> {
+        self.row(ty, aliases)?;
         let Expr::Subscript(sub) = ty else {
             return None;
         };
-        let Expr::Name(item) = sub.slice.as_ref() else {
+        let Expr::Name(item) = bare(&sub.slice, aliases) else {
             return None;
         };
         Some(format!("list[{}]", item.id))
     }
 
-    pub(super) fn apply_rows(&self, ty: &Expr, field: &mut StaticField) {
-        if let Some(row) = self.row(ty) {
+    pub(super) fn apply_rows(&self, ty: &Expr, field: &mut StaticField, aliases: &Aliases) {
+        if let Some(row) = self.row(ty, aliases) {
             field.item_fields = row.leaves.clone();
-            field.annotation = self.row_annotation(ty);
+            field.annotation = self.row_annotation(ty, aliases);
             field.control = Some("repeatable_record");
             field.reason = format!("List of records with up to {} rows", hug_core::MAX_ROWS);
         }
     }
 
-    fn list(&self, expr: &Expr, budget: &mut usize) -> Option<DisplayRows> {
+    fn list(&self, expr: &Expr, aliases: &Aliases, budget: &mut usize) -> Option<DisplayRows> {
         let Expr::Subscript(sub) = expr else {
             return None;
         };
         if !matches!(sub.value.as_ref(), Expr::Name(n) if n.id == "list") {
             return None;
         }
-        self.display(&sub.slice, budget)
+        self.display(bare(&sub.slice, aliases), budget)
     }
 
     fn display(&self, item: &Expr, budget: &mut usize) -> Option<DisplayRows> {
@@ -372,7 +372,7 @@ fn describe(
             continue;
         }
         optional |= decl.input && a.value.is_some();
-        if let Some(item) = known.row(ty) {
+        if let Some(item) = known.row(ty, aliases) {
             if !decl.input
                 || name.starts_with('_')
                 || redaction(name).1
@@ -395,7 +395,7 @@ fn describe(
                 &mut record.leaves,
             );
             let leaf = record.leaves.last_mut()?;
-            known.apply_rows(ty, leaf);
+            known.apply_rows(ty, leaf, aliases);
             if decl.factory.is_some() {
                 leaf.required = false;
                 leaf.literal_default = Some("list");
@@ -658,7 +658,7 @@ pub(super) fn collect<'a>(
                     if let Some(columns) = f
                         .returns
                         .as_deref()
-                        .and_then(|ty| found.list(bare(ty, aliases), &mut list_budget))
+                        .and_then(|ty| found.list(bare(ty, aliases), aliases, &mut list_budget))
                     {
                         found.lists.insert(f.start(), columns);
                     }
@@ -669,7 +669,7 @@ pub(super) fn collect<'a>(
                     if let Some(record) = arg
                         .annotation()
                         .map(|ty| bare(ty, aliases))
-                        .and_then(|ty| found.earlier(ty).or_else(|| found.row(ty)))
+                        .and_then(|ty| found.earlier(ty).or_else(|| found.row(ty, aliases)))
                     {
                         count += record.records;
                         leaves += record.leaves.len();
@@ -791,9 +791,10 @@ fn refreshes(
                             records.unresolved_refresh.push(call.range());
                             continue;
                         }
-                        let (Some(mut rows), Some(limit)) =
-                            (records.display(&sub.slice, budget), page_size(f))
-                        else {
+                        let (Some(mut rows), Some(limit)) = (
+                            records.display(bare(&sub.slice, aliases), budget),
+                            page_size(f),
+                        ) else {
                             records.unresolved_refresh.push(call.range());
                             continue;
                         };

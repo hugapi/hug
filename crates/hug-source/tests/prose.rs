@@ -117,3 +117,33 @@ fn documented_records_use_the_same_expansion_budget() {
         assert_eq!(result.fields[0].name, "a");
     }
 }
+
+#[test]
+fn documented_choices_share_the_module_expansion_budget() {
+    let value = "a".repeat(65536);
+    for definition in [
+        format!("Choices = Literal['{value}']"),
+        format!("class Choices(Enum):\n    FIRST = '{value}'"),
+    ] {
+        for ty in [
+            "Choices",
+            "Annotated[Choices, 'Pick']",
+            "Annotated[Choices, 'Pick'] | None",
+            "Annotated[Choices | None, 'Pick']",
+            "Documented",
+        ] {
+            let prefix = format!("from typing import Annotated, Literal\nfrom enum import Enum\n{definition}\nDocumented = Annotated[Choices, 'Pick']\n");
+            let single = inspect(&format!("{prefix}def choose(x: {ty}): pass"));
+            assert_eq!(single.fields[0].choices.len(), 1, "{ty}");
+            let params = (0..65)
+                .map(|i| format!("x{i}: {ty}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let over = inspect(&format!("{prefix}def choose({params}): pass"));
+            assert!(
+                over.fields.iter().all(|field| field.choices.is_empty()),
+                "{ty}"
+            );
+        }
+    }
+}

@@ -250,21 +250,27 @@ pub(super) fn collect<'a>(
                 let Some(expr) = param.annotation() else {
                     continue;
                 };
-                let Expr::Name(n) = nullable_member(expr).unwrap_or(expr) else {
-                    continue;
-                };
-                if let Some(def) = aliases.enums.get(nullable_member(expr).unwrap_or(expr)) {
-                    let Some(rest) = remaining.checked_sub(def.cost) else {
+                // Mirror parameter() while charging both a documented alias
+                // and any named choice set its underlying type references.
+                let ty = super::prose::bare(expr, &aliases);
+                let member = nullable_member(ty).unwrap_or(ty);
+                let base = super::prose::bare(member, &aliases);
+                let mut previous = None;
+                for reference in [expr, ty, member, base] {
+                    let Expr::Name(n) = reference else { continue };
+                    if previous == Some(n.start()) {
+                        continue;
+                    }
+                    previous = Some(n.start());
+                    let cost = aliases.enums.get(reference).map_or(0, |def| def.cost)
+                        + aliases
+                            .values
+                            .get(n.id.as_str())
+                            .map_or(0, |value| value.range().len().to_usize());
+                    let Some(rest) = remaining.checked_sub(cost) else {
                         return Aliases::default();
                     };
                     remaining = rest;
-                }
-                if let Some(value) = aliases.values.get(n.id.as_str()) {
-                    let bytes = value.range().len().to_usize();
-                    if bytes > remaining {
-                        return Aliases::default();
-                    }
-                    remaining -= bytes;
                 }
             }
         }

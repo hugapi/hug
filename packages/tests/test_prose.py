@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -197,6 +198,36 @@ class Prose(unittest.TestCase):
             for value in ("Calculate.", "Packed mass.", "Parcel count.", "Coût en €."):
                 self.assertEqual(text.count(value), 1, text)
 
+    @unittest.skipIf(hug._dev is None, "needs registered commands")
+    def test_conflicts_before_bounded_cli_conversion(self):
+        app = hug.CLI()
+
+        @app.cli
+        def rate(values: list[Annotated[int, hug.Range(gt=0), "First", "Second"]]):
+            raise AssertionError("Never invoke for help")
+
+        @app.cli
+        def one(
+            value: Annotated[
+                int, hug.Range(gt=0), "First", "Second", hug.Option(parser=int)
+            ],
+        ):
+            raise AssertionError("Never invoke for help")
+
+        @app.cli
+        def valid(values: list[Annotated[int, hug.Range(gt=0), "Score."]]):
+            raise AssertionError("Never invoke on invalid input")
+
+        runner = hug.CliRunner(app)
+        for name in ("rate", "one"):
+            reply = runner.invoke([name, "--help"])
+            self.assertEqual(reply.exit_code, 2, reply)
+            self.assertIn("declare help only once", reply.stderr)
+            self.assertNotIn("First", reply.stderr)
+        reply = runner.invoke(["valid", "--values", "0"])
+        self.assertEqual(reply.exit_code, 2, reply)
+        self.assertIn("Invalid value", reply.stderr)
+
     @unittest.skipIf(hug._dev is None, "needs native module commands")
     def test_native_module_argument_fallback(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -224,6 +255,7 @@ def quote(weight: Annotated[float, "Mass."], units: int) -> int:
                     "--help",
                 ],
                 cwd=folder,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
                 text=True,
             )
         self.assertNotIn("old weight", text)

@@ -238,7 +238,7 @@ fn documented_readers_preserve_table_refresh() {
     for (signature, size) in [
         ("() -> Annotated[list[Task], 'Recent tasks.']", None),
         (
-            "(cursor=None, limit=20) -> Annotated[hug.Page[Task], 'Recent tasks.']",
+            "(cursor=None, limit=20) -> Annotated[hug.Page[Annotated[Task, 'Entry']], 'Recent tasks.']",
             Some(20),
         ),
     ] {

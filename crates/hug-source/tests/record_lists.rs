@@ -87,3 +87,26 @@ fn unknown_or_private_shapes_do_not_publish_partial_row_metadata() {
         assert!(f.fields.iter().all(|item| item.item_fields.is_empty()));
     }
 }
+
+#[test]
+fn documented_items_preserve_input_rows_and_adaptive_results() {
+    for item in ["Annotated[Step, 'Entry']", "Entry"] {
+        let source = SOURCE
+            .replace(
+                "from typing import Literal",
+                "from typing import Annotated, Literal",
+            )
+            .replace(
+                "@dataclass\nclass Batch",
+                "Entry = Annotated[Step, 'Entry']\n@dataclass\nclass Batch",
+            )
+            .replace("list[Step]", &format!("list[{item}]"));
+        let functions = tools(&format!("{source}\ndef recent() -> list[{item}]: pass"));
+        for input in &functions[..2] {
+            assert_eq!(input.fields[0].control, Some("repeatable_record"));
+            assert_eq!(input.fields[0].annotation.as_deref(), Some("list[Step]"));
+            assert_eq!(input.fields[0].item_fields.len(), 2);
+        }
+        assert_eq!(functions[2].display_rows().unwrap().record, "Step");
+    }
+}
