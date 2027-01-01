@@ -3,8 +3,10 @@
 import os
 import shlex
 from contextlib import redirect_stderr, redirect_stdout
+from threading import get_ident
 
 import hug
+from hug._progress import execution
 from hug._public import publisher
 
 
@@ -110,8 +112,21 @@ class Form:
             open(os.devnull, "w") as quiet,
             redirect_stdout(quiet),
             redirect_stderr(quiet),
+            execution(self._reporter(screen)),
         ):
             screen.message = self.answer()
+
+    def _reporter(self, screen):
+        """Draw hug.progress below the form. Only the thread of the screen may."""
+        thread = get_ident()
+
+        def report(progress):
+            text = f"{int(progress.fraction * 100)}% {progress.message}".rstrip()
+            if get_ident() == thread and text != screen.message:
+                screen.message = text
+                screen.draw(self)
+
+        return report
 
     def answer(self):
         """The result, or what to correct. Nothing is tried a second time."""

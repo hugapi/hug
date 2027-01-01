@@ -33,6 +33,7 @@ _CORE = {
     "local": "_local",
     "not_before": "_rules",
     "prepare": "_describe",
+    "progress": "_progress",
     "require": "_rules",
     "required_if": "_rules",
     "requires_positive": "_rules",
@@ -75,7 +76,7 @@ effect_policy effect_worker effects exception exceptions extend_api extensions f
 head heading html image inject input_format launch library lifespan link managed markdown mcp
 middleware middleware_class mount not_found openapi openapi_for_python_client option
 options output_format page parse patch post preview preview_image preview_table
-progress progressbar prompt prompts provider put pwa redirect refresh
+progressbar prompt prompts provider put pwa redirect refresh
 reqresp_middleware request_middleware response_middleware route row run schedule
 sink site startup static stream style surface table test text type types
 use version_diff web
@@ -100,6 +101,7 @@ if TYPE_CHECKING:
     from ._group import Group as Group
     from ._local import local as local
     from ._page import Page as Page
+    from ._progress import progress as progress
     from ._rules import Duration as Duration
     from ._rules import Email as Email
     from ._rules import Length as Length

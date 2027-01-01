@@ -36,8 +36,21 @@ def _constant(name):
     raise ValueError(name)
 
 
-def serve(session):
+def serve(app):
+    from threading import Lock
+
+    from ._server import Session
+
+    turn = Lock()
+
+    def send(message):
+        text = json.dumps(message, allow_nan=False).encode() + b"\n"
+        with turn:  # A thread of the application may say how far it is.
+            sink.write(text)
+            sink.flush()
+
     with _streams() as (source, sink):
+        session = Session(app, send)
         while line := source.readline(LIMIT + 1):
             if len(line) > LIMIT:
                 return  # Nobody can tell where the next message starts.
@@ -55,5 +68,4 @@ def serve(session):
             else:
                 reply = session.answer(message)
             if reply is not None:
-                sink.write(json.dumps(reply, allow_nan=False).encode() + b"\n")
-                sink.flush()
+                send(reply)

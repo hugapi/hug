@@ -425,6 +425,33 @@ def agreed(text, prog):
     return sys.stdin.readline().strip().lower() in ("y", "yes")
 
 
+def _watched(call):
+    """Show hug.progress on one line of the terminal, which goes away at the end."""
+    from hug import _progress
+
+    if _progress._sink.get():  # Another interface runs this command.
+        return call()
+
+    shown = ""
+
+    def report(progress):
+        nonlocal shown
+        text = f"{int(progress.fraction * 100)}% {_diagnostic(progress.message)}"
+        text = text.rstrip()[: _columns() - 1]
+        if text != shown:
+            sys.stderr.write(f"\r{text.ljust(len(shown))}")
+            sys.stderr.flush()
+            shown = text
+
+    try:
+        with _progress.execution(report):
+            return call()
+    finally:
+        if shown:
+            sys.stderr.write(f"\r{' ' * len(shown)}\r")
+            sys.stderr.flush()
+
+
 def invoke(plan, prepared, values, prog):
     """Call the function. A correction meant for the caller reads like a mistake."""
     values, answer = inputs(values), values.get(AGREED)
@@ -437,6 +464,8 @@ def invoke(plan, prepared, values, prog):
             if not answer:
                 say(f"{_diagnostic(prog)}: stopped. Nothing was done.")
                 raise SystemExit(1)
+        if sys.stderr is not None and sys.stderr.isatty():
+            return _watched(lambda: prepared.call(values, confirmed=bool(answer)))
         return prepared.call(values, confirmed=bool(answer))
     except InputError as error:
         if type(error) is not InputError or not _safe_message(error.message):

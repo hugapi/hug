@@ -6,8 +6,7 @@ import keyword
 import re
 import sys
 import tomllib
-from collections.abc import Callable, Iterator
-from concurrent.futures import CancelledError
+from collections.abc import Callable
 from contextlib import (
     AbstractAsyncContextManager,
     AsyncExitStack,
@@ -20,6 +19,11 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib import import_module
 from pathlib import Path
+
+from hug._progress import Progress as Progress  # noqa: PLC0414 - public API
+from hug._progress import check_cancelled as check_cancelled  # noqa: PLC0414
+from hug._progress import execution as execution  # noqa: PLC0414
+from hug._progress import progress as progress  # noqa: PLC0414
 
 from ._local_calls import validate_call as validate_call  # noqa: PLC0414 - public API
 
@@ -500,72 +504,6 @@ class Widget:
             node = flatten(hook.load()(**self.values))
             validate(node)
             return node
-
-
-@dataclass(frozen=True)
-class Progress:
-    fraction: float
-    message: str
-
-
-_sink: ContextVar[Callable[[Progress], None] | None] = ContextVar(
-    "progress", default=None
-)
-_cancel: ContextVar[Callable[[], bool]] = ContextVar("cancel", default=lambda: False)
-
-
-@contextmanager
-def execution(
-    report: Callable[[Progress], None], cancelled: Callable[[], bool] = lambda: False
-):
-    sink = _sink.set(report)
-    cancel = _cancel.set(cancelled)
-    try:
-        yield
-    finally:
-        _cancel.reset(cancel)
-        _sink.reset(sink)
-
-
-def check_cancelled():
-    if _cancel.get()():
-        raise CancelledError()
-
-
-def progress(value, message=""):
-    """Emit a fraction or count completed items. Unsized inputs finish at exhaustion."""
-    check_cancelled()
-    fraction = isinstance(value, (float, int))
-    if not isinstance(message, str) or (fraction and not 0 <= value <= 1):
-        raise ValueError("Expected a fraction in [0, 1] and text")
-    if fraction:
-        if sink := _sink.get():
-            sink(Progress(float(value), message))
-        return
-
-    def iterate() -> Iterator:
-        check_cancelled()
-        total = len(value) if hasattr(value, "__len__") else None
-        check_cancelled()
-        source = iter(value)
-        completed = 0
-        while True:
-            # Advancing a lazy source may start work before it yields an item.
-            check_cancelled()
-            try:
-                item = next(source)
-            except StopIteration:
-                check_cancelled()
-                if not total:
-                    progress(1, message)
-                return
-            check_cancelled()
-            yield item
-            if total:
-                completed += 1
-                progress(completed / total, message)
-
-    return iterate()
 
 
 @contextmanager

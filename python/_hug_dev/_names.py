@@ -252,7 +252,6 @@ OWNERS = {
     "ServerSentEvent": ("_streams", "ServerSentEvent"),
     "preview_table": ("_table_proof", "preview_table"),
     "directive": ("directives", "directive"),
-    "progress": ("extensions", "progress"),
     "UploadFile": ("input_format", "UploadFile"),
     "component": ("surface", "component"),
     "type": ("types", "create"),

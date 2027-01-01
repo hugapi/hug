@@ -12,6 +12,7 @@ from hug._check import GuaranteeError, _own, permit
 from hug._errors import public_correction
 from hug._group import _checks
 from hug._json_schema import entry, result
+from hug._progress import execution
 from hug._public import publisher
 from hug._sensitive import _sensitive
 from hug._wire import examine
@@ -179,7 +180,7 @@ class MCP(metaclass=_Names):
             raise _more(f"run(transport={transport!r})")
         from ._stdio import serve
 
-        serve(Session(self))
+        serve(self)
 
     def _compiled(self):
         if self._ready is None:
@@ -307,7 +308,7 @@ class Tool:
             "x-fastmcp-wrap-result": True,
         }
 
-    def call(self, given, strict):
+    def call(self, given, strict, report):
         """The result as MCP has it. What fails says whether the function ran."""
         if not self.permitted():
             return failed("Permission denied.") | {"_meta": {"hug/error": "denied"}}
@@ -334,7 +335,9 @@ class Tool:
         if issues:
             return refused(_said(issues, self.inputs, given))
         try:
-            value = self.publish(self.prepared.run(checked, confirmed=True))
+            with execution(report):
+                result = self.prepared.run(checked, confirmed=True)
+            value = self.publish(result)
         except hug.InputError as error:
             correction = public_correction(error)
             if correction is None or correction[0] not in self.inputs:
@@ -444,10 +447,13 @@ def refused(text):
 
 
 class Session:
-    """The conversation with one client, one message at a time."""
+    """The conversation with one client, one message at a time.
 
-    def __init__(self, app):
-        self.app, self.tools = app, app._compiled()
+    notify takes a message that the client did not ask for.
+    """
+
+    def __init__(self, app, notify=lambda message: None):
+        self.app, self.tools, self.notify = app, app._compiled(), notify
         self.begun = False
 
     def answer(self, message):
@@ -488,10 +494,33 @@ class Session:
             if tool is None:
                 known = "Unknown tool. List tools to see the selected names."
                 return _reply(number, failed(known))
-            return _reply(
-                number, tool.call(arguments, self.app.strict_input_validation)
-            )
+            strict = self.app.strict_input_validation
+            return _reply(number, tool.call(arguments, strict, self._report(given)))
         return _error(number, -32601, "Method not found")
+
+    def _report(self, given):
+        """What tells the client how far a call is, if it asked for that."""
+        meta = given.get("_meta")
+        token = meta.get("progressToken") if type(meta) is dict else None
+        last = -1
+
+        def report(progress):
+            nonlocal last
+            percent = int(progress.fraction * 100)
+            if percent <= last:  # It may only grow, and a client needs no more.
+                return
+            last = percent
+            # The words stay here, as with hug-dev. They may be private.
+            about = {"progress": progress.fraction, "total": 1.0}
+            self.notify(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "notifications/progress",
+                    "params": {"progressToken": token} | about,
+                }
+            )
+
+        return report if type(token) in (str, int) else lambda progress: None
 
     def _about(self, version):
         about = {
