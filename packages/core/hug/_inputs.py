@@ -8,9 +8,9 @@ import dataclasses
 import sys
 from inspect import signature
 from types import SimpleNamespace
-from typing import Annotated, get_args, get_origin, get_type_hints
+from typing import get_type_hints
 
-from ._prose import without_help
+from ._prose import help_text, without_help
 from ._record import _plain_fields
 from ._rules import Dependency
 
@@ -40,14 +40,12 @@ def rules(kind):
     )
 
 
-def record_type(hint):
+def record_type(hint, name):
     """The record class that an input declares, or nothing."""
-    while get_origin(hint) is Annotated and all(
-        isinstance(mark, str) for mark in get_args(hint)[1:]
-    ):
-        hint = get_args(hint)[0]
-    if isinstance(hint, type) and dataclasses.is_dataclass(hint):
-        return hint
+    kind = without_help(hint)
+    if isinstance(kind, type) and dataclasses.is_dataclass(kind):
+        help_text(hint, name)  # Validate before expanding away the record wrapper.
+        return kind
     return None
 
 
@@ -117,7 +115,7 @@ def expand(kind, where, records, around=()):
         members.append((field.name, name))
         if field.default_factory is not dataclasses.MISSING:
             factory = field.default_factory
-        if inner := record_type(hint):
+        if inner := record_type(hint, name):
             if field.default is not dataclasses.MISSING or factory not in (None, inner):
                 raise TypeError(
                     f"{name}: make it required, or use its own class as default_factory."

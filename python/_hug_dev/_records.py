@@ -176,7 +176,12 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
         leaf = {}
         try:
             _, *description = next(
-                scalar_fields(inspect.Signature([parameter]), {}, leaf, field_path=key)
+                scalar_fields(
+                    inspect.Signature([parameter]),
+                    {},
+                    leaf,
+                    field_path=f"{row}.{key}" if row else key,
+                )
             )
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{location}.{exc}") from None

@@ -402,7 +402,7 @@ def _plan(function, provide, stream=False):
                 items[name]["help"] = text
             markers[name] = (mark,)
             continue
-        if kind := record_type(hint):
+        if kind := record_type(hint, name):
             if not required:
                 raise _Unsupported(f"{name}: a record input cannot have a default.")
             whole.add(name)
