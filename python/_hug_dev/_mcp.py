@@ -122,14 +122,15 @@ def _plan(
     dispatch=None,
 ):
     try:
-        return _describe(
-            fn,
-            bridge,
-            inputs=inputs,
-            resource=resource,
-            prompt=prompt,
-            dispatch=dispatch,
-        )
+        with _worker.planning():
+            return _describe(
+                fn,
+                bridge,
+                inputs=inputs,
+                resource=resource,
+                prompt=prompt,
+                dispatch=dispatch,
+            )
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - withhold application exceptions
         # An annotation or default can run application code during planning.
         # Only relay diagnostics raised at known framework sites.
