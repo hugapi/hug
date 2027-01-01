@@ -1077,6 +1077,21 @@ class HTTP(Interface):
         raise KeyError("URL that takes all provided parameters not found")
 
 
+class StaticFile(HTTP):
+    """Apply the default file policy only after a successful render."""
+
+    __slots__ = ("cache_control",)
+
+    def render_content(self, content, context, request, response, **kwargs):
+        super().render_content(content, context, request, response, **kwargs)
+        if (
+            self.cache_control
+            and response.status in (falcon.HTTP_200, falcon.HTTP_206)
+            and response.get_header("cache-control") is None
+        ):
+            response.set_header("cache-control", self.cache_control)
+
+
 class ExceptionRaised(HTTP):
     """Defines the interface responsible for taking and transforming exceptions that occur during processing"""
 
