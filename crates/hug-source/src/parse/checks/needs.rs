@@ -18,7 +18,7 @@ use std::{
 const CORE: &str =
     "Busy Duration Email Entry Group GuaranteeError InputError Length NonEmpty Page \
 Prepared Range RuleError describe ensure example heading image link local not_before prepare progress require required_if \
-requires_positive text";
+File ServerSentEvent provider requires_positive text";
 const CLI: &str = "Argument Command Option run_saved";
 const HTTP: &str = "TestClient asgi wsgi";
 const STORAGE: &str = "Reference Unique store";
@@ -32,8 +32,8 @@ const MCP_MORE: &str = "Image Result as_tools completion disable elicit enable f
 hide http_app in_request log mount progress prompt render_prompt request_id reset resource show \
 state versions with_context";
 const DEV: &str = "Abort BackgroundTasks BinaryInput BinaryOutput CLI CliRunner CommandError \
-EffectError Exit File FileResponse MissingParameter ParameterConflict Post \
-PydanticDatetime Response ServerSentEvent TextAppend TextArea \
+EffectError Exit FileResponse MissingParameter ParameterConflict Post \
+PydanticDatetime Response TextAppend TextArea \
 TextExclusive TextInput TextOutput UNSET UnknownOption UploadFile UsageError \
 add_middleware argument assets auth authentication bind bounds call cli collection column \
 commands component config_dir confirm console context_factory count debug \
@@ -42,7 +42,7 @@ echo effect effect_policy effect_worker effects exception exceptions extend_api 
 handle head html inject input_format launch library lifespan managed \
 markdown middleware middleware_class mount not_found openapi openapi_for_python_client \
 option options output_format page parse patch post preview preview_image preview_table \
-progressbar prompt prompts provider put pwa redirect refresh reqresp_middleware \
+progressbar prompt prompts put pwa redirect refresh reqresp_middleware \
 request_middleware response_middleware route row run schedule sink site startup static \
 stream style surface table test type types use version_diff web";
 const GROUP_CLI: &str = "cli complete main";

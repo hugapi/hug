@@ -47,6 +47,7 @@ jobs:
           target/core-env/bin/python -I packages/tests/test_progress.py
           target/core-env/bin/python -I packages/tests/test_records.py
           target/core-env/bin/python -I packages/tests/test_content.py
+          target/core-env/bin/python -I packages/tests/test_declarations.py
           cp -R extensions/tasks target/tasks-source
           python -m build --no-isolation -w target/tasks-source -o target/shared
           python -m venv target/tasks-env
@@ -59,6 +60,7 @@ jobs:
           target/shared-env/bin/python -I packages/tests/test_progress.py
           target/shared-env/bin/python -I packages/tests/test_records.py
           target/shared-env/bin/python -I packages/tests/test_content.py
+          target/shared-env/bin/python -I packages/tests/test_declarations.py
           python -m venv target/http-env
           target/http-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-http hug-mcp
           target/http-env/bin/python -I packages/tests/test_core.py
@@ -68,6 +70,7 @@ jobs:
           target/http-env/bin/python -I packages/tests/test_progress.py
           target/http-env/bin/python -I packages/tests/test_records.py
           target/http-env/bin/python -I packages/tests/test_content.py
+          target/http-env/bin/python -I packages/tests/test_declarations.py
           for name in storage tui; do
             python -m venv target/$name-env
             target/$name-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-$name
@@ -76,6 +79,7 @@ jobs:
             target/$name-env/bin/python -I packages/tests/test_progress.py
             target/$name-env/bin/python -I packages/tests/test_records.py
             target/$name-env/bin/python -I packages/tests/test_content.py
+            target/$name-env/bin/python -I packages/tests/test_declarations.py
           done
           target/http-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-cli
           target/http-env/bin/python -I tests/corpus/run.py http-alone mcp-alone --rounds 150

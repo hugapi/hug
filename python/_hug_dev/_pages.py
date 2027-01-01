@@ -6,7 +6,7 @@ from functools import lru_cache, partial
 from types import FunctionType
 from typing import Annotated, Literal, get_args, get_origin
 
-from hug._page import Page
+from hug._meaning import Page
 from hug._record import _read
 
 from ._components import flatten_with_events, stable_function

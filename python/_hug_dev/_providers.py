@@ -4,7 +4,6 @@ import inspect
 from collections.abc import Callable
 from contextlib import AsyncExitStack, ExitStack
 from dataclasses import dataclass, field
-from types import MappingProxyType
 
 from . import _native
 from ._signatures import shape
@@ -62,26 +61,6 @@ class Request:
         if matched is None:
             raise PermissionError
         return matched
-
-
-def provider(*, scope="invocation", provide=None):
-    """Declare private dependencies and a lifetime without wrapping a callable."""
-    if scope not in ("invocation", "request", "application"):
-        raise ValueError("Choose invocation, request or application provider scope.")
-    dependencies = dict(provide or {})
-    if any(
-        not isinstance(key, str) or not key.startswith("_") or not callable(fn)
-        for key, fn in dependencies.items()
-    ):
-        raise ValueError("Bind dependencies to private parameters such as _db.")
-
-    def declare(function):
-        if not callable(function) or hasattr(function, "__hug_provider__"):
-            raise TypeError("Declare each provider once on a callable.")
-        function.__hug_provider__ = (scope, MappingProxyType(dependencies))
-        return function
-
-    return declare
 
 
 def is_provider(entries, function):

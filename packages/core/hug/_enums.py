@@ -1,7 +1,7 @@
 """Share a string enum's exact value mapping across inputs, outputs and storage."""
 
 from enum import Enum, EnumType
-from inspect import Parameter, getattr_static
+from inspect import getattr_static
 
 
 class Choices:
@@ -34,19 +34,3 @@ class Choices:
         if type(value) is not str or value not in self.members:
             raise ValueError("Expected a declared Enum value.")
         return self.members[value]
-
-
-def options(
-    annotation: type[Enum], param: Parameter, overridden: bool
-) -> tuple[list[str], Parameter, dict[str, Enum]]:
-    choices = Choices(annotation, param.name)
-
-    # CLI registrations provide wire values. The worker checks these against
-    # the same choices as a Literal default. Python defaults must be members.
-    if not overridden and param.default is not Parameter.empty:
-        if type(param.default) is not annotation:
-            raise ValueError(
-                f"{param.name}: use a member of {annotation.__name__} as the default"
-            )
-        param = param.replace(default=choices.encode(param.default))
-    return list(choices.members), param, choices.members

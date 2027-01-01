@@ -172,7 +172,6 @@ OWNERS = {
     **{
         name: ("_components", name)
         for name in (
-            "File",
             "TextArea",
             "column",
             "form",
@@ -245,7 +244,6 @@ OWNERS = {
     "markdown": ("_content", "markdown"),
     "preview_image": ("_image_proof", "preview_image"),
     "html": ("_pages", "HTML"),
-    "ServerSentEvent": ("_streams", "ServerSentEvent"),
     "preview_table": ("_table_proof", "preview_table"),
     "directive": ("directives", "directive"),
     "UploadFile": ("input_format", "UploadFile"),
@@ -282,7 +280,6 @@ OWNERS = {
         for name in ("openapi", "openapi_for_python_client", "version_diff")
     },
     "TestClient": ("_client", "TestClient"),
-    "provider": ("_providers", "provider"),
 }
 
 # Public modules that are also reachable as attributes of hug.

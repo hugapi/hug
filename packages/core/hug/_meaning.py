@@ -1,8 +1,9 @@
 """Content shared by interfaces. Its text never needs a page or a callback."""
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass
 from types import FunctionType
+from typing import Generic, TypeVar, get_args, get_origin
 
 
 class _Content:
@@ -86,3 +87,72 @@ def text(value: str) -> _Text:
     if not isinstance(value, str):
         raise TypeError("Expected a string for text")
     return _Text("text", value)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class File:
+    """Receive one file as bytes in a standalone hug ui or hug web form.
+
+    Set max_bytes explicitly. The optional accept hint guides the browser's
+    picker. Validate the contents in Python before using them.
+    """
+
+    max_bytes: int
+    accept: str | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.max_bytes) is not int or not 1 <= self.max_bytes <= 49_152:
+            raise ValueError("Set max_bytes to an integer from 1 to 49_152.")
+        if self.accept is not None:
+            import re
+
+            if (
+                type(self.accept) is not str
+                or len(self.accept) > 127
+                or not re.fullmatch("[a-z0-9]+/[a-z0-9]+", self.accept)
+            ):
+                raise ValueError(
+                    "Use one lowercase MIME type such as image/png for accept."
+                )
+
+
+T = TypeVar("T")
+U = TypeVar("U")
+
+
+@dataclass(frozen=True, slots=True)
+class Page(Generic[T]):
+    """One bounded read and an opaque continuation for the next read."""
+
+    items: Sequence[T]
+    next_cursor: str | None = None
+
+    def map(self, project: Callable[[T], U]) -> "Page[U]":
+        """Transform this page in order and keep its continuation. No further reads."""
+        return Page(tuple(map(project, self.items)), self.next_cursor)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.items, Sequence) or isinstance(self.items, (str, bytes)):
+            raise TypeError("Page items must be a bounded sequence")
+        object.__setattr__(self, "items", tuple(self.items))
+        if self.next_cursor is not None and (
+            not isinstance(self.next_cursor, str) or not self.next_cursor
+        ):
+            raise ValueError("next_cursor must be nonempty text or None")
+
+
+@dataclass(frozen=True, slots=True)
+class ServerSentEvent(Generic[T]):
+    """Publish projected JSON with optional public SSE fields. Retry is in ms."""
+
+    data: T
+    event: str | None = None
+    id: str | None = None
+    retry: int | None = None
+
+
+def item_type(annotation):
+    args = get_args(annotation)
+    if get_origin(annotation) not in (Iterator, AsyncIterator) or len(args) != 1:
+        raise TypeError("Declare Iterator[T] or AsyncIterator[T] for a stream.")
+    return args[0]

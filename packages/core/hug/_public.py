@@ -14,7 +14,7 @@ from math import isfinite
 from pathlib import Path
 
 from ._check import GuaranteeError, _reader
-from ._page import Page
+from ._meaning import Page
 from ._record import _read
 
 _DEPTH = 64

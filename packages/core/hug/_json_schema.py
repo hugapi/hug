@@ -7,7 +7,7 @@ from datetime import date, datetime, time
 from enum import Enum
 from pathlib import Path
 
-from ._page import Page
+from ._meaning import Page
 from ._public import fields
 
 _TYPES = {

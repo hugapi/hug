@@ -42,6 +42,50 @@ A result may have any other type, such as a record. Then only `hug.ensure` check
 it. Hug calls the function itself and would skip a decorator that wraps it, so it
 refuses one above or below `hug.local`. Hug's own, such as `hug.require`, are fine.
 
+## Files, streams and private values
+
+The core owns the declarations. Adapters decide how to carry the bytes, acquire
+a resource or send the next item. Planning does none of that work.
+
+```python
+from collections.abc import Iterator
+from typing import Annotated
+import hug
+
+
+@hug.provider()
+def current_member():
+    return "Ada"
+
+
+def attach(data: Annotated[bytes, hug.File(max_bytes=4096)], *, _member):
+    return _member, len(data)
+
+
+plan = hug.prepare(attach, provide={"_member": current_member})
+assert plan.call({"data": b"abc"}) == ("Ada", 3)
+
+
+def events() -> Iterator[hug.ServerSentEvent[str]]:
+    yield hug.ServerSentEvent("ready")
+
+
+assert hug.describe(events)["result"]["event"]
+```
+
+A private parameter never appears among the public inputs. The host selects its
+supplier. The core accepts a synchronous, zero-argument function for one invocation.
+It runs after input checks and confirmation. Request or application lifetimes,
+dependency graphs and cleanup require the full [provider host](providers.md).
+
+A file is bounded bytes. The accept hint guides a picker. Check the contents in
+your function. A Python call supplies bytes directly. A text or JSON input cannot
+name a local file to open. Use hug-dev for browser upload controls.
+
+An iterator declares what each item means. `hug.describe` reads the item schema
+of a generator or async generator without starting it. `hug.prepare` refuses to
+call a stream as a single result. Use hug-dev for HTTP streaming and cleanup.
+
 ## Return readable content
 
 A function without a declared result type can return `hug.heading("Orders")`,
@@ -498,12 +542,13 @@ a command needs has moved.
 | Permission for a group or one entry, without knowing the caller | CLI, HTTP, MCP, terminal | In the core. Only True allows |
 | Public form of a result: records without private fields, dates, enums | HTTP, MCP | In the core |
 | Records as input | CLI, HTTP, MCP, terminal | In the core |
-| Lists of records as input, files, streams | HTTP, MCP, terminal, storage | Designed, not moved |
+| Files and stream items | HTTP, forms, Python and description tools | Core declarations. Transport and resource cleanup belong to the host |
+| Lists of records as input | HTTP, MCP, terminal, storage | Requires hug-dev |
 | Pages of results: `hug.Page` | HTTP, MCP, storage | In the core |
 | Headings, text, tables, images, links | CLI, HTTP, MCP, terminal | Headings, text, images and links are in the core. Interactive tables and layout stay in hug-dev |
 | Whether a call reads, changes or deletes, and needs confirmation: `hug.action` | CLI, HTTP, MCP, terminal | In the core, which refuses a call that nobody confirmed |
 | Permission that needs the request or the signed-in person | HTTP, MCP, terminal | hug-http gives `request`. hug-cli refuses a check that takes arguments |
-| Values the host supplies, such as the signed-in person | HTTP, MCP, terminal | Designed, not moved. Left out of the description of inputs |
+| Values the host supplies, such as the signed-in person | HTTP, MCP, terminal | Core invocation suppliers. Left out of public inputs |
 | Progress: `hug.progress` | CLI, MCP, terminal, tasks | In the core |
 | Flags, sections, exit status | CLI only | Stays in hug-cli |
 | Routes, status codes, login, styling, storage | One interface | Stays out |

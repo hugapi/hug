@@ -24,9 +24,18 @@ from typing import (
     is_typeddict,
 )
 
-from ._check import MAX_DIGITS, Prepared, _reader, _required, plain, requirement
+from ._check import (
+    MAX_DIGITS,
+    Prepared,
+    _reader,
+    _required,
+    _supplier,
+    plain,
+    requirement,
+)
 from ._examples import wire
 from ._inputs import described, expand, record_type
+from ._meaning import File, ServerSentEvent, item_type
 from ._rules import Dependency, Duration, Email, Length, Mark, NonEmpty, Range
 from ._sensitive import _hide_default
 
@@ -343,16 +352,42 @@ def _dependency(rule, items):
         raise ValueError(f"{rule.target}: {problem}.")
 
 
-def prepare(function: Callable[..., Any]) -> Prepared:
-    """Return the function with its checks, for an interface to call."""
-    given, function = function, plain(function)
+def prepare(
+    function: Callable[..., Any], *, provide: dict[str, Callable[[], Any]] | None = None
+) -> Prepared:
+    """Prepare a synchronous call. Private suppliers run only after admission."""
+    providers = dict(provide or {})
+    return Prepared(function, *_plan(plain(function), providers), provide=providers)
+
+
+def _plan(function, provide, stream=False):
+    providers = dict(provide or {})
     hints = _hints(function)
     items, markers, records, whole, defaults = {}, {}, [], set(), {}
     for name, hint, parameter, required in _parameters(function, hints):
+        if name.startswith("_") and name in providers and parameter is not None:
+            if not required:
+                raise TypeError(f"{name}: a supplied parameter cannot have a default.")
+            _supplier(providers.pop(name))
+            whole.add(name)
+            continue
         if not name.isidentifier() or name.startswith("_"):
             raise TypeError(f"{name}: use a public parameter name.")
         if hint is None:
             raise TypeError(f"{name}: add a type. Expected {ACCEPTED}.")
+        if get_origin(hint) is Annotated and get_args(hint)[0] is bytes:
+            _, *marks = get_args(hint)
+            if len(marks) != 1 or type(mark := marks[0]) is not File or not required:
+                raise TypeError(f"{name}: use a required file.")
+            items[name] = {
+                "name": name,
+                "kind": "file",
+                "required": True,
+                "max_bytes": mark.max_bytes,
+                "accept": mark.accept,
+            }
+            markers[name] = (mark,)
+            continue
         if kind := record_type(hint):
             if not required:
                 raise _Unsupported(f"{name}: a record input cannot have a default.")
@@ -383,6 +418,8 @@ def prepare(function: Callable[..., Any]) -> Prepared:
             else:
                 _default(item, parameter.default)
         items[name] = item
+    if providers:
+        raise TypeError("Bind providers to private parameters.")
     if (
         set(_required(function))
         != {
@@ -396,7 +433,26 @@ def prepare(function: Callable[..., Any]) -> Prepared:
         raise TypeError("Use a function whose signature was not replaced.")
     rules, guarantees = _rules(function, items, records)
     result = None
-    if hints.get("return", NoneType) is not NoneType:
+    if stream:
+        from collections.abc import AsyncIterator
+
+        from ._json_schema import result as schema
+
+        hint = hints.get("return")
+        item = item_type(hint)
+        if (get_origin(hint) is AsyncIterator) != inspect.isasyncgenfunction(function):
+            raise TypeError("Match the iterator to the generator.")
+        event = get_origin(item) is ServerSentEvent
+        if event:
+            (item,) = get_args(item)
+        result = {
+            "kind": "stream",
+            "event": event,
+            "items": {"type": "string", "format": "binary"}
+            if item is bytes
+            else schema(item),
+        }
+    elif hints.get("return", NoneType) is not NoneType:
         result, found = _result(hints["return"])
         if found:
             markers["return"] = found
@@ -419,9 +475,13 @@ def prepare(function: Callable[..., Any]) -> Prepared:
         description["action"] = {"kind": said[0]}
         if said[1]:
             description["action"]["confirm"] = said[1]
-    return Prepared(given, description, markers, records, defaults)
+    return description, markers, records, defaults
 
 
-def describe(function: Callable[..., Any]) -> dict[str, Any]:
+def describe(
+    function: Callable[..., Any], *, provide: dict[str, Callable[[], Any]] | None = None
+) -> dict[str, Any]:
     """Say what a function means as plain data that JSON can hold."""
-    return prepare(function).description
+    if inspect.isgeneratorfunction(function) or inspect.isasyncgenfunction(function):
+        return _plan(plain(function, stream=True), provide, True)[0]
+    return prepare(function, provide=provide).description

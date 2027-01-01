@@ -32,7 +32,7 @@ from hug._rules import Duration
 
 from . import _unique
 from ._enums import Choices
-from ._page import Page
+from ._meaning import Page
 from ._record import _plain_fields, _read, _scalar
 from ._record_rules import (
     RuleInput,

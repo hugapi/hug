@@ -89,12 +89,13 @@ def guarantee(rules, result, read):
             ) from None
 
 
-def plain(function):
+def plain(function, *, stream=False):
     """Refuse what these checks cannot hold, instead of leaving it out."""
     given, function = function, raw(function)
     if (
         type(function) is not _FUNCTION
-        or function.__code__.co_flags & _DEFERRED
+        or not stream
+        and function.__code__.co_flags & _DEFERRED
         or "__wrapped__" in function.__dict__
         or "__signature__" in function.__dict__
     ):
@@ -106,6 +107,22 @@ def plain(function):
                 "This function declares a policy that the core cannot enforce. "
                 "Run it with the interface that owns the policy."
             )
+    return function
+
+
+def _supplier(function):
+    if (
+        type(function) is not _FUNCTION
+        or function.__code__.co_flags & _DEFERRED
+        or names(function)
+        or "__wrapped__" in vars(function)
+        or any(
+            k.startswith("__hug_") and k != "__hug_provider__" for k in vars(function)
+        )
+        or getattr(function, "__hug_provider__", ("invocation", {}))
+        != ("invocation", {})
+    ):
+        raise TypeError("Use a synchronous invocation provider without arguments.")
     return function
 
 
@@ -331,6 +348,15 @@ def _rule(item):
 def _reader(item, source):
     """Compile the checks for one input or result."""
     kind, many = item["kind"], item.get("many")
+    if kind == "file":
+        limit = item["max_bytes"]
+
+        def file(value):
+            if source == "python" and type(value) is bytes and len(value) <= limit:
+                return value, None
+            return None, f"Use a file of at most {limit} bytes."
+
+        return file
     typed, rule = _typed(kind), _rule(item)
     nullable, choices = item.get("nullable"), item.get("choices")
     wanted = f"Must be {EXPECTED[kind]}."
@@ -528,7 +554,10 @@ class Prepared:
         markers: "dict[str, tuple[Any, ...]] | None" = None,
         records: "Sequence[Any]" = (),
         fields: "dict[str, Any] | None" = None,
+        *,
+        provide: "dict[str, Callable[[], Any]] | None" = None,
     ) -> None:
+        self._provide = dict(provide or {})
         self._given = function
         self.function = function = plain(function)
         self.description = description
@@ -711,7 +740,14 @@ class Prepared:
     def _finish(self, checked, confirmed):
         if confirmed is not True and (text := self.confirm):
             raise NotConfirmed(text)
-        result = self.function(**(self._built(checked) if self._records else checked))
+        arguments = self._built(checked) if self._records else checked
+        if self._provide:
+            if self._provide.keys() & arguments.keys():
+                raise InputError("", "A supplied value is private.")
+            arguments = arguments | {
+                key: _supplier(get)() for key, get in self._provide.items()
+            }
+        result = self.function(**arguments)
         if self._result is not None:
             value, problem = self._result(result)
             if problem is not None:
@@ -740,3 +776,65 @@ def _copy(value):
     from copy import deepcopy
 
     return deepcopy(value)
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import TypeVar, overload
+
+    _F = TypeVar("_F", bound=Callable[..., object])
+
+    @overload
+    def local(function: _F, /, *, text: bool = False) -> _F: ...
+    @overload
+    def local(
+        function: None = None, /, *, text: bool = False
+    ) -> Callable[[_F], _F]: ...
+
+
+def local(function=None, /, *, text=False, **others):  # type: ignore[no-untyped-def]
+    """Check inputs, rules and the result of an ordinary Python call.
+
+    Use it as @hug.local or as hug.local(function). Bad input raises
+    hug.InputError before the function runs. Values keep their type unless
+    text=True, which reads text such as "10" the way a command does. The
+    function without this decorator stays an ordinary function.
+    """
+    if others:
+        raise TypeError(
+            f"hug.local takes only text, not {', '.join(others)}. The call with "
+            "Hug 2 settings is hug.managed, which hug-dev provides."
+        )
+    if function is None:
+        return lambda function: local(function, text=text)
+    if type(function) is not _FUNCTION:
+        raise TypeError("Use an ordinary, synchronous Python function.")
+    if raw(function) is not function:
+        raise TypeError("Use hug.local once for each function.")
+    plain(function)
+    placed = names(function)[: function.__code__.co_argcount]
+    source = "text" if text else "python"
+    prepared = None
+
+    def checked(*args, **kwargs):
+        nonlocal prepared
+        if len(checked.__dict__) != 2:  # A policy, or something harmless.
+            plain(checked)
+        if prepared is None:
+            # On the first call, every decorator above this one has run too.
+            from ._describe import prepare
+
+            prepared = prepare(function)
+        if args:
+            if len(args) > len(placed):
+                raise TypeError(f"Expected at most {len(placed)} values by position.")
+            for name, value in zip(placed, args, strict=False):
+                if name in kwargs:
+                    raise TypeError(f"Give {name} only once.")
+                kwargs[name] = value
+        return prepared.call(kwargs, source, confirmed=True)  # A program calls.
+
+    for name in ("__module__", "__name__", "__qualname__", "__doc__"):
+        setattr(checked, name, getattr(function, name))
+    checked.__wrapped__ = checked.__hug_local__ = function
+    return checked

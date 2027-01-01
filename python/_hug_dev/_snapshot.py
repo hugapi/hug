@@ -14,7 +14,7 @@ from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 from uuid import UUID
 
-from hug._page import Page
+from hug._meaning import Page
 
 from ._invariants import control, requirements
 from ._lifespan import registered

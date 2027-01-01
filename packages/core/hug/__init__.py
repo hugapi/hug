@@ -12,6 +12,9 @@ __version__ = "3.0.0a3"
 
 # Every public name and the module that owns it. Nothing else is looked up.
 _CORE = {
+    "ServerSentEvent": "_meaning",
+    "provider": "_group",
+    "File": "_meaning",
     "text": "_meaning",
     "link": "_meaning",
     "image": "_meaning",
@@ -25,7 +28,7 @@ _CORE = {
     "InputError": "_errors",
     "Length": "_rules",
     "NonEmpty": "_rules",
-    "Page": "_page",
+    "Page": "_meaning",
     "Prepared": "_check",
     "Range": "_rules",
     "RuleError": "_check",
@@ -34,7 +37,7 @@ _CORE = {
     "describe": "_describe",
     "ensure": "_rules",
     "example": "_examples",
-    "local": "_local",
+    "local": "_check",
     "not_before": "_rules",
     "prepare": "_describe",
     "progress": "running",
@@ -69,8 +72,8 @@ _JOINED = {
 # the names only, to say what to install. They include names of Hug 2.
 _DEV = """
 Abort BackgroundTasks BinaryInput BinaryOutput CLI CliRunner CommandError
-EffectError Exit File FileResponse MissingParameter
-ParameterConflict Post PydanticDatetime Response ServerSentEvent
+EffectError Exit FileResponse MissingParameter
+ParameterConflict Post PydanticDatetime Response
 TextAppend TextArea TextExclusive TextInput TextOutput UNSET
 UnknownOption UploadFile UsageError add_middleware argument assets auth
 authentication bind bounds call cli collection column commands component config_dir
@@ -80,7 +83,7 @@ effect_policy effect_worker effects exception exceptions extend_api extensions f
 head html inject input_format launch library lifespan managed markdown mcp
 middleware middleware_class mount not_found openapi openapi_for_python_client option
 options output_format page parse patch post preview preview_image preview_table
-progressbar prompt prompts provider put pwa redirect refresh
+progressbar prompt prompts put pwa redirect refresh
 reqresp_middleware request_middleware response_middleware route row run schedule
 sink site startup static stream style surface table test type types
 use version_diff web
@@ -95,6 +98,7 @@ if TYPE_CHECKING:
     from ._check import GuaranteeError as GuaranteeError
     from ._check import Prepared as Prepared
     from ._check import RuleError as RuleError
+    from ._check import local as local
     from ._describe import describe as describe
     from ._describe import prepare as prepare
     from ._errors import Busy as Busy
@@ -103,12 +107,14 @@ if TYPE_CHECKING:
     from ._examples import example as example
     from ._group import Entry as Entry
     from ._group import Group as Group
-    from ._local import local as local
+    from ._group import provider as provider
+    from ._meaning import File as File
+    from ._meaning import Page as Page
+    from ._meaning import ServerSentEvent as ServerSentEvent
     from ._meaning import heading as heading
     from ._meaning import image as image
     from ._meaning import link as link
     from ._meaning import text as text
-    from ._page import Page as Page
     from ._rules import Duration as Duration
     from ._rules import Email as Email
     from ._rules import Length as Length

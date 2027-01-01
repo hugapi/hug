@@ -5,6 +5,8 @@ record is data that only that interface reads. What decides who may call a
 function is here, so that no interface can miss it.
 """
 
+from types import MappingProxyType
+
 from ._check import permit
 from ._rules import _DEFERRED, _FUNCTION
 
@@ -461,3 +463,23 @@ class Group:
             else:
                 found = _owned(_METHODS[name], f"group_{name}", f"Group.{name}")
             return found.__get__(self)
+
+
+def provider(*, scope="invocation", provide=None):
+    """Declare private dependencies and a lifetime without wrapping a callable."""
+    if scope not in ("invocation", "request", "application"):
+        raise ValueError("Choose invocation, request or application provider scope.")
+    dependencies = dict(provide or {})
+    if any(
+        not isinstance(key, str) or not key.startswith("_") or not callable(fn)
+        for key, fn in dependencies.items()
+    ):
+        raise ValueError("Bind dependencies to private parameters such as _db.")
+
+    def declare(function):
+        if not callable(function) or hasattr(function, "__hug_provider__"):
+            raise TypeError("Declare each provider once on a callable.")
+        function.__hug_provider__ = (scope, MappingProxyType(dependencies))
+        return function
+
+    return declare

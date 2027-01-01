@@ -11,7 +11,7 @@ ASGI application. It uses the public names that exist already.
 
 | Gate | Result |
 | --- | --- |
-| API-only install at most 500 KB | 69,661 bytes including hug (48,988) and hug-http (20,673) |
+| API-only install at most 500 KB | 70,104 bytes including hug (49,431) and hug-http (20,673) |
 | No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
 | HTTP contract after the approved text fallback | 340 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
 | Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
@@ -63,7 +63,7 @@ standard input and output. It speaks JSON-RPC itself and needs no SDK.
 | Same answers as hug-dev with the SDK | 68 tool descriptions and 207 recorded calls are equal |
 | A real client | The client of the official SDK lists and calls tools, and checks results against the schemas |
 | Same rules as every interface | 88 corpus cases and 7,200 random calls |
-| Size | 62 KB with the core |
+| Size | 63 KB with the core |
 
 The name `hug[mcp]` used to install hug-dev and the SDK. That is `hug[mcp-sdk]` now.
 With hug-dev but no SDK, `hug.MCP` is the one of hug-mcp when that is installed.
@@ -105,7 +105,7 @@ where hug-dev is installed.
 | --- | --- |
 | Existing store tests pass | Yes with hug-dev. With hug and hug-storage alone 10 of the 11 files pass, and the other one runs `hug` itself |
 | Existing data files open | A file from before the move opens, gives the same records and takes a change |
-| An application with only hug[storage] installs no interface | Yes, 75 KB with the core |
+| An application with only hug[storage] installs no interface | Yes, 76 KB with the core |
 | A CLI or API install does not include it | Yes |
 | Record rules hold for saved data and on every interface | The same checks run before a write |
 
@@ -126,12 +126,12 @@ resources, templates, prompts, completions and mounted applications too.
 
 ## The core
 
-48,988 bytes of at most 50,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
+49,431 bytes of at most 50,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
 
-A fresh Stage 1 benchmark with these wheels, 30 samples per case on CPython 3.12,
-gave median isort startup of 16.6 ms for help, 15.2 ms for version, 15.1 ms for an
-unknown option and 15.3 ms for a bad value. The gate is 18 ms median. Sorting stdin
-took 97.9 ms and checking a file took 96.5 ms.
+The Stage 1 benchmark on the final declaration wheels, 30 samples per case on CPython 3.12,
+gave median isort startup of 16.7 ms for help, 14.9 ms for version, 15.3 ms for an
+unknown option and 15.4 ms for a bad value. The gate is 18 ms median. Sorting stdin
+took 96.8 ms and checking a file took 97.6 ms.
 
 ## One owner for each file
 
@@ -236,13 +236,34 @@ and content suites also ran from outside the checkout on the small wheels on
 3.11, 3.12 and 3.14, and with hug-dev on 3.12. The requested review retry ran
 out of provider quota before returning findings.
 
+## Shared declarations
+
+The core owns `File`, `provider` and `ServerSentEvent`. Python calls check bounded
+bytes, and the full form host uses the same file declaration. Core plans take
+zero-argument invocation suppliers for private parameters. The full host still
+owns request and application scopes, dependency graphs and cleanup. Stream
+descriptions read the item type from sync or async generator annotations. The
+HTTP host uses the same item reader and retains the wire format and cleanup.
+A synchronous call cannot consume a generator accidentally. The small interfaces
+do not acquire request resources, read arbitrary files or start HTTP streams.
+
+The core now groups local calls with binding and pages with the other result
+types. CLI enum defaults moved to the worker that consumes them. The declarations
+fit in the 50,000-byte limit. With the core installed alone, all 39 core tests
+passed and the checked local call took 2.74 µs. Both type checkers passed the
+typed example. The task wheel and source archive passed the extension boundary
+check and the task-only environment contained just hug and hug-tasks.
+The 469 test files passed after rerunning portability with the updated Git file
+list and the Ctrl+C timeout in isolation. All 17 task test files passed with
+their environment-specific skips. Rust tests, Clippy, formatting, wheel checks,
+the example checker and the three installed Python package suites passed.
+
 ## Still open
 
 - Case-insensitive `hug.Unique` records the Unicode version of Python. After an
   upgrade of Python, such as 3.12 to 3.14, the collection does not open and asks for
   a migration. This is older than the stage.
-- Shared declarations for supplied values, files and streams. Interactive tables
-  still require hug-dev.
+- Interactive tables still require hug-dev.
 - The runner of hug-dev asks for a confirmation before hug.require is checked. hug-cli
   asks after it.
 - The explorer, the desktop app and Flutter refuse a function with confirm=, because

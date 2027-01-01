@@ -28,7 +28,7 @@ fixed since, and the eighth signed the stage off. A check belongs to the group
 and not to the function.
 
 **Shared core, Stage 3.** hug-http is complete on the core: several routes,
-permission, OpenAPI, a test client and ASGI or WSGI in a 69,661-byte install. It gives the same
+permission, OpenAPI, a test client and ASGI or WSGI in a 70,104-byte install. It gives the same
 answers as hug-dev on 340 recorded requests. The [evidence](research/shared-core-stage-3.md)
 lists the few differences. hug-mcp offers several tools without the SDK of MCP, and
 its official client works with it. hug[tui] shows a function or a page
@@ -38,7 +38,9 @@ builds are removed. `hug.action` says that a function changes or deletes somethi
 and every interface can ask before it runs. `hug.MCP(requires=)` guards a server.
 `hug.progress` is part of the core, a dataclass is an input of every small package, and `hug[tasks]` queues work with only the core. Headings,
 text, images and links belong to the core. Undeclared top-level component results
-default to plain text over HTTP. Explicit formats retain precedence. A
+default to plain text over HTTP. Explicit formats retain precedence.
+The 49,431-byte core also declares bounded files, private invocation providers
+and stream item types. The full host handles resource lifetimes and transport. A
 first independent review found faults that are fixed since. A second has not finished,
 so the stage is not signed off.
 

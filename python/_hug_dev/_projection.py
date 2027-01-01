@@ -15,7 +15,7 @@ from types import (
 )
 from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
-from hug._page import Page
+from hug._meaning import Page
 from hug._record import ProjectionError, _read, _scalar
 
 from ._models import is_model, public_fields, wire_name

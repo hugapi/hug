@@ -312,7 +312,8 @@ def _fields(
         choices = []
         kind = None
         if get_origin(annotation) is Annotated:
-            from ._components import File, TextArea
+            from ._components import TextArea
+            from ._meaning import File
 
             annotation, *metadata = get_args(annotation)
             if any(isinstance(entry, Reference) for entry in metadata):
@@ -506,9 +507,17 @@ def _fields(
             ]
             annotation = str
         if converters is not None and isinstance(annotation, EnumType):
-            from ._enums import options
+            from ._enums import Choices
 
-            choices, param, members = options(annotation, param, name in overrides)
+            enum = Choices(annotation, name)
+            members = enum.members
+            choices = list(members)
+            if name not in overrides and param.default is not inspect.Parameter.empty:
+                if type(param.default) is not annotation:
+                    raise ValueError(
+                        f"{name}: use a member of {annotation.__name__} as the default"
+                    )
+                param = param.replace(default=enum.encode(param.default))
             converters[name] = members.__getitem__
             annotation = str
         if converters is not None and annotation in (date, time, datetime):

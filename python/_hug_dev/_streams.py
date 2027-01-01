@@ -1,31 +1,12 @@
 """Explicit streaming generators. Keep projection and cleanup inside request scope."""
 
 import inspect
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import Iterator
 from contextlib import aclosing, closing
-from dataclasses import dataclass
-from typing import Generic, TypeVar, get_args, get_origin
+from typing import get_args, get_origin
 
+from ._meaning import ServerSentEvent, item_type
 from ._projection import ProjectionError, compile_result
-
-_T = TypeVar("_T")
-
-
-@dataclass(frozen=True, slots=True)
-class ServerSentEvent(Generic[_T]):
-    """Publish projected JSON with optional public SSE fields. Retry is in ms."""
-
-    data: _T
-    event: str | None = None
-    id: str | None = None
-    retry: int | None = None
-
-
-def item_type(annotation):
-    args = get_args(annotation)
-    if get_origin(annotation) not in (Iterator, AsyncIterator) or len(args) != 1:
-        raise TypeError("Declare Iterator[T] or AsyncIterator[T] for a stream.")
-    return args[0]
 
 
 def has_event_fields(annotation):
