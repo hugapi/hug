@@ -309,8 +309,6 @@ class Group:
         self._items.append(
             Entry(interface, name, function, given, checks, labels, record)
         )
-        if dev:
-            dev.group_added(self, function, checks)
 
     def include(
         self,

@@ -3317,19 +3317,17 @@ def _validate(values, options, fields, conversions=None, *, public_paths=()):
                 raise _Usage(f"{flag}: cannot inspect path.") from None
 
 
-def _standalone(function):
+def _standalone(function, *, offered=False):
     """Resolve one command without publishing a registration on import or invocation."""
     from ._registry import (
         Registration,
         _declared_command,
-        declarations,
         protected,
+        runs_alone,
     )
 
     module = inspect.getmodule(function) or function
-    if protected(function) or any(
-        item.function is function and item.grouped for item in declarations(module)
-    ):
+    if protected(function) or not (offered or runs_alone(module, function)):
         raise _Usage("Pass the declaring Group to preserve its command policy.")
     entry = Registration(
         "cli",
@@ -3348,7 +3346,7 @@ def _standalone(function):
 
 def _default_command(group):
     """Bind the root action with the same checks as a named command."""
-    from ._argument import _declared_cli, _grouped_cli
+    from ._argument import _declared_cli
 
     fn = group.default
     if (
@@ -3357,10 +3355,10 @@ def _default_command(group):
         or inspect.isgeneratorfunction(fn)
         or inspect.isasyncgenfunction(fn)
         or hasattr(fn, "__wrapped__")
-        or any(index.get(id(fn)) is fn for index in (_declared_cli, _grouped_cli))
+        or _declared_cli.get(id(fn)) is fn
     ):
         raise _Usage("Use a plain function without parameters for default=.")
-    _, entry = _standalone(fn)
+    _, entry = _standalone(fn, offered=True)
     return replace(
         entry,
         grouped=True,

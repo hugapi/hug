@@ -27,7 +27,6 @@ from ._argument import (
     OptionPlan,
     _claimed_cli,
     _declared_cli,
-    _grouped_cli,
     settled,
 )
 from ._unset import UNSET
@@ -1010,20 +1009,17 @@ def _register(
             or include is not None
             or inputs
             or callable(formatter)
-            or callback is not None
+            or (callback is not None and group is None)
         ) and inspect.isfunction(function):
             function.__hug_protected__ = True
         if annotations:
             target.__hug_http_args__ = MappingProxyType(shared)
-        if checks:
+        if checks and group is None:
+            # Without a group the check is the function's own, on every
+            # interface. In a group it belongs to the entry.
             from ._local_calls import add_checks
 
-            # A command in a group has its check on the group's entry, where
-            # hug-cli reads it. The other interfaces here ask it as well.
-            command = kind == "cli" and group is not None
-            add_checks(function, checks, entry=command)
-            if command:
-                _protect(function, guard=True)
+            add_checks(function, checks)
         if group is None and providers:
             _remember_providers(function, providers)
         return original
@@ -1779,7 +1775,6 @@ def _append(group, entries, place):
         raise
     group._flat_size = group._size()
     _mark(additions)
-    _protect_all(additions, _outward(group))
     return additions
 
 
@@ -1794,17 +1789,6 @@ def _outward(group):
     return seen.values()
 
 
-def _protect_all(entries, groups):
-    """A group further out adds its policy before anything asks it for operations."""
-    setup = any(group.callbacks or group.finish is not None for group in groups)
-    guard = any(group.requires for group in groups)
-    for entry in entries:
-        if setup:
-            _protect(entry.function)
-        if guard:
-            _protect(entry.function, guard=True)
-
-
 def group_command(group, name, function, settings, checks, tags):
     """group.add("cli", ...) means what group.cli does."""
     if type(name) is not str:
@@ -1815,37 +1799,47 @@ def group_command(group, name, function, settings, checks, tags):
         group._flat_size = -1  # Read the operations again, with the tags.
 
 
-def group_added(group, function, checks):
-    """Mark what an interface recorded without hug-dev's own methods."""
-    from ._local_calls import add_checks
+def runs_alone(module, function):
+    """Whether nothing in this module offers a function under a group's policy.
 
-    groups = [group, *_outward(group)]
-    if checks:
-        add_checks(function, checks, entry=True)
-    if checks or any(outer.requires for outer in groups):
-        _protect(function, guard=True)
-    if any(outer.callbacks or outer.finish is not None for outer in groups):
-        _protect(function)
-
-
-def _protect(function, *, guard=False):
-    """Mark a function that only its group may offer.
-
-    The core refuses the first mark. A check alone belongs to the group's entry,
-    so the core lets the function be used elsewhere, as it does without hug-dev.
+    A policy belongs to the group and not to the function, so another interface
+    may offer the same function. This is for running it when nobody did.
     """
-    from ._local_calls import remember
+    target = inspect.unwrap(function)
+    if any(
+        item.grouped and inspect.unwrap(item.function) is target
+        for item in declarations(module)
+    ):
+        return False
+    groups = [value for value in vars(module).values() if isinstance(value, Group)]
+    for group in groups:
+        around = (group, *_outward(group))
+        guarded = any(_has_policy(outer) for outer in around)
+        default = getattr(group, "default", None)
+        if default and guarded and inspect.unwrap(default) is target:
+            return False
+        for entry in group.entries():
+            if inspect.unwrap(entry.function) is target and (
+                guarded
+                or entry.requires
+                or any(_has_policy(item.group) for item in entry.within)
+            ):
+                return False
+    return True
 
-    remember(function, "_hug_guarded" if guard else "__hug_protected__", True)
+
+def _has_policy(group):
+    return bool(group.requires or group.callbacks or group.finish is not None)
 
 
 def protected(function):
-    """Whether only its group may offer this, also through a wrapper of it."""
+    """Whether a binding gives this values or hides some of its result.
+
+    Another interface would lose that, also through a wrapper.
+    """
     seen = set()
     while function is not None and id(function) not in seen:
-        if getattr(function, "__hug_protected__", False) or getattr(
-            function, "_hug_guarded", False
-        ):
+        if getattr(function, "__hug_protected__", False):
             return True
         seen.add(id(function))
         function = getattr(function, "__wrapped__", None)
@@ -1860,44 +1854,12 @@ def _mark(additions):
             registered.kind == "cli"
             and inspect.isfunction(target)
             and (
-                registered.defaults
-                or registered.output is not None
-                or registered.command_result
-                or registered.command_options
-                or registered.command_requires
-                or registered.command_version
-                or registered.command_panel
+                registered.command_rich
                 or registered.command_env_prefix
-                or registered.command_hidden
-                or registered.command_show_extra
-                or registered.command_help is not None
-                or not registered.command_help_option
-                or registered.command_short_help is not None
-                or registered.command_epilog
-                or registered.command_markup
-                or registered.command_reflow
-                or registered.deprecated
-                or registered.aliases
                 or registered.provide
-                or registered.callbacks
-                or registered.finishers
-                or registered.group_checks
             )
         ):
-            _grouped_cli[id(target)] = target
-            if (
-                registered.command_rich
-                or registered.command_requires
-                or registered.command_env_prefix
-                or registered.provide
-                or registered.callbacks
-                or registered.finishers
-            ):
-                _claimed_cli[id(target)] = target
-        if registered.callbacks or registered.finishers:
-            _protect(target)
-        if registered.group_checks:
-            _protect(target, guard=True)
+            _claimed_cli[id(target)] = target
         if registered.provide:
             _remember_providers(target, registered.provide)
             if registered.kind == "cli":
@@ -1950,8 +1912,6 @@ def group_include(group, inclusion):
     additions = [_operation_in(group, entry) for entry in found]
     _extend(checked, additions)
     _mark(additions)
-    # Also what another interface added, which has no operation here.
-    _protect_all(group._included(inclusion), [group, *_outward(group)])
 
 
 # Groups made here for functions that were included under one name.
@@ -2282,8 +2242,7 @@ class CLI(Group):
             *namespace.get("__hug_bindings__", ()),
         )
         if any(
-            _grouped_cli.get(id(fn)) is fn
-            or protected(fn)
+            protected(fn)
             or hasattr(fn, "__wrapped__")
             or any(item.function is fn for item in declared)
             for fn in functions
@@ -2305,10 +2264,6 @@ class CLI(Group):
     def _initial_commands(self, functions, caller):
         if not isinstance(functions, (list, tuple)):
             raise TypeError("Use a list or tuple of Python functions for commands.")
-        if any(protected(function) for function in functions):
-            raise ValueError(
-                "Mount the original group to preserve the policy of its functions."
-            )
         _register_functions(self, functions, caller, named_only=True)
 
     def callback(self, function: _F) -> _F:

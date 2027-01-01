@@ -60,10 +60,13 @@ absent without it.
 
 - **Only True permits.** A `requires=` check that returned nothing used to pass.
   The ready-made checks of `hug.auth` return True.
-- **A check on one command of a group guards that command.** `CliRunner` asked it
-  for other commands of the same function too, and `group.main` did not. Now
-  neither does. Routes, managed calls and `hug.call` ask it as before, and
-  interfaces that cannot carry the check, such as MCP, refuse the function.
+- **A check belongs to the group, not to the function.** So do `callback=` and
+  the check of one route or command in a group. Whoever offers the same function
+  elsewhere gives the checks there. A command and a route of one function no longer
+  share a check, `hug.call` asks none of a group, and MCP accepts the function. A
+  check given to `@hug.managed`, or to a decorator outside a group, belongs to the
+  function and holds on every interface. Hug does not run a function alone when a
+  guarded group in its module has it.
 - **One hug.Group.** A group's name counts where it is included or mounted.
   `include(name=)` replaces the child's name, and two different groups cannot
   share one. A command in a group prints its result.
@@ -99,10 +102,6 @@ absent without it.
 - `pip install --no-deps` over Hug 2.7 loses the `hug` command, because pip picks
   the order and may remove 2.7 last. Uninstall 2.7 first. Ordinary installs with
   pip and uv keep it.
-- **A check lives in two places.** The core keeps it on the group's entry. hug-dev
-  also keeps the check of a command or route on the function, and a check of a
-  whole group only on the entry. So `hug.call` asks the first and not the second.
-  Stage 3 should settle one rule before hug-http and hug-mcp stand alone.
 - hug-dev refuses `x: float | None = inf` and names the input. Without `None` the
   default works. hug-cli alone runs both.
 - A managed call does not check a plain `float` result, so it can return infinity
@@ -112,17 +111,13 @@ absent without it.
 - The TUI explorer and the desktop app still ask for a finite number.
 - `abbreviate=` of one command stops working in `group.main` when another command
   needs the runner of hug-dev. This is older than the stage.
-- **A guarded function can still be offered without the policy of its group.** The
-  fifth review listed the ways. Some never mark the function: `CLI(default=)` with
-  a policy, `CLI.callback` after `add`, and a wrapper passed to `add`. Others do
-  not ask: `cli` and routes of another group, module decorators, `hug.ui`, pages,
-  forms and tables. `CLI(commands=[f])` refuses what `CLI().cli(f)` accepts. This
-  needs the one rule above, not another mark.
 - Numbers inside a Pydantic model, a `dict[str, float]` or a nested list may be NaN
   or infinite, also as JSON text. Pydantic's own rules apply there.
 - `hug.call` and `hug.managed` do not check a default, so it can be NaN.
-- A built-in such as `print`, or an object with slots, cannot be marked, so
-  MCP does not see that a guarded group has it.
+- Passing a function itself to `hug.CliRunner` or `hug run` only looks for groups in
+  the function's own module. A group elsewhere is not seen.
+- Providers, `security=`, `response_model=` and similar settings of one binding still
+  mark the function, and MCP refuses it. They change what it gets and returns.
 - `hug check` does not see needs outside the interfaces, such as hug[templates].
 - pyright warns (reportMissingModuleSource) about `import hug.store`, though it knows the types.
 - The older hug-core, hug-http, hug-mcp and hug-tui builds are unchanged. Stage 3
@@ -204,8 +199,12 @@ that no handler gets the text "inf", on any interface. Fixed, each with a test:
 A fifth review did not sign off. It found that a saved command did not check a
 default that was edited later, which is fixed: it checks the live default at each
 start. An integer default too large for a float and one outside
-`hug.Option(choices=)` are refused too. Its other two blocking findings are about
-guarded functions, under "Still open". They wait for the maintainer's decision.
+`hug.Option(choices=)` are refused too. Its other two blocking findings listed a
+dozen ways to offer a guarded function without the policy of its group. Each round
+had found more, because marks on functions stood in for a rule. The maintainer
+chose the rule: a check belongs to the group. The marks are gone. A probe of each
+interface then found that `hug.table` never asked a function's own check. It
+refuses such a reader now.
 
 ## Reproduce
 

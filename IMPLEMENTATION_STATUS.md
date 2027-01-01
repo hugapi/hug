@@ -23,9 +23,9 @@ core and hug-cli and keeps no copy of what they have, so each name has one
 owner. `hug check` reports an interface that a project uses and does not list.
 The [evidence](research/shared-core-stage-2.md) covers the suites, offline
 installs, the examples with only what they declare, and the way from Hug 2.7 and
-back. All of it is from Linux x86-64. Five independent reviews found faults. Most
-are fixed, and how a guarded function may be reused waits for a decision.
-The older hug-core, hug-http, hug-mcp and hug-tui builds stay until Stage 3, which waits for the maintainer.
+back. All of it is from Linux x86-64. Five independent reviews found faults that
+are fixed since. A check now belongs to the group and not to the function, which
+nobody has reviewed yet. The older hug-core, hug-http, hug-mcp and hug-tui builds stay until Stage 3, which waits for the maintainer.
 
 **Standalone runtimes (HOPE 306, 309, 321, 336).** The [local runtime
 guide](docs/standalone-runtimes.md) describes five Python distributions

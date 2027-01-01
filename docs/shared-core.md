@@ -101,12 +101,20 @@ every interface. A check takes no arguments and returns True to allow the call.
 With hug-dev it may also name `request`, `response`, `context` or `module`.
 Anything else refuses it, including an error or a forgotten `return`. Outer
 checks run first, after the words are read and before any rule or the function.
-Help asks nobody. `group.cli(requires=...)` adds a check for one command. Another
-command of the same function does not ask it. With hug-dev its routes, managed
-calls and `hug.call` do.
+Help asks nobody. `group.cli(requires=...)` and, with hug-dev,
+`group.get(requires=...)` add a check for that one entry.
 
-The check belongs to the group's entry. The function stays an ordinary function,
-so calling it in Python, or offering it with `hug.Command`, does not ask. A group
+**A check belongs to the group, not to the function.** What a group asks holds for
+what that group offers. Offer the same function somewhere else and only the checks
+given there apply: in another group, as an MCP tool, in a form, with `hug.Command`
+or with `hug.call`. The same is true of `callback=`. Hug never offers a function
+by itself: `hug run app.py purge` refuses when a guarded group in that file has it.
+
+To ask on every interface, put the check on the function. With hug-dev,
+`@hug.managed(requires=...)` does, and so do `@hug.cli` and `@hug.get` outside a
+group. An interface that cannot ask such a check refuses the function.
+
+A group
 that runs on its own, as with `admin.main`, asks its own checks and not those of
 the groups around it. Offer only the outermost group.
 

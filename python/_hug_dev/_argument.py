@@ -22,10 +22,7 @@ _SLASH_FLAG = re.compile(r"/[A-Za-z][A-Za-z0-9-]*")
 # applications or adding attributes to ordinary library functions. Only
 # the declaring module owns the registration and its authority.
 _declared_cli = WeakValueDictionary()
-# Group settings belong to their registration. Keep these separate from
-# module declarations so ordinary group inclusions can still resolve them.
-_grouped_cli = WeakValueDictionary()
-# The part of these whose policy hug-cli cannot keep.
+# Commands of groups with settings that hug-cli has not.
 _claimed_cli = WeakValueDictionary()
 # hug.Command refuses these functions, whose settings it would leave out.
 CLAIMED.extend((_declared_cli, _claimed_cli))

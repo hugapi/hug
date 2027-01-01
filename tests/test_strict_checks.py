@@ -13,6 +13,7 @@ from decimal import Decimal
 from importlib.util import find_spec
 from math import inf, nan
 from pathlib import Path
+from types import ModuleType
 from typing import Annotated
 
 import hug
@@ -77,8 +78,8 @@ class StrictChecks(unittest.TestCase):
             with self.subTest(answer=answer):
                 self.assertEqual(self.reached(answer), [])
 
-    def test_a_check_of_one_command(self):
-        """Another command does not ask it, on both runners. All else does.
+    def test_a_check_belongs_to_one_entry(self):
+        """Every other way to offer the function has the checks given there.
 
         panel= selects the runner of hug-dev.
         """
@@ -88,20 +89,98 @@ class StrictChecks(unittest.TestCase):
                 def show() -> str:
                     return "ok"
 
+                def no():
+                    return False
+
                 group, other = hug.Group(), hug.Group()
                 group.cli("public", **setting)(show)
-                group.cli("admin", requires=lambda: False, **setting)(show)
+                group.cli("admin", requires=no, **setting)(show)
+                group.get("/admin", requires=no)(show)
+                group.get("/public")(show)
+                hug.Group(requires=no).cli("kept", **setting)(show)
+                hug.Group(callback=no).get("/kept")(show)
                 other.get("/open")(show)
                 for name, status in (("public", 0), ("admin", 1)):
                     self.assertEqual(run(group, name), status)
                     result = hug.CliRunner(group).invoke([name])
                     self.assertEqual(result.exit_code, status)
+                with hug.TestClient(group) as client:
+                    self.assertEqual(client.get("/admin").status_code, 403)
+                    self.assertEqual(client.get("/public").status_code, 200)
                 with hug.TestClient(other) as client:
-                    self.assertEqual(client.get("/open").status_code, 403)
-                self.assertRaises(PermissionError, hug.managed()(show))
-                self.assertRaises(PermissionError, hug.call, show)
-                # An interface without that entry cannot offer a guarded function.
-                self.assertRaisesRegex(ValueError, "binding policy", offer, show)
+                    self.assertEqual(client.get("/open").status_code, 200)
+                for call in (hug.managed()(show), functools.partial(hug.call, show)):
+                    self.assertEqual(call(), "ok")
+                if not setting:
+                    self.assertEqual(hug.local(show)(), "ok")
+                for app in (hug.CLI(commands=[show]), hug.CLI(default=show)):
+                    words = ["show"] if "show" in app.commands else []
+                    self.assertEqual(hug.CliRunner(app).invoke(words).stdout, "ok\n")
+                offer(show)
+
+    def test_a_check_of_the_function_holds_everywhere(self):
+        """It asks, or the interface refuses what it cannot ask."""
+
+        def no():
+            return False
+
+        def by_call(function):
+            hug.managed(requires=no)(function)
+
+        for guard in (by_call, hug.cli(requires=no), hug.get("/own", requires=no)):
+
+            def show() -> str:
+                self.fail("called without its own check")
+
+            guard(show)
+            group = hug.Group()
+            group.cli("show")(show)
+            group.get("/show")(show)
+            group.post("/show")(show)
+            self.assertNotEqual(run(group, "show"), 0)
+            for app, words in (
+                (group, ["show"]),
+                (hug.CLI(commands=[show]), ["show"]),
+                (hug.CLI(default=show), []),
+                (show, []),
+            ):
+                self.assertNotEqual(hug.CliRunner(app).invoke(words).exit_code, 0)
+            with hug.TestClient(group) as client:
+                self.assertEqual(client.get("/show").status_code, 403)
+                self.assertEqual(client.post("/show").status_code, 403)
+            for call in (
+                hug.managed()(show),
+                functools.partial(hug.call, show),
+                lambda show=show: hug.local(show)(),
+                lambda show=show: hug.Command(show).invoke([]),
+            ):
+                self.assertRaises((PermissionError, TypeError), call)
+            if find_spec("mcp") is not None:
+                with self.assertRaisesRegex(Exception, "Tool failed"):
+                    asyncio.run(self.use_tool(show))
+
+    async def use_tool(self, function):
+        app = hug.MCP("tools")
+        app.tool()(function)
+        async with hug.MCPClient(app) as client:
+            await client.call_tool(function.__name__, {})
+
+    def test_a_table_refuses_a_reader_with_a_check(self):
+        module = ModuleType("guarded_table")
+
+        def rows() -> list[Parcel]:
+            self.fail("read without its own check")
+
+        hug.managed(requires=lambda: False)(rows)
+        module.hug, module.rows = hug, rows
+        source = "@hug.page('/')\ndef home():\n    return hug.table(rows)\n"
+        exec(source, vars(module))  # noqa: S102
+        with (
+            redirect_stderr(io.StringIO()) as error,
+            hug.TestClient(module) as client,
+        ):
+            self.assertEqual(client.get("/").status_code, 500)
+        self.assertIn("a table cannot ask the check", error.getvalue())
 
     def test_entries_show_every_check(self):
         outer, inner = hug.Group(requires=lambda: True), hug.Group("inner")
@@ -122,7 +201,8 @@ class StrictChecks(unittest.TestCase):
         self.assertEqual(len(entry.requires), 2)
         self.assertRaises(PermissionError, entry.permit)
         # Filled later, with another interface, in a group of a guarded one.
-        self.assertRaisesRegex(ValueError, "binding policy", offer, added)
+        (entry,) = outer.entries("other")
+        self.assertEqual(len(entry.requires), 1)
 
     def test_both_runners_call_a_check_alike(self):
         """One that names what hug-dev hands out gets it, however it starts."""
@@ -153,7 +233,7 @@ class StrictChecks(unittest.TestCase):
         def show() -> str:
             return "shown"
 
-        group, other = hug.Group(), hug.Group()
+        group = hug.Group()
         group.add("cli", "say", show, {"result": "silent"}, tags=["quiet"])
         group.add("cli", "admin", show, requires=lambda: False)
         out = io.StringIO()
@@ -162,110 +242,52 @@ class StrictChecks(unittest.TestCase):
         result = hug.CliRunner(group).invoke(["say"])
         self.assertEqual((out.getvalue(), result.stdout, result.exit_code), ("", "", 0))
         self.assertEqual(group.entries()[0].tags, ("quiet",))
-        for interface in ("cli", "other"):
 
-            def guarded() -> str:
-                return "secret"
-
-            hug.Group().add(interface, "admin", guarded, requires=lambda: False)
-            other = hug.Group()
-            other.get("/open")(guarded)
-            with self.subTest(interface=interface), hug.TestClient(other) as client:
-                self.assertEqual(client.get("/open").status_code, 403)
-                self.assertRaises(PermissionError, hug.call, guarded)
-                self.assertRaisesRegex(ValueError, "binding policy", offer, guarded)
-
-    def test_a_guarded_group_marks_what_it_receives(self):
-        """Whether it was filled before or after, and whatever can be called."""
-
-        class Callable:
-            __name__ = "callable"
-
-            def __call__(self) -> str:
-                return "secret"
-
-        def added() -> str:
-            return "secret"
-
-        inner, called = hug.Group("inner"), Callable()
-        inner.add("other", "added", added)
-        outer = hug.Group(requires=lambda: False)
-        outer.include(inner)
-        outer.cli("called")(called)
-        setup = Callable()
-        hug.Group(callback=print).cli("setup")(setup)
-        for function in (added, called, setup):
-            self.assertRaisesRegex(ValueError, "binding policy", offer, function)
-
-    def test_a_guarded_function_is_not_offered_alone(self):
-        """Whichever interface recorded it, and however its group is guarded."""
+    def test_a_guarded_function_does_not_run_alone(self):
+        """Nobody offered it without the policy of its group."""
         source = (
             "import hug\n\n\ndef secret() -> str:\n    return 'LEAK'\n\n\n"
             "def no():\n    raise PermissionError\n\n\n"
         )
         cases = [
-            f"{group}.{add}"
-            for group in ("hug.Group(requires=no)", "hug.Group(callback=no)")
+            f"g = hug.Group({policy}=no)\ng.{add}"
+            for policy in ("requires", "callback")
             for add in ("add('cli', 's', secret)", "add('other', 's', secret)")
         ]
         cases += [
-            "hug.Group().add('other', 's', secret, requires=no)",
+            "g = hug.Group()\ng.cli('s', requires=no)(secret)",
+            "g = hug.Group()\ng.add('other', 's', secret, requires=no)",
             (
-                "inner = hug.Group('inner')\ninner.add('other', 's', secret)\n"
-                "hug.Group(requires=no).include(inner)"
+                "i = hug.Group('i')\ni.add('other', 's', secret)\n"
+                "g = hug.Group(requires=no)\ng.include(i)"
             ),
+            "g = hug.Group(requires=no)\ng.add('other', 's', hug.local(secret))",
+            "g = hug.CLI(default=secret, callback=no)",
+            "g = hug.CLI()\ng.add('other', 's', secret)\ng.callback(no)",
         ]
-        publish = "\nhug.CLI.publish(secret)\n"
         hug_command = Path(sys.executable).with_name(
             "hug.exe" if sys.platform == "win32" else "hug"
         )
-        for case in cases:
-            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
-                space = {"__name__": "app"}
-                exec(source + case, space)  # noqa: S102
-                secret = space["secret"]
-                for app in (secret, hug.CLI(default=secret)):
-                    result = hug.CliRunner(app).invoke([])
-                    self.assertEqual((result.exit_code, result.stdout), (2, ""))
-                with self.assertRaisesRegex(ValueError, "Publish plain functions"):
-                    exec(source + case + publish, {"__name__": "app"})  # noqa: S102
-                app = Path(folder, "app.py")
-                app.write_text(source + case + "\n", "utf-8")
-                done = subprocess.run(
-                    [hug_command, "run", app, "secret"],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
-                self.assertNotIn("Traceback", done.stderr)
+        alone = "import app, hug\nprint(hug.CliRunner(app.secret).invoke([]).stdout)"
+        with tempfile.TemporaryDirectory() as folder:
+            for case in cases:
+                Path(folder, "app.py").write_text(source + case + "\n", "utf-8")
+                for words in (
+                    [hug_command, "run", "app.py", "secret"],
+                    [sys.executable, "-B", "-c", alone],
+                ):
+                    with self.subTest(case=case, words=words[1]):
+                        done = subprocess.run(
+                            words,
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                            cwd=folder,
+                        )
+                        self.assertNotIn("LEAK", done.stdout)
+                        self.assertNotIn("Traceback", done.stderr)
 
-    def test_a_wrapper_of_a_guarded_function(self):
-        def no():
-            raise PermissionError
-
-        for guard in ({"requires": no}, {"callback": no}):
-            for early in (True, False):
-                for wrap in (hug.local, hug.managed(), lambda f: f):
-
-                    def secret() -> str:
-                        self.fail("called without the policy of its group")
-
-                    shown = wrap(secret) if early else None
-                    hug.Group(**guard).add("other", "s", secret)
-                    try:
-                        shown = shown or wrap(secret)
-                    except TypeError as refused:  # The core sees a callback.
-                        self.assertIn("the core cannot enforce", str(refused))
-                        continue
-                    with self.subTest(guard=guard, early=early, wrap=wrap):
-                        self.assertEqual(hug.CliRunner(shown).invoke([]).exit_code, 2)
-                        with self.assertRaisesRegex(ValueError, "original group"):
-                            hug.CLI(commands=[shown])
-                        with self.assertRaises((TypeError, ValueError)):
-                            offer(shown)
-
-    def test_what_has_no_room_for_a_mark(self):
+    def test_whatever_can_be_called_keeps_its_check(self):
         class Slotted:
             __slots__ = ()
 

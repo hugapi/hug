@@ -17,6 +17,7 @@ from ._registry import (
     bindings,
     declarations,
     protected,
+    runs_alone,
 )
 
 SURFACES = {
@@ -982,12 +983,13 @@ def check_policy(module, fn, entry):
                 or other.callbacks
             ):
                 continue
+        # The policy of a group stays with what that group offers.
+        own = not other.grouped and (other.group_checks or other.callbacks)
         if (
             other.provide
-            or other.group_checks
+            or own
             or other.security
             or other.include is not None
-            or other.callbacks
             or callable(other.output)
             or other.inputs
         ):
@@ -1108,7 +1110,11 @@ def resolve(module, plan, *, defer_command_policy=False):
                 )
             entry = matches[0]
         else:
-            if protected(fn) or any(b.function is fn for b in declarations(module)):
+            if (
+                protected(fn)
+                or any(b.function is fn for b in declarations(module))
+                or not runs_alone(module, fn)
+            ):
                 raise ValueError(
                     f"{e.name} has authored bindings. Select the declared interface."
                 )

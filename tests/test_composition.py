@@ -172,8 +172,9 @@ def read(article: str) -> str:
         with self.assertRaises(PermissionError):
             denied(Article(42))
 
-    def test_group_callback_cannot_be_skipped(self):
-        group = hug.Group("protected", callback=lambda: False)
+    def test_a_group_callback_stays_with_the_group(self):
+        events = []
+        group = hug.Group("setup", callback=lambda: events.append("setup"))
 
         @group.cli()
         @hug.inject(article=article_lookup)
@@ -181,8 +182,8 @@ def read(article: str) -> str:
             return article.number
 
         self.assertEqual(show(Article(1)), 1)
-        with self.assertRaisesRegex(PermissionError, "registered adapter"):
-            hug.call(show, Article(1))
+        self.assertEqual(hug.call(show, Article(1)), 1)
+        self.assertEqual(events, [])
 
     def test_registered_http_constraints_survive_composition(self):
         def load(code: str) -> str:

@@ -45,7 +45,10 @@ conversion differs: a `float` no longer accepts NaN. Infinity is still fine.
 A `requires=` check must return `True`, for managed calls and for every route and
 command. In Hug 2 a check that returned nothing let the call through, so a
 forgotten `return` did too. Now it refuses the call. Look for checks that only
-raise or log, and end them with `return True`.
+raise or log, and end them with `return True`. A check given to `@hug.managed`, or
+to `@hug.get` or `@hug.cli` outside a group, belongs to the function, so every
+interface asks it. A check given to a group or in one belongs to
+[that group](shared-core.md), and `hug.call` does not ask it.
 
 Without `@hug.managed()`, `add("1", "2")` keeps ordinary Python semantics.
 Use `hug.call(add, "1", "2")` for one managed call. Await async functions.

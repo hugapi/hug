@@ -69,38 +69,21 @@ def hooks(value):
     )
 
 
-def function_checks(fn, *, command=False):
-    """The checks that come with a function on every interface of hug-dev.
+def function_checks(fn):
+    """The function's own checks, which come with it on every interface.
 
-    A command of a group has its own checks on its entry, and not those of
-    another command of this function. hug-cli decides the same without hug-dev.
+    The check of a group, or of one entry in it, stays on that entry.
     """
-    commands = () if command else getattr(fn, "_hug_checks", ())
-    return (*getattr(fn, "__hug_checks__", ()), *commands)
+    return getattr(fn, "__hug_checks__", ())
 
 
-def add_checks(fn, checks, *, entry=False):
-    # The core refuses a function with the first name. With the second one it
-    # has the same check on the entry of a group.
-    key = "_hug_checks" if entry else "__hug_checks__"
+def add_checks(fn, checks):
     target = getattr(fn, "__func__", fn)
     distinct = []
-    for check in (*getattr(target, key, ()), *checks):
+    for check in (*function_checks(target), *checks):
         if all(check is not seen for seen in distinct):
             distinct.append(check)
-    remember(target, key, tuple(distinct))
-
-
-def remember(function, key, value):
-    """Keep a mark on a function, or on an object that can be called.
-
-    A built-in or an object with slots has no room for one.
-    """
-    target = getattr(function, "__func__", function)
-    if inspect.isfunction(target):
-        setattr(target, key, value)
-    elif isinstance(held := getattr(target, "__dict__", None), dict):
-        held[key] = value  # Also when it is frozen.
+    target.__hug_checks__ = tuple(distinct)
 
 
 def raw(fn):

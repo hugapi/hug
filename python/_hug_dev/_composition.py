@@ -206,7 +206,6 @@ class Plan:
             hasattr(fn, name)
             for name in (
                 "__hug_checks__",
-                "_hug_checks",
                 "__hug_provider_inputs__",
                 "__hug_provider__",
                 "__hug_effect__",
@@ -214,7 +213,6 @@ class Plan:
                 "__hug_ensure__",
                 "__wrapped__",
                 "__hug_protected__",
-                "_hug_guarded",
                 "__hug_http_args__",
             )
         ):

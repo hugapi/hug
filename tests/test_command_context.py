@@ -6,7 +6,7 @@ import warnings
 from types import ModuleType
 
 import hug
-from hug._registry import bindings, protected
+from hug._registry import bindings
 from hug.console import command_name, context
 
 
@@ -60,7 +60,6 @@ class CommandContexts(unittest.TestCase):
         def purge():
             self.fail("refused commands never run")
 
-        self.assertTrue(protected(purge))
         self.assertEqual(hug.test.invoke(outer, "inner", "purge").exit_code, 1)
 
     def test_callback_decorator_precedes_commands_and_survives_inclusion(self):

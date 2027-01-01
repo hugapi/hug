@@ -95,11 +95,7 @@ def _checks(fn, binding):
     # policy on that registration, never on the shared Python function.
     from ._local_calls import function_checks
 
-    command = getattr(binding, "kind", None) == "cli" and binding.grouped
-    checks = (
-        *getattr(binding, "group_checks", ()),
-        *function_checks(fn, command=command),
-    )
+    checks = (*getattr(binding, "group_checks", ()), *function_checks(fn))
     seen = set()
     for check in checks:
         if id(check) not in seen:
