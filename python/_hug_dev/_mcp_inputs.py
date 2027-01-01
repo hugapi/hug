@@ -153,20 +153,9 @@ def compile_inputs(schema, strict, fields):
 
         return validate
 
-    from pydantic import TypeAdapter, WrapValidator
+    from pydantic import TypeAdapter
 
-    from .types import _float
-
-    def exact(value, read):
-        # Pydantic would round a large whole number to a nearby float.
-        result = read(value)
-        return _float(value) if type(value) in (int, str) else result
-
-    kinds = {
-        "integer": int,
-        "number": Annotated[float, WrapValidator(exact)],
-        "boolean": bool,
-    }
+    kinds = {"integer": int, "number": float, "boolean": bool}
     hints = {
         "integer": "a valid integer",
         "number": "a valid number",

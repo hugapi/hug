@@ -290,7 +290,7 @@ DIFFERENCES = [
                 "plain",
                 "weigh",
                 "weight",
-                tuple({"weight": v} for v in (2**53 + 1, BIG + 1, 10**400)),
+                ({"weight": 10**400},),
             ),
             ("plain", "confirm", "sure", ({},)),
             ("rules", "sampled", "count", ({},)),

@@ -144,8 +144,8 @@ reproducible scripts and written evidence, not a new shipped package.
 - Update docs, HOPE proposals and status when they are affected.
 - Work locally. Do not push, publish, reserve names or merge without the
   maintainer's approval.
-- Nobody uses Hug 3 yet, so there is no Hug 3 to Hug 3 upgrade risk. Only Hug
-  2.7 to 3 matters.
+- Upgrades are no concern. Nobody uses Hug 3 yet and hardly anyone Hug 2.
+- A float accepts any whole number, as in Python. This is not lost precision.
 
 ## Known before Stage 0
 

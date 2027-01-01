@@ -9,7 +9,7 @@ The offline [upgrade check](../tools/check_upgrade.py) passed on CPython
 of the interpreter from a cached manylinux image with host SQLite on
 Linux x86-64. Both wheels were frozen `3.0.0a2` builds for
 `cp311-abi3-linux_x86_64`. The local protocol 25 baseline was
-`f36dd98f`. The [CI workflow](../.github/workflows/protocol-upgrade.yml)
+`f36dd98f`. The CI workflow
 uses a different baseline, `fbe5a2c1`, whose wheel was unavailable locally.
 
 | Source | Protocol | SHA-256 of wheel |

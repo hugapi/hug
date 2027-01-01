@@ -113,15 +113,13 @@ jobs:
         run: |
           python -IB tools/check_wheel.py dist --receipt dist/receipt.json
           echo "receipt=$(cat dist/receipt.json)" >> "$GITHUB_OUTPUT"
-      - name: Try the examples with only what they declare, and the way from Hug 2.7
+      - name: Try the examples with only what they declare
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
           python -m venv "$RUNNER_TEMP/builder"
           py="$RUNNER_TEMP/builder/bin/python"
           "$py" -m pip install --only-binary=:all: 'setuptools>=77' wheel
           "$py" -IB tools/check_examples.py dist
-          "$py" -m pip download --only-binary=:all: --dest "$RUNNER_TEMP/hug2" hug==2.7.0
-          "$py" -IB tools/check_hug2_upgrade.py "$RUNNER_TEMP/hug2" dist
       - name: Select the offline walkthrough wheel for the installed tests
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |

@@ -47,9 +47,9 @@ before Stage 1, show no difference.
 
 ## From Hug 2.7 and back
 
-`tools/check_hug2_upgrade.py` installs the real 2.7.0 and 2.7.3, upgrades to
-`hug`, `hug[cli]`, `hug[dev]` and `hug-dev`, and returns, with pip and with uv. No
-file is lost or left behind. The `hug` command is the new one with hug-dev and
+A script, now removed, installed the real 2.7.0 and 2.7.3, upgraded to `hug`,
+`hug[cli]`, `hug[dev]` and `hug-dev`, and returned, with pip and with uv. No file
+is lost or left behind. The `hug` command is the new one with hug-dev and
 absent without it.
 
 - To go back, remove hug-dev and hug-cli first. Hug 2.7 does not know them.
@@ -60,10 +60,6 @@ absent without it.
 
 - **Only True permits.** A `requires=` check that returned nothing used to pass.
   The ready-made checks of `hug.auth` return True.
-- **A whole number is never rounded to a float.** 2**53 + 1 is an input error in
-  Python, in the native server, over MCP and in managed calls. The JSON decoder
-  rounds integers beyond 64 bits before Hug sees them, so the server reads
-  their digits again. Inside a Pydantic model Pydantic decides, and it rounds.
 - **A check on one command of a group guards that command.** `CliRunner` asked it
   for other commands of the same function too, and `group.main` did not. Now
   neither does. Routes, managed calls and `hug.call` ask it as before, and
@@ -95,11 +91,9 @@ absent without it.
 - `hug.CLI` reports a result beyond 64 bits as an error after the function ran.
 - Managed calls read dates with Python's own parser, so `24:00` still depends on
   the Python version there.
-- A Pydantic model keeps the conversions of Pydantic. Its float fields round
-  2**53 + 1, unless the model says otherwise.
 - `pip install --no-deps` over Hug 2.7 loses the `hug` command, because pip picks
   the order and may remove 2.7 last. Uninstall 2.7 first. Ordinary installs with
-  pip and uv keep it, and the upgrade check looks for it.
+  pip and uv keep it.
 - `hug check` does not see needs outside the interfaces, such as hug[templates].
 - pyright warns (reportMissingModuleSource) about `import hug.store`, though it knows the types.
 - The older hug-core, hug-http, hug-mcp and hug-tui builds are unchanged. Stage 3
@@ -121,20 +115,21 @@ past a check. Everything below is fixed and has a test, unless it says otherwise
 - `group.main` and `CliRunner` disagreed about a check on another command of the
   same function. The first fix also took the check from `hug.call` and routes. A
   test of `hug.call` caught that, and a new one covers every interface.
-- Floats inside a Pydantic model round. This stays, see "Still open".
 - `hug check` missed needs in some branches and settings, and reported some that
   were not there.
 - The tools that upgrade from one Hug 3 to another did not know the three wheels.
-  They do now: an install, rollback and removal between the old single wheel and
-  these passed, without the refusals that need two protocols. The workflows that
-  use the tools have not run.
 - Smaller ones: a number too large for a float raised OverflowError, thousands of
   leading zeros were refused, `group.cli(123)` was accepted, a missing `hug.MCP`
   named the wrong package, and the upgrade check accepted any retired name. Made
   strict, it found that `hug.exceptions` of Hug 2 did not load. It does now.
 
 The reviewer did not run the full suite, build the Rust code or try another
-Python or platform. Nobody has reviewed the fixes.
+Python or platform.
+
+After the review the maintainer decided two things. A float accepts any whole
+number, as Python does, so the refusal of 2**53 + 1 from this stage is gone. And
+upgrades are no concern, since hardly anyone uses Hug 2 and nobody Hug 3. The
+workflows for Hug 3 upgrades and the check from Hug 2.7 are removed.
 
 ## Reproduce
 
@@ -142,7 +137,6 @@ Python or platform. Nobody has reviewed the fixes.
 python tools/build_hug.py $WHEELS
 python tools/check_wheel.py $WHEELS
 python tools/check_examples.py $WHEELS
-python tools/check_hug2_upgrade.py $HUG2 $WHEELS   # hug 2.7 and its dependencies
 # In an environment with hug[dev] installed:
 python -I -m unittest discover -s tests
 python -I research/shared-core/measure_local.py

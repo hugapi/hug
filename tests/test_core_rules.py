@@ -104,11 +104,12 @@ class SameRules(unittest.TestCase):
                 expected = False
             self.assertEqual(filled(gift=True, note=value), expected, ascii(value))
 
-    def test_a_whole_number_is_never_rounded_to_a_float(self):
+    def test_a_float_accepts_any_whole_number_it_can_reach(self):
         edges = [2**53 + 1, 2**53 + 2, 2**63 - 1, 2**63, 2**64, 2**64 + 1, 2**70 + 1]
         values = [*edges, *(-n for n in edges), 10**22, 10**23, 0.1, 2.0**70]
         self.compare(float, float, values)
         self.compare(float, float, map(repr, values), command=True)
+        self.assertEqual(types._float(2**53 + 1), 2.0**53)
         for large in (10**400, -(10**400)):
             self.assertRaises(ValueError, types._float, large)
 

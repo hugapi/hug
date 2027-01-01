@@ -134,8 +134,8 @@ class Parcel:
     weight: float
 
 
-class ExactFloats(unittest.TestCase):
-    """JSON integers beyond 64 bits reach the field they would have changed."""
+class WholeNumbers(unittest.TestCase):
+    """A float accepts a whole number of any size it can reach."""
 
     def test_nested_numbers(self):
         group = hug.Group()
@@ -146,29 +146,19 @@ class ExactFloats(unittest.TestCase):
         ) -> str:
             return repr((total, parts, parcel.weight, [p.weight for p in parcels]))
 
-        fits, changed = 2**70, 2**70 + 1
-        body = {
-            "total": fits,
-            "parts": [0.5, fits],
-            "parcel": {"weight": fits},
-            "parcels": [{"weight": 1}, {"weight": fits}],
-        }
-        with hug.TestClient(group) as client:
-            sent = client.post("/load", json=body)
-            held = float(fits)
-            self.assertEqual(sent.data, repr((held, [0.5, held], held, [1.0, held])))
-            for field, value in (
-                ("total", changed),
-                ("parts", [0.5, changed]),
-                ("parcel", {"weight": changed}),
-                ("parcels", [{"weight": 1}, {"weight": changed}]),
-            ):
-                with self.subTest(field=field):
-                    sent = client.post("/load", json=body | {field: value})
-                    self.assertEqual(sent.status_code, 400)
-                    error = sent.data["errors"][0]
-                    self.assertTrue(error["field"].startswith(field), error)
-                    self.assertIn("keeps every digit", error["message"])
+        for number in (2, 2**53 + 1, 2**70 + 1):
+            body = {
+                "total": number,
+                "parts": [0.5, number],
+                "parcel": {"weight": number},
+                "parcels": [{"weight": 1}, {"weight": number}],
+            }
+            held = float(number)
+            with self.subTest(number=number), hug.TestClient(group) as client:
+                sent = client.post("/load", json=body)
+                self.assertEqual(
+                    sent.data, repr((held, [0.5, held], held, [1.0, held]))
+                )
 
 
 if __name__ == "__main__":

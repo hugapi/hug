@@ -85,6 +85,6 @@ def confirm(*, sure: bool) -> str:
 
 
 def weigh(*, weight: float) -> str:
-    """A whole number is fine where a decimal is expected, if it stays the same."""
+    """A whole number is fine where a decimal is expected."""
     CALLS.append("weigh")
     return repr(weight)

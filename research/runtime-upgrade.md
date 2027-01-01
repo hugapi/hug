@@ -79,7 +79,7 @@ The three regression tests including the real pair passed on 3.12.
 
 ## Hosted protocol checks
 
-The [protocol upgrade workflow](../.github/workflows/protocol-upgrade.yml)
+The protocol upgrade workflow
 runs on a push to `codex/hug-3` changing that workflow, or manual dispatch
 where available. It builds
 [the protocol 25 baseline](https://github.com/hugapi/hug/commit/fbe5a2c1d5c71d2324b181d34f3d4422fab54cee)
@@ -140,7 +140,7 @@ records. It did not independently inspect the hosted logs.
 
 1. Collect each protocol job URL and result at the candidate revision.
    A skipped, expired or queued architecture still needs a completed job.
-2. Run [portable-upgrade.yml](../.github/workflows/portable-upgrade.yml)
+2. Run `portable-upgrade.yml`
    against the candidate and its pinned historical checkout. It runs on
    changes to that workflow or manual dispatch where available. A push
    changing only the checker will not trigger it. Track Intel macOS

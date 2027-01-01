@@ -27,7 +27,7 @@ def quote(item: str, *, units: Annotated[int, hug.Range(ge=1)] = 1) -> int:
 runs. A broken promise about the result raises `hug.GuaranteeError`, and the
 result is withheld. Values keep their type: `"2"` is not an integer unless you
 ask for that with `hug.local(quote, text=True)`. A whole number is fine for a
-`float`, unless it is so large that a float would change it.
+`float`.
 
 The core accepts bool, int, float, str, Path, date, time, datetime, Literal, an
 optional value, a list of these, and `**options: Unpack[TypedDict]`. It refuses
@@ -163,8 +163,6 @@ What changes for a 2.7 application:
   input and converts nothing.
 - A `requires=` check must return `True`. One that returned nothing let the call
   through in 2.7.
-- A whole number that a `float` cannot hold exactly is refused and not rounded. A
-  Pydantic model keeps Pydantic's own conversions, which round it.
 - `hug` no longer passes on the names of falcon, such as `hug.HTTP_400`. Use
   falcon, or the plain number.
 

@@ -108,16 +108,10 @@ class Codec(Type):
 
 
 def _float(value):
-    """float(), but a whole number it would round is refused."""
-    from hug._check import whole_float
-
-    if isinstance(value, str):
-        result = float(value)
-        try:
-            value = int(value)
-        except ValueError:
-            return result
-    return whole_float(value) if type(value) is int else float(value)
+    try:
+        return float(value)
+    except OverflowError:
+        raise ValueError("Use a smaller number.") from None
 
 
 number = create(error_text="Invalid whole number provided")(int)

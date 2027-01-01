@@ -140,9 +140,9 @@ display latency or whether a wait feels acceptable.
 ## Remaining release checks
 
 The portable job leaves a log and receipt. To select a distributable
-candidate, keep the repaired bytes, perform the [upgrade and rollback](../.github/workflows/portable-upgrade.yml)
+candidate, keep the repaired bytes, perform the upgrade and rollback
 on that exact wheel and rerun the Studio checks on every intended target.
-The [protocol workflow](../.github/workflows/protocol-upgrade.yml) and
+The protocol workflow and
 earlier alpha upgrade matrix did not run for this push. The local optional
 board, HTML, CPU and retention suite passed 22 cases after correcting a
 [shared benchmark helper](../benchmarks/profile.py). The original source
