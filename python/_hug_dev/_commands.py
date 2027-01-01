@@ -436,6 +436,12 @@ def _bounded(annotation, key):
     base, *metadata = get_args(annotation)
     if not isinstance(base, type) or base is bool or not issubclass(base, (int, float)):
         return None
+    from hug._prose import help_text
+
+    try:
+        help_text(annotation, key)
+    except TypeError as exc:
+        raise _Usage(str(exc)) from None
     number = int if issubclass(base, int) else float
     result = bounds(number, metadata, key)
     if not result:
