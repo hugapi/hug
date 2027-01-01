@@ -45,6 +45,58 @@ def label(value: Money) -> str:
 
 
 class Formats(unittest.TestCase):
+    def test_unresolved_private_annotation(self):
+        from typing import TypedDict
+
+        class Public(TypedDict):
+            amount: str
+            _audit: "Unavailable"  # noqa: F821 - private to the app
+
+        @dataclass
+        class Internal:
+            total: Money
+            _details: "Unavailable"  # noqa: F821 - exists only for type checking
+
+        def read() -> Internal:
+            return Internal(bill.total, None)
+
+        self.assertEqual(hug.present(read, read()), {"total": "19.90 USD"})
+
+        @hug.override(read, Money, to="json")
+        def view(value) -> Public:
+            return {"amount": str(value.amount)}
+
+        self.assertEqual(hug.present(read, read()), {"total": {"amount": "19.90"}})
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_dynamic_http(self):
+        app = hug.Group()
+
+        @app.get("/photo")
+        def picture():
+            return photo()
+
+        @app.get("/total")
+        def price():
+            return bill.total
+
+        @app.get("/nested")
+        def nested():
+            return [bill.total]
+
+        with hug.TestClient(app) as client:
+            plain = {"Accept": "text/plain"}
+            self.assertEqual(client.get("/photo", headers=plain).content, b"Map")
+            self.assertEqual(
+                client.get(
+                    "/photo", headers={"Accept": "application/json"}
+                ).status_code,
+                406,
+            )
+            self.assertEqual(client.get("/total", headers=plain).content, b"USD 19.90")
+            self.assertEqual(client.get("/nested", headers=plain).status_code, 406)
+            self.assertEqual(client.get("/nested").json(), ["19.90 USD"])
+
     def test_projection(self):
         self.assertIs(invoice(), bill)
         self.assertIs(hug.local(invoice)(), bill)
@@ -283,6 +335,22 @@ class Formats(unittest.TestCase):
             hug.present(price, price(), to="ui", interface="desktop"), "shared"
         )
         self.assertEqual(hug.present(price, price(), to="ui", interface="web"), "web")
+
+    @unittest.skipUnless(find_spec("_hug_cli"), "needs CLI")
+    def test_group_flag(self):
+        import io
+        from contextlib import redirect_stdout
+
+        app = hug.Group()
+        namespace = {"Money": Money, "bill": bill, "__name__": "catalog"}
+        exec("def total() -> Money: return bill.total", namespace)  # noqa: S102 - isolated module
+        app.cli()(namespace["total"])
+        app.format(Money, to="json")(money)
+        app.format(Money, to="text")(label)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(app.main(["total", "--json"]), 0)
+        self.assertEqual(output.getvalue().strip(), '"19.90 USD"')
 
     @unittest.skipUnless(find_spec("_hug_cli"), "needs CLI")
     def test_cli(self):

@@ -183,6 +183,14 @@ class Plan(dict):
         return _any(value, where, depth, wire, self.dynamic)
 
 
+def runtime_text(value, human, structured):
+    """Only a top-level, deliberate text converter offers another media type."""
+    for kind in type(value).__mro__:
+        if kind in human:
+            return human[kind] != structured.get(kind)
+    return False
+
+
 def projection(hint, converters, *, semantic=True, wire=True):
     if hint is inspect.Signature.empty:
         hint = typing.Any

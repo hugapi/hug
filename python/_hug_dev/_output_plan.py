@@ -7,7 +7,7 @@ from contextvars import ContextVar
 from hug._formats import applies, formats, projection
 from hug._json_schema import result
 
-http_text = ContextVar("http_text", default=False)
+http_choice = ContextVar("http_choice", default=None)
 mcp_text = ContextVar("mcp_text", default=None)
 
 
@@ -73,19 +73,20 @@ def negotiation(binding):
         or binding.kind in ("page", "ui")
     ):
         return None
-    if not formats(
-        binding.function, "json", "http", binding.format_groups
-    ) and not formats(binding.function, "text", "http", binding.format_groups):
-        return None
     from ._signatures import signature
     from .output_format import Negotiation
 
     hint = signature(binding.function, binding).return_annotation
-    if choices_for(
-        binding.function, hint, binding, "json", "http"
-    ) is None and not offers_text(binding, hint):
+    from ._response import content_fallback
+
+    fallback = content_fallback(hint, binding)
+    if (
+        not fallback
+        and choices_for(binding.function, hint, binding, "json", "http") is None
+        and not offers_text(binding, hint)
+    ):
         return None
     offered = {"application/json": dict}
-    if offers_text(binding, hint):
+    if fallback or offers_text(binding, hint):
         offered["text/plain"] = str
     return Negotiation(offered)

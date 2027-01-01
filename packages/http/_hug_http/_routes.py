@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 import hug
 from hug._check import _own
-from hug._formats import formats, projection
+from hug._formats import formats, projection, runtime_text
 from hug._group import _checks
 from hug._sensitive import _sensitive
 
@@ -240,11 +240,13 @@ class Operation:
         self.converters = formats(self.function, "json", "http", self.groups)
         self.publish = projection(self.hint, self.converters, semantic=False)
         human = formats(self.function, "text", "http", self.groups)
+        base = formats(self.function, "structured", "http", self.groups)
+        self.runtime_text = lambda value: runtime_text(value, human, base)
         self.human = (
             projection(self.hint, human)
-            if isinstance(self.hint, type)
-            and human.get(self.hint)
-            != formats(self.function, "structured", "http", self.groups).get(self.hint)
+            if self.hint is typing.Any
+            or isinstance(self.hint, type)
+            and human.get(self.hint) != base.get(self.hint)
             else None
         )
         self.checks = [(check, _wanted(check)) for check in self.entry.requires]

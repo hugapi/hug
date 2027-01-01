@@ -4,7 +4,7 @@
 cover module and group converters, handler overrides, public contracts and
 independent transports. The HOPE patch in `docs/output-formats.patch` targets
 the separate proposals checkout at 30f647b. Typed image results use alternate
-text in MCP and terminal forms.
+text in MCP and terminal forms. See [verification](research/output-formats.md).
 
 **Shared core, Stage 0.** The [evidence](research/shared-core.md) for
 [one core shared by every interface](SHARED_CORE_GOAL.md) is complete on
