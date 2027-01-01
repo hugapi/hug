@@ -206,6 +206,90 @@ class Formats(unittest.TestCase):
 
             asyncio.run(run())
 
+    def test_bare_page_items(self):
+        def gallery() -> hug.Page:
+            return hug.Page([photo(), bill.total])
+
+        self.assertEqual(hug.present(gallery, gallery())["items"], ["Map", "19.90 USD"])
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_dynamic_collection_items(self):
+        app = hug.Group()
+
+        @app.get("/prices")
+        def prices() -> list:
+            return [bill.total]
+
+        @app.get("/gallery")
+        def gallery() -> hug.Page:
+            return hug.Page([photo()])
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/prices").json(), ["19.90 USD"])
+            self.assertEqual(client.get("/gallery").json()["items"], ["Map"])
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_repeated_accept_and_bodyless(self):
+        app = hug.Group()
+        events = []
+
+        @app.post("/write")
+        def write() -> str:
+            events.append("write")
+            return "ok"
+
+        @app.post("/empty", status=204)
+        def empty() -> None:
+            events.append("empty")
+
+        with hug.TestClient(app) as client:
+            headers = [("Accept", "application/json;q=0"), ("accept", "*/*")]
+            self.assertEqual(client.post("/write", headers=headers).status_code, 406)
+            self.assertEqual(
+                client.post("/empty", headers={"Accept": "*/*;q=oops"}).status_code, 204
+            )
+            self.assertEqual(events, ["empty"])
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_converted_set_schema(self):
+        @dataclass(frozen=True)
+        class Token:
+            value: int
+
+        app = hug.Group()
+
+        @app.format(Token, to="json")
+        def show(value) -> str:
+            return "same"
+
+        @app.get("/tokens")
+        def tokens() -> set[Token]:
+            return {Token(1), Token(2)}
+
+        media = app.openapi()["paths"]["/tokens"]["get"]["responses"]["200"]["content"]
+        self.assertFalse(media["application/json"]["schema"].get("uniqueItems"))
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/tokens").json(), ["same", "same"])
+
+    @unittest.skipUnless(find_spec("_hug_dev"), "needs full client")
+    def test_client_reuses_annotations(self):
+        events = []
+
+        @dataclass
+        class Item:
+            checks = events
+            value: "checks.append(1) or str"
+
+        app = hug.Group()
+
+        @app.get("/item")
+        def item() -> Item:
+            return Item("ok")
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/item").json(), {"value": "ok"})
+        self.assertEqual(events, [1])
+
     def test_projection(self):
         self.assertIs(invoice(), bill)
         self.assertIs(hug.local(invoice)(), bill)

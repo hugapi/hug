@@ -145,7 +145,7 @@ def _build(hint, records, wire):
         return _exactly(hint)
     origin, parts = typing.get_origin(hint), typing.get_args(hint)
     if hint is Page or origin is Page:
-        return _part(_build(parts[0], records, wire) if parts else _any)
+        return _part(_build(parts[0] if parts else typing.Any, records, wire))
     if origin is typing.Literal:
         return _choice(parts)
     if origin in (typing.Union, types.UnionType):

@@ -170,10 +170,15 @@ def _result(hint, around, converters, semantic):
             "maxItems": len(parts),
         }
     if origin is set:
+        from ._formats import applies
+
         return {
             "type": "array",
             "items": result(parts[0], around),
-            "uniqueItems": True,
+            # Distinct inputs may have the same public representation.
+            **(
+                {} if applies(parts[0], converters, semantic) else {"uniqueItems": True}
+            ),
         }
     if origin in (list, tuple):
         return {"type": "array", "items": result(parts[0], around)}
