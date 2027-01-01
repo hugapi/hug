@@ -14,7 +14,7 @@ from math import isfinite
 from pathlib import Path
 
 from ._check import GuaranteeError, _reader
-from ._meaning import Page
+from ._meaning import Page, _Content
 from ._record import _read
 
 _DEPTH = 64
@@ -61,6 +61,8 @@ def _any(value, where, depth, wire):
         return _scalar(value, where, wire)
     if depth > _DEPTH:
         raise _wrong(where, "the result is nested too deeply")
+    if not wire and isinstance(value, _Content):
+        return str(value)
     if kind in (list, tuple):
         return [_any(v, f"{where}[{i}]", depth + 1, wire) for i, v in enumerate(value)]
     if kind is dict:
@@ -104,40 +106,50 @@ def publisher(
     Use typing.Any for a function that declares no result type. Text commands
     can print whole numbers beyond the signed 64-bit wire limit.
     """
-    show = _build(hint, {})
+    show = _build(hint, {}, wire)
     return lambda value: show(value, "result", 0, wire)
 
 
-def _build(hint, records):
+def _build(hint, records, wire):
     if typing.get_origin(hint) is typing.Annotated:
-        return _ruled(hint, records)
+        return _ruled(hint, records, wire)
     if type(hint).__name__ == "TypeAliasType":
-        return _build(hint.__value__, records)
+        return _build(hint.__value__, records, wire)
     if hint is typing.Any:
         return _any
+    if not wire and typing.is_typeddict(hint):
+        return _dictionary(hint, records, wire)
+    if not wire and isinstance(hint, type) and issubclass(hint, _Content):
+
+        def text(value, where, depth, wire):
+            if not isinstance(value, hint):
+                raise _wrong(where, "expected the declared content")
+            return str(value)
+
+        return text
     if hint in (None, type(None)):
         return _exactly(type(None))
     if isinstance(hint, type) and hint in _PLAIN:
         return _exactly(hint)
     origin, parts = typing.get_origin(hint), typing.get_args(hint)
     if hint is Page or origin is Page:
-        return _part(_build(parts[0], records) if parts else _any)
+        return _part(_build(parts[0], records, wire) if parts else _any)
     if origin is typing.Literal:
         return _choice(parts)
     if origin in (typing.Union, types.UnionType):
-        return _either(parts, [_build(part, records) for part in parts])
+        return _either(parts, [_build(part, records, wire) for part in parts])
     if hint in (list, dict, tuple, set):
         return _container(hint, _any)
     if origin in (list, set) or origin is tuple and parts[1:] == (...,):
-        return _container(origin, _build(parts[0], records))
+        return _container(origin, _build(parts[0], records, wire))
     if origin is tuple:
-        return _fixed([_build(part, records) for part in parts])
+        return _fixed([_build(part, records, wire) for part in parts])
     if origin is dict and parts[0] is str:
-        return _container(dict, _build(parts[1], records))
+        return _container(dict, _build(parts[1], records, wire))
     if isinstance(hint, type) and issubclass(hint, Enum):
         return _member(hint)
     if isinstance(hint, type) and dataclasses.is_dataclass(hint):
-        return _record(hint, records)
+        return _record(hint, records, wire)
     raise TypeError("Use a plain dataclass, list, dict or scalar as the result type.")
 
 
@@ -182,11 +194,11 @@ def _member(kind):
     return show
 
 
-def _ruled(hint, records):
+def _ruled(hint, records, wire):
     """A type with more to say. A rule holds here too, or the type is refused."""
     from ._describe import _read_type, _Unsupported
 
-    inner = _build(typing.get_args(hint)[0], records)
+    inner = _build(typing.get_args(hint)[0], records, wire)
     if all(type(mark) is str for mark in hint.__metadata__):
         return inner  # Only help.
     try:
@@ -274,13 +286,13 @@ def fields(kind: type) -> "dict[str, typing.Any]":
     }
 
 
-def _record(kind, records):
+def _record(kind, records, wire):
     if kind in records:
         return lambda value, where, depth, wire: records[kind](
             value, where, depth, wire
         )
     records[kind] = None
-    shows = {name: _build(hint, records) for name, hint in fields(kind).items()}
+    shows = {name: _build(hint, records, wire) for name, hint in fields(kind).items()}
 
     def show(value, where, depth, wire):
         if not isinstance(value, kind):
@@ -290,6 +302,50 @@ def _record(kind, records):
         return {
             name: one(_read(value, name, where), f"{where}.{name}", depth + 1, wire)
             for name, one in shows.items()
+        }
+
+    records[kind] = show
+    return show
+
+
+def _dictionary(kind, records, wire):
+    """Resolve presence markers after evaluating postponed annotations."""
+    if kind in records:
+        return lambda value, where, depth, wire: records[kind](
+            value, where, depth, wire
+        )
+    records[kind] = None
+    required = set(kind.__required_keys__)
+    shows = {}
+    for name, hint in typing.get_type_hints(kind, include_extras=True).items():
+        if name.startswith("_"):
+            continue
+        marks = []
+        while (origin := typing.get_origin(hint)) in (
+            typing.Required,
+            typing.NotRequired,
+            typing.Annotated,
+            getattr(typing, "ReadOnly", False),
+        ):
+            if origin is typing.Required:
+                required.add(name)
+            elif origin is typing.NotRequired:
+                required.discard(name)
+            hint, *extra = typing.get_args(hint)
+            marks[:0] = extra
+        if marks:
+            hint = typing.Annotated[hint, *marks]
+        shows[name] = _build(hint, records, wire)
+
+    def show(value, where, depth, wire):
+        if type(value) is not dict or not required.intersection(shows) <= value.keys():
+            raise _wrong(where, "expected the declared dictionary")
+        if depth > _DEPTH:
+            raise _wrong(where, "the result is nested too deeply")
+        return {
+            name: one(value[name], f"{where}.{name}", depth + 1, wire)
+            for name, one in shows.items()
+            if name in value
         }
 
     records[kind] = show

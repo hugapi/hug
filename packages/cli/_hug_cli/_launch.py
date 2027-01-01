@@ -461,32 +461,12 @@ def _printer(prepared):
     result = prepared.description["result"]
     if result and result["kind"] in ("bool", "str", "int", "float"):
         return None  # Already checked by the core, including scalar lists.
-    from typing import Any, get_type_hints, is_typeddict
+    from typing import Any, get_type_hints
 
-    from hug._meaning import plain
     from hug._public import publisher
 
     hint = get_type_hints(prepared.function, include_extras=True).get("return", Any)
-    if is_typeddict(hint):
-        fields = {
-            key: publisher(kind, wire=False)
-            for key, kind in get_type_hints(hint).items()
-            if not key.startswith("_")
-        }
-        required = hint.__required_keys__ & fields.keys()
-
-        def record(value):
-            if type(value) is not dict or not required <= value.keys():
-                raise GuaranteeError(
-                    "Expected the declared dictionary. Result withheld."
-                )
-            return {
-                key: show(value[key]) for key, show in fields.items() if key in value
-            }
-
-        return record
-    show = publisher(hint, wire=False)
-    return lambda value: show(plain(value) if hint is Any else value)
+    return publisher(hint, wire=False)
 
 
 def invoke(plan, prepared, values, prog, *, publish=None):

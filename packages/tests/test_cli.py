@@ -12,7 +12,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from pathlib import Path
-from typing import Annotated, Literal, TypedDict, Unpack
+from typing import Annotated, Literal, NotRequired, Required, TypedDict, Unpack
 
 import hug
 
@@ -188,6 +188,30 @@ class Live(unittest.TestCase):
         status, out, err = run(hug.Command(mapping, result="print"))
         self.assertEqual((status, out), (1, ""))
         self.assertNotIn("private", err)
+
+    def test_typed_output_retains_rules_and_resolves_presence(self):
+        class Reply(TypedDict, total=False):
+            count: "Required[Annotated[int, hug.Range(ge=2)]]"
+
+        class Envelope(TypedDict):
+            reply: Reply
+            optional: "NotRequired[str]"
+
+        def report() -> Envelope:
+            return {"reply": data}
+
+        command = hug.Command(report, result="print")
+        for data in ({}, {"count": -1}):
+            status, out, _ = run(command)
+            self.assertEqual((status, out), (1, ""))
+        data = {"count": 2}
+        self.assertEqual(run(command), (0, "{'reply': {'count': 2}}\n", ""))
+
+    def test_typed_image_prints_only_its_description(self):
+        def image() -> type(hug.image("hidden", alt="Map")):
+            return hug.image("hidden", alt="Map")
+
+        self.assertEqual(run(hug.Command(image, result="print")), (0, "Map\n", ""))
 
     def test_options_and_sections(self):
         class Options(TypedDict, total=False):

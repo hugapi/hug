@@ -11,7 +11,7 @@ ASGI application. It uses the public names that exist already.
 
 | Gate | Result |
 | --- | --- |
-| API-only install at most 500 KB | 70,719 bytes including hug (49,991) and hug-http (20,728) |
+| API-only install at most 500 KB | 71,092 bytes including hug (50,364) and hug-http (20,728) |
 | No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
 | HTTP contract after the approved text fallback | 340 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
 | Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
@@ -126,7 +126,7 @@ resources, templates, prompts, completions and mounted applications too.
 
 ## The core
 
-49,991 bytes of at most 100,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
+50,364 bytes of at most 100,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
 
 The Stage 1 benchmark on the declaration wheels at `6cc57df9`, 30 samples per case on CPython 3.12,
 gave median isort startup of 16.9 ms for help, 15.7 ms for version, 15.4 ms for an
@@ -350,6 +350,11 @@ and keeps arbitrary-size integers without imposing the HTTP wire limit.
 
 The compressed core budget is now 100,000 bytes. The runtime workflow checks
 the wheel after building it. The 500 KB HTTP-only budget is unchanged.
+
+The review of `192363f2` found that printed TypedDict results could lose
+field rules and required keys. Text projection now resolves postponed
+Required and NotRequired annotations and retains Annotated checks, including
+in nested dictionaries. Typed images use their alternative text.
 
 ## Still open
 
