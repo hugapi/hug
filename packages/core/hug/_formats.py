@@ -185,6 +185,20 @@ class Plan(dict):
         return _any(value, where, depth, wire, self.dynamic)
 
 
+def declared_text(hint, human, structured):
+    """Look through transparent wrappers, but never through a collection."""
+    seen = set()
+    while id(hint) not in seen:
+        seen.add(id(hint))
+        if type(hint).__name__ == "TypeAliasType":
+            hint = hint.__value__
+        elif typing.get_origin(hint) is typing.Annotated:
+            hint = typing.get_args(hint)[0]
+        else:
+            return isinstance(hint, type) and human.get(hint) != structured.get(hint)
+    return False
+
+
 def runtime_text(value, human, structured):
     """Only a top-level, deliberate text converter offers another media type."""
     for kind in type(value).__mro__:
