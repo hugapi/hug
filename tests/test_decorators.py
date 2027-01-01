@@ -1946,6 +1946,17 @@ def test_multiple_cli(hug_api):
     hug_api.cli([None, "multiple", "-i", "one", "-i", "two"])
 
 
+@pytest.mark.parametrize("cache", (False, True))
+def test_static_missing_preserves_explicit_cache_control(hug_api, tmp_path, cache):
+    @hug.static("/assets", cache=cache, api=hug_api, response_headers={"Cache-Control": "no-store"})
+    def assets():
+        return [str(tmp_path)]
+
+    response = hug.test.get(hug_api, "/assets/missing.txt")
+    assert response.status == falcon.HTTP_404
+    assert response.headers_dict["cache-control"] == "no-store"
+
+
 def test_static_cache(hug_api, tmp_path):
     """Test to ensure static files are sent with a cache header, but missing files are not"""
     (tmp_path / "found.txt").write_text("found")
