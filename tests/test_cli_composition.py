@@ -219,12 +219,16 @@ if __name__ == "__main__":
             hug.commands(123)
 
         # Positional string names the group, matching CLI("users") and Group("users").
+        # The name counts once the group is inside another one.
         named = hug.commands("users")
         named.cli(greet)
-        self.assertEqual(
-            hug.CliRunner(named).invoke(["users", "greet", "Ada"]).stdout,
-            "Hello Ada\n",
-        )
+        outer = hug.CLI()
+        outer.include(named)
+        for group, words in ((named, []), (outer, ["users"])):
+            self.assertEqual(
+                hug.CliRunner(group).invoke([*words, "greet", "Ada"]).stdout,
+                "Hello Ada\n",
+            )
 
         # Explicit callback= and commands=[...] are unambiguous.
         app = hug.commands(callback=setup, commands=[greet])

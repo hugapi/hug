@@ -1536,7 +1536,7 @@ def _handler(
     command_files=None,
     object_defaults=None,
 ):
-    from ._local_calls import guard, raw
+    from ._local_calls import function_checks, guard, raw
     from ._providers import bind
     from ._providers import plan as provider_plan
     from ._registry import _HTTP
@@ -1620,7 +1620,7 @@ def _handler(
                 or binding.inputs
                 or binding.security
                 or binding.group_checks
-                or getattr(function, "__hug_checks__", ())
+                or function_checks(function)
                 or getattr(function, "__globals__", {}).get("__hug_context_factory__")
                 or not await_result.public_cors_allowed
             ):
@@ -1682,6 +1682,7 @@ def _handler(
     codec_context = None
 
     def request_context(field, *, schema=False):
+
         nonlocal codec_context
         if schema:
             from ._local_calls import http_context_owner
@@ -1747,7 +1748,7 @@ def _handler(
         and (
             injections
             or not binding.streaming
-            and (getattr(function, "__hug_checks__", ()) or binding.group_checks)
+            and (function_checks(function) or binding.group_checks)
         )
     ):
         raise ValueError("Use provide= for page, stream and form identity.")

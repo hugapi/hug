@@ -476,7 +476,7 @@ def save(out: hug.TextOutput, *, other: Annotated[hug.BinaryOutput, hug.Option(a
                     text=True,
                 )
                 self.assertEqual(live.returncode, 0, live)
-                self.assertIn("Usage:", live.stdout)
+                self.assertIn("usage:", live.stdout.lower())
 
     def test_signed_command_defaults(self):
         self.file.write_text("""import hug

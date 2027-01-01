@@ -25,7 +25,6 @@ PUBLIC = [
     "Exit",
     "File",
     "FileResponse",
-    "Group",
     "InputError",
     "Length",
     "MCPClient",
@@ -211,7 +210,6 @@ OWNERS = {
         for name in (
             "UNSET",
             "CLI",
-            "Group",
             "assets",
             "cli",
             "commands",

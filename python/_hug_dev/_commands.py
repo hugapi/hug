@@ -2998,11 +2998,11 @@ def _command_summary(entry):
 
 
 def _select(paths, args, prog, flags, group, root_panels, root_argument):
-    from ._registry import _CommandSection
+    from ._registry import _CommandSection, _section
 
     markup = None
     empty = _CommandSection()
-    sections = {(): group._section() if group else empty}
+    sections = {(): _section(group) if group else empty}
     for parts, entry in paths.items():
         for depth, section in enumerate(entry.command_sections, 1):
             key = parts[:depth]
@@ -3349,7 +3349,7 @@ def _default_command(group):
         entry,
         grouped=True,
         command_env_prefix=group.env_prefix,
-        group_checks=group.group_checks,
+        group_checks=group.requires,
         callbacks=tuple(f for f in group.callbacks if f is not fn),
         command_result=group.cli_result,
         finishers=((-1, group.finish),) if group.finish is not None else (),
@@ -3739,7 +3739,7 @@ def _dispatch(
             default=group.default if isinstance(group, CLI) else None,
         )
     if root and args == ["--version"]:
-        return _output(prog, group.version)
+        return _output(prog, group.version or "1.0")
     with AsyncBridge() as bridge:
         bridge.provider_overrides = overrides
         flags = []
@@ -3797,6 +3797,9 @@ def _dispatch(
             if isinstance(selected, int):
                 return selected
             entry, args = selected
+            if entry.command_elsewhere:
+                shown = ", ".join(f"{name}=" for name in entry.command_elsewhere)
+                raise _Usage(f"Start this application with main() to use {shown}.")
             usage.help_available = entry.command_help_option
             if root_plan and (
                 not entry.callbacks or entry.callbacks[0] is not callback

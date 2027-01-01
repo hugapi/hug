@@ -1978,6 +1978,30 @@ impl Group {
         Ok(())
     }
 
+    fn unnamed(&mut self) {
+        let prefix = std::mem::take(&mut self.prefix);
+        if prefix.is_empty() {
+            return;
+        }
+        for command in &mut self.commands {
+            command.prefix = command.prefix.replacen(&prefix, "", 1);
+        }
+        let root = prefix.trim_end();
+        let inner = |path: String| match path.strip_prefix(&prefix) {
+            Some(rest) => rest.to_owned(),
+            None if path == root => String::new(),
+            None => path,
+        };
+        self.docs = std::mem::take(&mut self.docs)
+            .into_iter()
+            .map(|(path, doc)| (inner(path), doc))
+            .collect();
+        self.sections = std::mem::take(&mut self.sections)
+            .into_iter()
+            .map(|(path, section)| (inner(path), section))
+            .collect();
+    }
+
     fn add(&mut self, mut command: Selection) {
         if command.policy.is_none() {
             command.policy.clone_from(&self.policy);
@@ -2265,7 +2289,16 @@ fn selections(body: &[Stmt], view: View) -> Result<Group> {
     if groups.len() != 1 || count == 0 || count > 512 {
         return Err("Expected one console root with 1 to 512 commands.".into());
     }
-    let selected = groups.into_values().next().unwrap();
+    let mut selected = groups.into_values().next().unwrap();
+    // A name counts where a group is included or mounted, not where it starts.
+    if view != View::Launcher
+        && !body
+            .iter()
+            .filter_map(surfaces::outer)
+            .any(|call| member(call, "mount") == Some("hug"))
+    {
+        selected.unnamed();
+    }
     for command in &selected.commands {
         if !bindings.unique(&command.key) {
             return Err(format!("Ambiguous command binding {}.", command.key));

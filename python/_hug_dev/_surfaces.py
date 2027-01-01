@@ -4,7 +4,7 @@ import ast
 import inspect
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ._effects import original
@@ -131,6 +131,7 @@ class Source:
     groups: dict
     reviews: dict
     managed: frozenset = frozenset()
+    names: dict = field(default_factory=dict)
 
 
 def _qualified(expr, aliases):
@@ -240,7 +241,7 @@ def scan(path, *, tree=None, imported=None):
                         opts = {k.arg: literal(k.value) for k in call.keywords}
                         groups[target.id] = (
                             literal(call.args[0])
-                            if call.args and constructor != "hug.commands"
+                            if call.args
                             else opts.get("name", ""),
                             opts.get("prefix", ""),
                         )
@@ -466,21 +467,16 @@ def scan(path, *, tree=None, imported=None):
                 if not isinstance(command, str) or not isinstance(prefix, str):
                     incomplete = True
                     continue
-                label = (
-                    " ".join(filter(None, (command, label)))
-                    if kind == "cli"
-                    else (prefix if prefix and label == "/" else prefix + label)
-                )
+                # A name counts where a group is included or mounted.
+                if kind != "cli":
+                    label = prefix if prefix and label == "/" else prefix + label
                 grouped[owner].append(
                     Entry(
                         kind,
                         label,
                         name,
                         line,
-                        tuple(
-                            " ".join(filter(None, (command, a)))
-                            for a in aliases_for_entry
-                        ),
+                        aliases_for_entry,
                         operation_id=opts.get("operation_id"),
                     )
                 )
@@ -496,6 +492,7 @@ def scan(path, *, tree=None, imported=None):
                     )
                 )
 
+    names = {}
     if imported is not None:
         for group in [*mounts, *(child for _, child, _ in includes)]:
             if group not in grouped:
@@ -504,52 +501,76 @@ def scan(path, *, tree=None, imported=None):
                     incomplete = True
                     composed = composed or group in mounts
                 else:
-                    grouped[group] = other
+                    names[group], grouped[group] = other
 
-    def selected(group, opts):
+    def selected(entries, opts):
         return [
-            e
-            for e in grouped.get(group, ())
-            if opts.get("cli" if e.kind == "cli" else "http", True)
+            e for e in entries if opts.get("cli" if e.kind == "cli" else "http", True)
         ]
 
-    for parent, child, opts in includes:
-        if parent == child:
+    def named(entry, name):
+        """A command seen from around its group."""
+        return replace(
+            entry,
+            name=" ".join(filter(None, (name, entry.name))),
+            aliases=tuple(" ".join(filter(None, (name, a))) for a in entry.aliases),
+        )
+
+    names = {**{group: made[0] for group, made in groups.items()}, **names}
+    resolved = {}
+
+    def contents(group, around=()):
+        """A group with the groups inside it, in whatever order they were included."""
+        nonlocal incomplete, composed
+        if group in around:
             raise ValueError("A group cannot include itself.")
-        if parent not in groups or child not in grouped:
-            incomplete = True
-            composed = composed or parent in mounts
-            continue
-        command, prefix = groups[parent]
-        if not all(
-            isinstance(v, str)
-            for v in (command, prefix, opts.get("prefix", ""), opts.get("name", ""))
-        ):
-            incomplete = True
-            continue
-        for entry in selected(child, opts):
-            if entry.kind == "cli":
-                label = " ".join(filter(None, (command, opts.get("name"), entry.name)))
-            else:
-                base = (prefix or "") + (opts.get("prefix") or "")
-                label = base if base and entry.name == "/" else base + entry.name
-            aliases_for_entry = tuple(
-                " ".join(filter(None, (command, opts.get("name"), alias)))
-                for alias in entry.aliases
-            )
-            grouped[parent].append(
-                Entry(
-                    entry.kind,
-                    label,
-                    entry.source,
-                    entry.line,
-                    aliases_for_entry,
-                    entry.origin,
-                    entry.operation_id,
+        if group in resolved:
+            return resolved[group]
+        found = list(grouped.get(group, ()))
+        for parent, child, opts in includes:
+            if parent != group:
+                continue
+            prefix = groups[parent][1] if parent in groups else None
+            inner = opts.get("name")
+            if inner is None:
+                inner = names.get(child)
+            if (
+                parent not in groups
+                or child not in grouped
+                or not all(
+                    isinstance(v, str) for v in (prefix, opts.get("prefix", ""), inner)
                 )
-            )
+            ):
+                incomplete = True
+                composed = composed or parent in mounts
+                continue
+            base = prefix + opts.get("prefix", "")
+            for entry in selected(contents(child, (*around, group)), opts):
+                found.append(
+                    named(entry, inner)
+                    if entry.kind == "cli"
+                    else replace(
+                        entry,
+                        name=base if base and entry.name == "/" else base + entry.name,
+                    )
+                )
+        return resolved.setdefault(group, found)
+
+    for group, _, _ in includes:
+        if group not in groups:
+            incomplete = True
+            composed = composed or group in mounts
+    for group in {**groups, **mounts}:
+        contents(group)
     for group, opts in mounts.items():
-        entries.extend(selected(group, opts))
+        name = names.get(group, "")
+        if not isinstance(name, str):
+            incomplete = True
+            continue
+        entries.extend(
+            named(entry, name) if entry.kind == "cli" else entry
+            for entry in selected(contents(group), opts)
+        )
     return Source(
         path,
         functions,
@@ -559,9 +580,10 @@ def scan(path, *, tree=None, imported=None):
         exports,
         incomplete,
         composed,
-        grouped,
+        resolved,
         reviews,
         frozenset(managed),
+        names,
     )
 
 

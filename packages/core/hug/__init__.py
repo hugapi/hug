@@ -132,8 +132,6 @@ def _from_dev(name):
 
 
 def _load(name):
-    if _dev and name in _dev.REPLACES:
-        return _from_dev(name)
     if name in _CORE:
         module = __import__(f"{__name__}.{_CORE[name]}", fromlist=[name])
         value = getattr(module, name)

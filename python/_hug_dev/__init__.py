@@ -9,11 +9,3 @@ import os  # Python has it loaded already. pathlib would cost 10 ms.
 __version__ = "3.0.0a3"
 FOLDER = os.path.dirname(__file__)
 __path__ = []
-
-# Names this package still provides in its own way. Each one moves to the shared
-# core or to its interface, and then leaves this list.
-REPLACES = frozenset(
-    [
-        "Group",
-    ]
-)

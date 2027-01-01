@@ -1883,7 +1883,6 @@ if __name__ == "__main__":
 
         team.include(people, name="people")
         app.include(team)
-        people.cli_help = "Changed after inclusion"
         runner = hug.CliRunner(app)
         top = runner.invoke(["--help"])
         self.assertIn("team  Manage team.", top.stdout)

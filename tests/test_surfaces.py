@@ -108,19 +108,32 @@ def web_sum(): pass
                 self.assertFalse(plan.incomplete)
                 self.assertEqual(plan.excluded["setup"], "provider or callback")
 
-    def test_ignored_callback_is_not_inferred_after_inclusion(self):
-        with self.assertWarnsRegex(UserWarning, "callback"):
-            self.table(
-                """import hug
+    def test_a_group_filled_after_its_inclusion(self):
+        self.table(
+            """import hug
 app = hug.CLI()
-child = hug.CLI()
+child = hug.CLI("child")
 app.include(child)
 @child.callback
 def setup(): raise AssertionError("setup ran")
 def ordinary(): pass
 """,
-                ["ordinary"],
-            )
+            ["ordinary"],
+        )
+        self.table(
+            """import hug
+app = hug.CLI()
+child = hug.CLI("child")
+app.include(child)
+hug_app = app
+@child.cli
+def late(): pass
+hug.mount(app)
+def ordinary(): pass
+""",
+            ["ordinary"],
+            run=["late"],
+        )
 
     def test_component_and_response_callbacks_are_not_tools(self):
         self.table(
@@ -244,9 +257,7 @@ hug.mount(parent)
             serve=["read"],
         )
         self.assertEqual(review(self.path, "serve").entries[0].name, "/api/v1/item")
-        self.assertEqual(
-            review(self.path, "run").entries[0].name, "parent items child show"
-        )
+        self.assertEqual(review(self.path, "run").entries[0].name, "parent items show")
 
     def test_explicit_aliases_ignore_exports_and_keep_python_calls(self):
         self.path.write_text("""import hug

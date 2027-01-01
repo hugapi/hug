@@ -520,13 +520,14 @@ def _plans(entries, handler):
 @planning()
 def openapi(group, *, title=None, version=None):
     """Build an OpenAPI 3.1 document for a trusted application or group."""
+    from ._registry import bindings
     from ._worker import _handler
 
     settings = getattr(group, "__hug_docs__", None) or getattr(
         group, "__hug_openapi__", {}
     )
     return _document(
-        _plans(group.__hug_bindings__, _handler),
+        _plans(bindings(group), _handler),
         title or settings.get("title") or getattr(group, "title", None) or "Hug API",
         version
         or settings.get("version")

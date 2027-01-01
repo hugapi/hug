@@ -45,7 +45,13 @@ def registered(module, *, http=True):
     # Group lifespans belong to HTTP mounts only. Module hooks surround
     # file applications across the six adapters.
     key = "__hug_lifespans__" if http else "__hug_module_hooks__"
-    return tuple(vars(module).get(key, ()))
+    found = {id(hook): hook for hook in vars(module).get(key, ())}
+    for item in getattr(module, "_items", ()) if http else ():
+        # Only what a group inside offers over HTTP needs its resources.
+        group = getattr(item, "group", None)
+        if group and "http" not in item.hidden and group.entries("http"):
+            found.update({id(hook): hook for hook in registered(group)})
+    return tuple(found.values())
 
 
 def _check(value):

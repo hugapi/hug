@@ -97,7 +97,6 @@ from _hug_dev._providers import provider as provider
 from _hug_dev._references import Reference as Reference
 from _hug_dev._registry import CLI as CLI
 from _hug_dev._registry import UNSET as UNSET
-from _hug_dev._registry import Group as Group
 from _hug_dev._registry import assets as assets
 from _hug_dev._registry import cli as cli
 from _hug_dev._registry import commands as commands
@@ -150,6 +149,7 @@ from hug._errors import Busy as Busy
 from hug._errors import InputError as InputError
 from hug._examples import example as example
 from hug._group import Entry as Entry
+from hug._group import Group as Group
 from hug._local import local as local
 from hug._rules import Duration as Duration
 from hug._rules import Email as Email

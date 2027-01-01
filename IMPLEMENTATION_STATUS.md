@@ -59,9 +59,8 @@ and inspect its read-only command snapshot. Explicit registration still
 rejects empty names.
 Individual commands can disable their help switches without removing
 parent help. The runner can capture rejected options as typed errors.
-Declare setup with `@app.callback` before adding commands. Including
-an empty group warns if its setup has no command to run it. A late
-callback cannot change an included group.
+Declare setup with `@app.callback` before adding commands. A group can be
+filled after it was included. Mounting closes it.
 
 **Command inputs.** Positional and named numeric CLI inputs accept the
 same endpoint names as `hug.Range`. Contradictory declarations fail

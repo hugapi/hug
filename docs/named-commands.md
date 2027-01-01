@@ -125,6 +125,7 @@ match. This is useful in scripts where the group name comes from input.
 Use `hug.commands()` when the caller must choose a command. Empty input
 prints help and exits with status 2. The optional positional argument is the
 group name (matching `hug.CLI("inventory")` and `hug.Group("inventory")`);
+the name counts once the group is included or mounted;
 pass setup with `callback=` and pre-registered functions with `commands=`, as
 in `app = hug.commands("inventory", callback=prepare)`. Setup runs only after
 validation. To run an action on empty input, supply `default=` instead.

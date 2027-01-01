@@ -69,13 +69,21 @@ def hooks(value):
     )
 
 
-def add_checks(fn, checks):
+def function_checks(fn):
+    """The checks that come with a function on every interface of hug-dev."""
+    return (*getattr(fn, "__hug_checks__", ()), *getattr(fn, "_hug_checks", ()))
+
+
+def add_checks(fn, checks, *, entry=False):
+    # The core refuses a function with the first name. With the second one it
+    # has the same check on the entry of a group.
+    key = "_hug_checks" if entry else "__hug_checks__"
     target = getattr(fn, "__func__", fn)
     distinct = []
-    for check in (*getattr(target, "__hug_checks__", ()), *checks):
+    for check in (*getattr(target, key, ()), *checks):
         if all(check is not seen for seen in distinct):
             distinct.append(check)
-    target.__hug_checks__ = tuple(distinct)
+    setattr(target, key, tuple(distinct))
 
 
 def raw(fn):
@@ -263,7 +271,7 @@ def _invocation(
     outcome = {}
     try:
         with ExitStack() as stack:
-            for check in getattr(fn, "__hug_checks__", ()):
+            for check in function_checks(fn):
                 denied = _supply(
                     check,
                     {
@@ -455,10 +463,9 @@ def managed(
                     inspect.iscoroutinefunction(fn),
                 )
             from ._composition import Plan
+            from ._registry import protected
 
-            if getattr(fn, "__hug_provider_inputs__", False) or getattr(
-                fn, "__hug_protected__", False
-            ):
+            if getattr(fn, "__hug_provider_inputs__", False) or protected(fn):
                 raise PermissionError(
                     "Use the registered adapter to enforce its policies."
                 )

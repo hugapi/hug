@@ -50,8 +50,9 @@ def read():
         self.assertEqual(route.tags, ("users",))
         self.assertEqual([b.name for b in bindings(second)], ["/b/people/{user}"])
         self.assertEqual(show("you"), "you")
-        with self.assertRaises(ValueError):
-            users.get("/later")(show)
+        users.get("/later")(show)
+        self.assertEqual(bindings(first)[-1].name, "/a/users/later")
+        self.assertEqual(bindings(second)[-1].name, "/b/people/later")
 
     def test_command_cannot_default_a_group_provider(self):
         def deny(request):

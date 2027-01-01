@@ -600,6 +600,20 @@ class Groups(unittest.TestCase):
 
         return ask
 
+    def test_what_an_interface_does_not_get(self):
+        routes, app = hug.Group("routes"), hug.Group()
+        routes.add("http", "get /", self.check("a"))
+        routes.add("cli", "go", self.check("a"))
+        app.include(routes, cli=False)
+        app.include(routes, name="tools", http=False)
+        with self.assertRaisesRegex(ValueError, "already"):
+            app.include(routes, name="tools", http=False)
+        found = [(e.interface, e.path) for e in app.entries()]
+        self.assertEqual(found, [("http", ("routes",)), ("cli", ("tools",))])
+        self.assertEqual(app.entries("cli")[0].groups, (routes,))
+        with self.assertRaises(TypeError):
+            app.include(routes, cli=0)
+
     def test_what_an_interface_reads(self):
         def work(): ...
 
@@ -678,7 +692,12 @@ class Groups(unittest.TestCase):
             if name is not None:
                 with self.assertRaises(ValueError):
                     hug.Group().include(hug.Group("a"), name=name)
-        for settings in ({"tags": "a"}, {"description": 1}, {"version": 2}):
+        for settings in (
+            {"tags": "a"},
+            {"description": 1},
+            {"version": 2},
+            {"prefx": "/a"},
+        ):
             with self.assertRaises(TypeError):
                 hug.Group(**settings)
         first, second, third = hug.Group("a"), hug.Group("b"), hug.Group("c")
@@ -697,10 +716,11 @@ class Groups(unittest.TestCase):
         with self.assertRaises(ValueError):
             first.add("mine", "go", self.check("a"))
         with self.assertRaises(TypeError):
-            first.add("mine", "other", print)
+            first.add("mine", "other", "go")
 
 
 class Import(unittest.TestCase):
+    @unittest.skipIf(hug._dev, "hug-dev loads more for a group")
     def test_importing_rules_stays_light(self):
         """Each of these would cost more than the rest of a small command."""
         heavy = ["typing", "inspect", "re", "dataclasses", "json", "datetime", "enum"]
@@ -725,6 +745,14 @@ print(*(set({heavy}) & (set(sys.modules) - before)))
         ):
             hug.Group().cli  # noqa: B018
         self.assertNotIn("cli", dir(hug.Group()))
+        for use, said in (
+            (lambda: hug.Group(prefix="/a"), r"Group\(prefix=\) needs hug-dev"),
+            (lambda: hug.Group().get, r"Group\.get needs hug-dev"),
+            (lambda: hug.Group().include(hug.Group(), prefix="/a"), "needs hug-dev"),
+            (lambda: hug.Group().include(print, print), "needs hug-dev"),
+        ):
+            with self.assertRaisesRegex(ImportError, said + r".*hug\[dev\]"):
+                use()
         result = subprocess.run(
             [sys.executable, "-I", "-m", "hug", "save", "a:b", "c.py"],
             capture_output=True,

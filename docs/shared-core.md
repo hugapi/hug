@@ -73,7 +73,7 @@ from orders import purge, quote
 from people import is_operator
 
 admin = hug.Group("admin", description="Look after orders.", requires=is_operator)
-admin.cli(result="print")(purge)
+admin.cli(purge)
 
 app = hug.Group(version="1.0")
 app.cli(quote)
@@ -82,7 +82,13 @@ main = app.main
 ```
 
 `orders quote tea` and `orders admin purge` now work, and so does `--help` at each
-level. `cli` is also a decorator. It takes the settings of `hug.Command`.
+level. `cli` is also a decorator. It takes the settings of `hug.Command`. A
+command in a group prints what its function returns. `result="status"` makes a
+whole number the exit status, which is what `hug.Command` does by default.
+
+A group's name counts where it is included, so `admin.main` starts at `purge`.
+`include(group, name="staff")` uses another name. You can include a group first
+and fill it later. `hug.mount` closes it, since the module has its commands then.
 
 `requires` guards every function in the group and in the groups inside it, on
 every interface. A check takes no arguments and returns True to allow the call.
@@ -99,6 +105,11 @@ A group belongs to the core, and each interface brings its own methods. Without
 hug-cli, `group.cli` says what to install. Each interface reads only its own
 entries, so what one records never concerns another. A group checks names and
 settings at once, and the rest when it starts, is saved or completes a word.
+
+hug-dev uses the same class. It adds `get`, `post`, `route`, `stream`, `openapi`
+and `lifespan`, and settings such as `prefix=`. An application that needs only
+hug-cli starts the same way with hug-dev installed. One that uses what only
+hug-dev has, such as `callback=`, gets the runner of hug-dev.
 
 ## Write another interface
 

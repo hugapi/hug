@@ -206,8 +206,9 @@ functions and share their module globals. Use scoped providers for
 independent state. Review application-created URLs when changing a prefix.
 The example's Location header is relative to the original root.
 
-Declare operations before inclusion. Inclusion seals the child and copies
-selected registrations in declaration order. Group tags accumulate and
+Declare operations before or after inclusion, and before `hug.mount`, which
+closes the group and every group inside it. A conflict shows at the line that
+causes it. Group tags accumulate and
 child HTTP providers win by name. Group providers apply only to HTTP.
 If a command takes a private parameter that matches a group provider,
 declare its own `@group.cli(..., provide={"_actor": local_identity})`.

@@ -3,48 +3,66 @@
 import asyncio
 import unittest
 import warnings
+from types import ModuleType
 
+from hug._registry import bindings, protected
 from hug.console import command_name, context
 
 import hug
 
 
 class CommandContexts(unittest.TestCase):
-    def test_empty_group_warns_in_either_order_without_running_setup(self):
-        def prepare():
-            self.fail("setup must be unreachable")
-
-        parent = hug.CLI()
-        early = hug.commands(callback=prepare)
-        with self.assertWarnsRegex(UserWarning, "no commands.*callback"):
-            parent.include(early)
-        late = hug.CLI()
+    def test_a_group_can_be_filled_after_it_was_included(self):
+        events = []
+        parent, late = hug.CLI(), hug.CLI()
         parent.include(late)
-        with self.assertWarnsRegex(UserWarning, "callback.*not registered"):
-            self.assertIs(late.callback(prepare), prepare)
-        self.assertFalse(late.callbacks)
         self.assertFalse(parent.commands)
-        with self.assertRaisesRegex(ValueError, "before including"):
-            late.cli(prepare)
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            parent.include(hug.commands(callback=prepare), cli=False)
-            self.assertEqual(hug.test.invoke(parent, "--help").exit_code, 0)
 
-    def test_warning_as_error_leaves_group_available_for_registration(self):
-        child = hug.commands(callback=lambda: None)
-        parent = hug.CLI()
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            with self.assertRaisesRegex(UserWarning, "callback"):
-                parent.include(child)
+        @late.callback
+        def prepare():
+            events.append("setup")
 
-            @child.cli
-            def work():
-                return "ready"
+        @late.cli
+        def work():
+            return "ready"
 
-            parent.include(child)
-            self.assertEqual(hug.test.invoke(parent, "work").stdout, "ready\n")
+        self.assertEqual(hug.test.invoke(parent, "--help").exit_code, 0)
+        self.assertEqual(events, [])
+        self.assertEqual(hug.test.invoke(parent, "work").stdout, "ready\n")
+        self.assertEqual(events, ["setup"])
+        with self.assertRaisesRegex(ValueError, "only once"):
+            late.callback(prepare)
+        with self.assertRaisesRegex(ValueError, "before registering"):
+            parent.callback(prepare)
+
+    def test_a_mounted_group_is_complete(self):
+        """The module has its operations already and would miss another one."""
+        root, child = hug.CLI(), hug.CLI("inner")
+        root.include(child)
+        source = ModuleType("mounted")
+        source.root = root
+        exec("import hug\nhug.mount(root)", vars(source))  # noqa: S102
+        for declare in (
+            lambda: child.cli(lambda: None),
+            lambda: child.callback(print),
+            lambda: root.include(hug.CLI("more")),
+            lambda: child.get("/late")(lambda: None),
+        ):
+            with self.assertRaisesRegex(ValueError, "before mounting"):
+                declare()
+
+    def test_a_check_added_around_a_function_later_still_guards_it(self):
+        """Adding to an inner group counts for every group around it at once."""
+        inner = hug.Group("inner")
+        outer = hug.Group(requires=lambda: False)
+        outer.include(inner)
+
+        @inner.cli
+        def purge():
+            self.fail("refused commands never run")
+
+        self.assertTrue(protected(purge))
+        self.assertEqual(hug.test.invoke(outer, "inner", "purge").exit_code, 1)
 
     def test_callback_decorator_precedes_commands_and_survives_inclusion(self):
         events = []
@@ -147,7 +165,7 @@ class CommandContexts(unittest.TestCase):
 
         app = hug.commands(commands=(greet,), requires=deny)
         self.assertEqual(app.commands, {"greet": greet})
-        self.assertIs(app.__hug_bindings__[0].declaring_namespace, globals())
+        self.assertIs(bindings(app)[0].declaring_namespace, globals())
         result = hug.test.invoke(app, "greet")
         self.assertNotEqual(result.exit_code, 0)
         self.assertEqual(seen, ["denied"])

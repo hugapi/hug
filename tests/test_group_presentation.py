@@ -125,35 +125,12 @@ class GroupPresentation(unittest.TestCase):
         self.assertIn("create", detail.stdout)
         self.assertEqual(detail.stderr, "")
 
-    def test_colliding_group_sections_fail_before_any_handler_runs(self):
-        for left, right in (
-            ({"panel": "Maintenance"}, {"panel": "Other"}),
-            ({"panel": "Maintenance"}, {}),
-            ({}, {"panel": "Maintenance"}),
-            ({"deprecated": True}, {}),
-            ({}, {"deprecated": True}),
-            ({"panel": "Maintenance", "deprecated": True}, {"panel": "Maintenance"}),
-        ):
-            with self.subTest(left=left, right=right):
-                first = hug.CLI("users", **left)
-                second = hug.CLI("users", **right)
-
-                @first.cli
-                def create():
-                    self.fail()
-
-                @second.cli
-                def delete():
-                    self.fail()
-
-                app = hug.CLI()
-                app.include(first)
-                app.include(second)
-                for args in (["--help"], ["users", "create"]):
-                    result = hug.test.invoke(app, *args)
-                    self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
-                    self.assertIn("Conflicting command help for users", result.stderr)
-                    self.assertNotIn("Warning:", result.stderr)
+    def test_two_groups_cannot_share_a_name(self):
+        app = hug.CLI()
+        app.include(hug.CLI("users", panel="Maintenance"))
+        for other in (hug.CLI("users", panel="Maintenance"), hug.CLI("users")):
+            with self.assertRaisesRegex(ValueError, "users.*already"):
+                app.include(other)
 
     def test_settings_are_validated_at_declaration(self):
         for factory in (hug.CLI, hug.commands):

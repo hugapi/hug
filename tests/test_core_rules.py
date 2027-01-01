@@ -15,7 +15,6 @@ from datetime import date, datetime, time
 from pathlib import Path
 from typing import Annotated
 
-import _hug_dev
 import hug
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +30,7 @@ def load():
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    module._dev = None  # Or its own versions of these names would hide them.
+    module._dev = None  # The core alone, as without hug-dev.
     return module
 
 
@@ -159,10 +158,29 @@ class Copies(unittest.TestCase):
         added = {*PUBLIC, *OWNERS, *MODULES}
         own = {*core._CORE, *core._INTERFACES}
         self.assertEqual(set(core._DEV.split()), added - own)
-        self.assertEqual(own & added, set(_hug_dev.REPLACES) | (own & set(PUBLIC)))
+        self.assertFalse(own & {*OWNERS, *MODULES}, "two owners")
         self.assertLessEqual(own | added, set(dir(hug)))
         for name in sorted(own | added):
             self.assertIsNotNone(getattr(hug, name), name)
+
+    def test_the_core_lists_the_group_settings_of_hug_dev(self):
+        import inspect
+
+        from hug import _group, _registry
+
+        given = inspect.signature(_registry._settle).parameters
+        self.assertEqual(set(given) - {"group"}, set(_group._SETTINGS))
+        source = ast.parse((SOURCE / "_group.py").read_text("utf-8"))
+        typed = next(
+            node
+            for node in ast.walk(source)
+            if isinstance(node, ast.ClassDef) and node.name == "_More"
+        )
+        names = {n.target.id for n in typed.body if isinstance(n, ast.AnnAssign)}
+        self.assertEqual(names, set(_group._SETTINGS))
+        owned = {n for n, owner in _group._METHODS.items() if owner == "_hug_dev"}
+        defined = {n[6:] for n in vars(_registry) if n.startswith("group_")}
+        self.assertLessEqual(owned, defined)
 
     def test_one_copy_of_each_module(self):
         """hug-dev is reachable through hug alone, or a class would exist twice."""

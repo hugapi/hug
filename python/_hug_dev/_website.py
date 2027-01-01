@@ -101,6 +101,7 @@ def expand(binding):
 
 def routes(app, path, rows, hybrid):
     from ._lifespan import registered
+    from ._local_calls import function_checks
     from ._registry import _METHODS, bindings
 
     guard = any(
@@ -134,9 +135,9 @@ def routes(app, path, rows, hybrid):
             or b.group_checks
             or b.callbacks
             or getattr(fn, "__hug_effects__", None)
-            or getattr(fn, "__hug_checks__", None)
+            or function_checks(fn)
             or getattr(b.generate, "__hug_effects__", None)
-            or getattr(b.generate, "__hug_checks__", None)
+            or function_checks(b.generate)
         ):
             why = "guarded or runtime dependency"
         if b.static is False:

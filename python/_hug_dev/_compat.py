@@ -11,7 +11,7 @@ from urllib.parse import unquote, unquote_plus
 
 from ._local_calls import Request, call
 from ._projection import compile_result
-from ._registry import Group, _extend, _versions, bindings
+from ._registry import Group, _extend, _record, _versions, bindings
 from ._response import FileResponse, _download
 
 _starting = ContextVar("hug_starting", default=False)
@@ -63,11 +63,13 @@ def extend_api(*, prefix="", sub_command=None):
             )
         entries = [entry for m in modules for entry in bindings(m)]
         if sub_command is not None:
-            child = Group(name=sub_command, docs=False)
+            child = Group(docs=False)
             commands = [entry for entry in entries if entry.kind == "cli"]
             if not commands:
                 raise ValueError("sub_command requires at least one CLI command.")
-            child._add(commands)
+            group = Group(sub_command)
+            _record(group, commands)
+            child.include(group)
         _extend(
             namespace,
             [

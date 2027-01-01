@@ -17,12 +17,15 @@ from typing import (
     get_args,
     get_origin,
 )
-from weakref import WeakValueDictionary, ref
+from weakref import WeakSet, WeakValueDictionary, ref
+
+from hug._group import Entry, Group, Inclusion
 
 from ._argument import (
     Argument,
     Option,
     OptionPlan,
+    _claimed_cli,
     _declared_cli,
     _grouped_cli,
     settled,
@@ -226,6 +229,9 @@ class Registration:
     command_requires: frozenset[str] = field(default_factory=frozenset, repr=False)
     command_positional_collections: bool = False
     command_public_choices: tuple[str, ...] | None = None
+    # Settings that only one of the two command runners has.
+    command_rich: bool = False
+    command_elsewhere: tuple[str, ...] = ()
 
     @property
     def version_prefix(self):
@@ -276,9 +282,12 @@ class _RegistrationConflict(ValueError):
         self.method = method
 
 
-def bindings(module: ModuleType) -> tuple[Registration, ...]:
+def bindings(module: ModuleType | Group) -> tuple[Registration, ...]:
     """Return a snapshot without triggering module-level attribute hooks."""
-    entries = tuple(vars(module).get("__hug_bindings__", ()))
+    if isinstance(module, Group):
+        entries = tuple(_operations(module))
+    else:
+        entries = tuple(vars(module).get("__hug_bindings__", ()))
     if not any(entry.kind == "cli" for entry in entries):
         return entries
     from ._response import command_bindings
@@ -596,6 +605,9 @@ def _register(
     args=None,
     examples=None,
     deprecated=False,
+    command_shared=None,
+    command_rich=False,
+    command_elsewhere=(),
 ):
     if kind == "cli":
         if type(command_help_option) is not bool:
@@ -920,6 +932,12 @@ def _register(
         )
         if kind == "cli" and (group is not None or command_batch is not None):
             entry = _declared_command(function, entry, rename=name is not None)
+            entry = replace(
+                entry,
+                group_checks=(*checks, *entry.group_checks),
+                command_rich=command_rich,
+                command_elsewhere=command_elsewhere,
+            )
         entries = (
             [entry]
             if paths is None
@@ -977,9 +995,8 @@ def _register(
             if remember:
                 _declared_cli[id(target)] = target
         else:
-            group._add(entries)
             namespace.setdefault("__hug_group_entries__", []).extend(
-                group.__hug_bindings__[-len(entries) :]
+                _record(group, entries, command_shared)
             )
         if (
             providers
@@ -996,7 +1013,9 @@ def _register(
         if checks:
             from ._local_calls import add_checks
 
-            add_checks(function, checks)
+            # A command in a group has its check on the group's entry, where
+            # hug-cli reads it. The other interfaces here ask it as well.
+            add_checks(function, checks, entry=kind == "cli" and group is not None)
         if group is None and providers:
             _remember_providers(function, providers)
         return original
@@ -1464,533 +1483,671 @@ def _extend(namespace, additions):
             _registered_network[id(entry.function)] = entry.function
 
 
-class Group:
-    """Collect explicit declarations without publishing them in the module."""
+def group_settle(group, settings):
+    """Check the settings of hug-dev and keep them on the group."""
+    _settle(group, **settings)
 
-    def __init__(
-        self,
-        name=None,
-        *,
-        prefix="",
-        tags=(),
-        provide=None,
-        callback=None,
-        title="Hug",
-        version="1.0",
-        cli_help="",
-        require_command: bool | Literal["stderr"] = False,
-        suggest_commands: bool = True,
-        completion: bool = True,
-        reflow: bool = False,
-        epilog: str | None = None,
-        markup: _Markup | None = None,
-        cli_stdout="stderr",
-        cli_result=None,
-        finish: Callable | None = None,
-        docs=True,
-        openapi_url="/openapi.json",
-        validation_status=UNSET,
-        max_body_size=UNSET,
-        docs_url="/docs",
-        redoc_url="/redoc",
-        root="swagger",
-        not_found="swagger",
-        requires=None,
-        auto_head=False,
-        schemas=None,
-        webhooks=None,
-        openapi_extra=None,
-    ):
-        if cli_stdout not in ("stderr", "inherit") or not isinstance(cli_help, str):
-            raise ValueError(
-                "Use text for cli_help and 'inherit' or 'stderr' for cli_stdout."
-            )
-        _validate_help(cli_help, epilog, markup)
-        self.epilog = epilog
-        self.markup = markup
-        if type(reflow) is not bool:
-            raise TypeError("Use a boolean for reflow.")
-        self.reflow = reflow
-        if type(require_command) is not bool and require_command != "stderr":
-            raise TypeError("Use True, False or 'stderr' for require_command.")
-        if type(suggest_commands) is not bool or type(completion) is not bool:
-            raise TypeError("Use booleans for suggest_commands and completion.")
-        self.require_command = require_command
-        self.suggest_commands = suggest_commands
-        self.completion = completion
-        self.cli_help = cli_help
-        self.cli_stdout = cli_stdout
-        if cli_result not in (None, "data", "status", "silent", "stdout"):
-            raise ValueError("Use cli_result='data', 'status', 'silent' or 'stdout'.")
-        self.cli_result = cli_result
-        if finish is not None:
-            try:
-                inspect.signature(finish).bind(None)
-            except (TypeError, ValueError):
-                raise TypeError(
-                    "Use finish= with a callable accepting one result."
-                ) from None
-        self.finish = finish
-        self.name = _word(name) if name is not None else ""
-        self.prefix = _prefix(prefix)
-        self.tags = _tags(tags)
-        self.provide = dict(provide or {})
-        if any(
-            not k.startswith("_") or not callable(v) for k, v in self.provide.items()
-        ):
-            raise ValueError("Bind providers to private parameters such as _actor.")
-        if callback is not None and not callable(callback):
-            raise TypeError("Use a callable group callback.")
-        self.callbacks = (callback,) if callback is not None else ()
-        self.group_checks = ()
-        if requires is not None:
-            from .authentication import _group_checks
 
-            self.group_checks = _group_checks(requires)
-        if type(auto_head) is not bool:
-            raise TypeError("Use auto_head=True or False.")
-        self._inherit_status = validation_status is UNSET
-        self._inherit_limit = max_body_size is UNSET
-        if self._inherit_status:
-            validation_status = 400
-        if self._inherit_limit:
-            max_body_size = 65536
-        if type(validation_status) is not int or validation_status not in (400, 422):
-            raise ValueError("Use validation_status=400 or 422.")
-        self.validation_status = validation_status
-        if type(max_body_size) is not int or not 1 <= max_body_size <= 64 * 1024**2:
-            raise ValueError("Use a max_body_size from 1 byte to 64 MiB.")
-        self.max_body_size = max_body_size
-        self.auto_head = auto_head
-        self.title, self.version = title, version
-        self.__hug_openapi__ = {
-            "schemas": _schemas(schemas),
-            "webhooks": _public_metadata(webhooks),
-            "extra": _extensions(openapi_extra),
+def _settle(
+    group,
+    *,
+    prefix="",
+    provide=None,
+    callback=None,
+    title="Hug",
+    cli_help="",
+    require_command=False,
+    suggest_commands=True,
+    completion=True,
+    reflow=False,
+    epilog=None,
+    markup=None,
+    cli_stdout="stderr",
+    cli_result=None,
+    finish=None,
+    docs=True,
+    openapi_url="/openapi.json",
+    validation_status=UNSET,
+    max_body_size=UNSET,
+    docs_url="/docs",
+    redoc_url="/redoc",
+    root="swagger",
+    not_found="swagger",
+    auto_head=False,
+    schemas=None,
+    webhooks=None,
+    openapi_extra=None,
+):
+    if cli_stdout not in ("stderr", "inherit") or not isinstance(cli_help, str):
+        raise ValueError(
+            "Use text for cli_help and 'inherit' or 'stderr' for cli_stdout."
+        )
+    _validate_help(cli_help, epilog, markup)
+    group.epilog = epilog
+    group.markup = markup
+    if type(reflow) is not bool:
+        raise TypeError("Use a boolean for reflow.")
+    group.reflow = reflow
+    if type(require_command) is not bool and require_command != "stderr":
+        raise TypeError("Use True, False or 'stderr' for require_command.")
+    if type(suggest_commands) is not bool or type(completion) is not bool:
+        raise TypeError("Use booleans for suggest_commands and completion.")
+    group.require_command = require_command
+    group.suggest_commands = suggest_commands
+    group.completion = completion
+    group.cli_help = cli_help
+    group.cli_stdout = cli_stdout
+    if cli_result not in (None, "data", "status", "silent", "stdout"):
+        raise ValueError("Use cli_result='data', 'status', 'silent' or 'stdout'.")
+    group.cli_result = cli_result
+    if finish is not None:
+        try:
+            inspect.signature(finish).bind(None)
+        except (TypeError, ValueError):
+            raise TypeError(
+                "Use finish= with a callable accepting one result."
+            ) from None
+    group.finish = finish
+    group.prefix = _prefix(prefix)
+    group.provide = dict(provide or {})
+    if any(not k.startswith("_") or not callable(v) for k, v in group.provide.items()):
+        raise ValueError("Bind providers to private parameters such as _actor.")
+    if callback is not None and not callable(callback):
+        raise TypeError("Use a callable group callback.")
+    group.callbacks = (callback,) if callback is not None else ()
+    if type(auto_head) is not bool:
+        raise TypeError("Use auto_head=True or False.")
+    group._inherit_status = validation_status is UNSET
+    group._inherit_limit = max_body_size is UNSET
+    if group._inherit_status:
+        validation_status = 400
+    if group._inherit_limit:
+        max_body_size = 65536
+    if type(validation_status) is not int or validation_status not in (400, 422):
+        raise ValueError("Use validation_status=400 or 422.")
+    group.validation_status = validation_status
+    if type(max_body_size) is not int or not 1 <= max_body_size <= 64 * 1024**2:
+        raise ValueError("Use a max_body_size from 1 byte to 64 MiB.")
+    group.max_body_size = max_body_size
+    group.auto_head = auto_head
+    group.title = title
+    group.__hug_openapi__ = {
+        "schemas": _schemas(schemas),
+        "webhooks": _public_metadata(webhooks),
+        "extra": _extensions(openapi_extra),
+    }
+    group.__hug_docs__ = (
+        {
+            "title": title,
+            "version": group.version or "1.0",
+            "openapi_url": openapi_url,
+            "docs_url": docs_url,
+            "redoc_url": redoc_url,
+            "root": root,
+            "not_found": not_found,
+            **group.__hug_openapi__,
         }
-        self.__hug_docs__ = (
-            {
-                "title": title,
-                "version": version,
-                "openapi_url": openapi_url,
-                "docs_url": docs_url,
-                "redoc_url": redoc_url,
-                "root": root,
-                "not_found": not_found,
-                **self.__hug_openapi__,
-            }
-            if docs
-            else None
-        )
-        self.__hug_bindings__ = []
-        self._sealed = False
+        if docs
+        else None
+    )
+    group._flat = []
+    group._flat_size = 0
 
-    def openapi(self) -> dict:
-        """Return a fresh document, including unpublished groups."""
-        from ._openapi import openapi
 
-        return openapi(self)
-
-    def lifespan(self, function: _F) -> _F:
-        """Run this resource around HTTP sessions of the group and its parents."""
-        from ._lifespan import register
-
-        if self._sealed:
-            raise ValueError("Declare lifespans before including or mounting a group.")
-        return register(function, vars(self))
-
-    def _section(self):
+def _section(group):
+    """How help presents a group."""
+    if isinstance(group, CLI):
         return _CommandSection(
-            self.cli_help, epilog=self.epilog, markup=self.markup, reflow=self.reflow
+            help=group.cli_help or group.description,
+            epilog=group.epilog,
+            markup=group.markup,
+            reflow=group.reflow,
+            summary=group.short_help,
+            hidden=group.hidden,
+            options_metavar=group.options_metavar,
+            panel=group.panel,
+            deprecated=group.deprecated,
         )
+    return _CommandSection(
+        group.cli_help or group.description,
+        epilog=group.epilog,
+        markup=group.markup,
+        reflow=group.reflow,
+    )
 
-    def _add(self, entries, prefix="", name="", section=None):
-        if self._sealed:
+
+def _joined(label, name):
+    return f"{label} {name}" if label else name
+
+
+def _at(group, entry, label="", prefix="", inside=False):
+    """What a group adds to an operation inside it, seen from around the group."""
+    if entry.kind != "cli":
+        path = prefix + group.prefix
+        return replace(
+            entry,
+            grouped=True,
+            name=path if path and entry.name == "/" else path + entry.name,
+            validation_status=group.validation_status
+            if entry.inherit_status
+            else entry.validation_status,
+            inherit_status=entry.inherit_status and group._inherit_status,
+            max_body_size=group.max_body_size
+            if entry.inherit_limit and entry.http_kind in ("post", "put", "patch")
+            else entry.max_body_size,
+            inherit_limit=entry.inherit_limit and group._inherit_limit,
+            auto_head=True
+            if entry.kind == "get" and group.auto_head and entry.auto_head is None
+            else entry.auto_head,
+            provide=MappingProxyType({**group.provide, **entry.provide}),
+        )
+    from ._signatures import forward_signature, shape
+
+    section = _section(group)
+    for key, option in entry.command_options.items():
+        if isinstance(option, OptionPlan):
+            option.check_group(key)
+    # Built-ins may not expose a Python signature. Resolved
+    # annotations are checked again when the group builds its plan.
+    if inspect.isfunction(entry.function):
+        for param in forward_signature(entry.function).parameters.values():
+            if get_origin(param.annotation) is Annotated:
+                for marker in map(settled, get_args(param.annotation)[1:]):
+                    if isinstance(marker, OptionPlan):
+                        marker.check_group(param.name)
+    if entry.command_result is None and entry.output is None and group.cli_result:
+        entry = replace(
+            entry,
+            command_result=group.cli_result,
+            result_origin=f"group {group.name or group.title!r} cli_result={group.cli_result!r}",
+        )
+    if entry.command_result == "status":
+        _check_status(
+            entry,
+            shape(entry.function).return_annotation,
+            entry.result_origin,
+        )
+    # A request provider cannot establish a command's identity.
+    # A private default must never stand in for that decision.
+    unbound = group.provide.keys() - entry.provide.keys()
+    if unbound:
+        parameters = inspect.signature(entry.function).parameters
+        missing = sorted(unbound.intersection(parameters))
+        if missing:
             raise ValueError(
-                "Declare all operations before including or mounting a group."
+                f"Command {entry.name!r} needs explicit CLI provide= "
+                f"for {', '.join(missing)}. Group providers are HTTP-only."
             )
-        additions = []
-        command = " ".join(filter(None, (self.name, name)))
-        sections = ((self._section(),) if self.name else ()) + (
-            (section or _CommandSection(),) if name else ()
-        )
-        for entry in entries:
-            if entry.kind == "cli":
-                from ._signatures import forward_signature, shape
 
-                for key, option in entry.command_options.items():
-                    if isinstance(option, OptionPlan):
-                        option.check_group(key)
-                # Built-ins may not expose a Python signature. Resolved
-                # annotations are checked again when the group builds its plan.
-                if inspect.isfunction(entry.function):
-                    for param in forward_signature(entry.function).parameters.values():
-                        if get_origin(param.annotation) is Annotated:
-                            for marker in map(settled, get_args(param.annotation)[1:]):
-                                if isinstance(marker, OptionPlan):
-                                    marker.check_group(param.name)
-                if (
-                    entry.command_result is None
-                    and entry.output is None
-                    and self.cli_result
-                ):
-                    entry = replace(
-                        entry,
-                        command_result=self.cli_result,
-                        result_origin=f"group {self.name or self.title!r} cli_result={self.cli_result!r}",
-                    )
-                if entry.command_result == "status":
-                    _check_status(
-                        entry,
-                        shape(entry.function).return_annotation,
-                        entry.result_origin,
-                    )
-                # A request provider cannot establish a command's identity.
-                # A private default must never stand in for that decision.
-                unbound = self.provide.keys() - entry.provide.keys()
-                if unbound:
-                    parameters = inspect.signature(entry.function).parameters
-                    missing = sorted(unbound.intersection(parameters))
-                    if missing:
-                        raise ValueError(
-                            f"Command {entry.name!r} needs explicit CLI provide= "
-                            f"for {', '.join(missing)}. Group providers are HTTP-only."
-                        )
+    prefix_env = entry.command_env_prefix
+    if prefix_env is None and isinstance(group, CLI) and group.env_prefix:
+        suffix = _joined(label, entry.name).replace(" ", "_").replace("-", "_").upper()
+        prefix_env = f"{group.env_prefix}_{suffix}"
+        _validate_env_prefix(prefix_env)
+    scope = -1 - len(entry.name.split())
+    return replace(
+        entry,
+        grouped=True,
+        command_env_prefix=prefix_env,
+        # Loaders may be declared above this registration. Recheck
+        # group requirements on the final expanded command plan.
+        command_requires=entry.command_requires.union(unbound),
+        name=_joined(label, entry.name),
+        command_sections=((section,) if label else ()) + entry.command_sections,
+        command_hidden=entry.command_hidden
+        or (inside and not label and section.hidden),
+        command_markup=entry.command_markup or group.markup,
+        command_options_metavar=entry.command_options_metavar
+        or (group.options_metavar if isinstance(group, CLI) else None),
+        command_reflow=entry.command_reflow or group.reflow,
+        aliases=tuple(_joined(label, alias) for alias in entry.aliases),
+        callbacks=group.callbacks + entry.callbacks,
+        callback_scopes=(scope,) * len(group.callbacks) + entry.callback_scopes,
+        finishers=entry.finishers
+        + (((scope, group.finish),) if group.finish is not None else ()),
+    )
 
-                def nested(label):
-                    return f"{command} {label}" if command else label
 
-                prefix_env = entry.command_env_prefix
-                if prefix_env is None and isinstance(self, CLI) and self.env_prefix:
-                    suffix = (
-                        nested(entry.name).replace(" ", "_").replace("-", "_").upper()
-                    )
-                    prefix_env = f"{self.env_prefix}_{suffix}"
-                    _validate_env_prefix(prefix_env)
-                scope = -1 - len(entry.name.split()) - bool(name)
-                entry = replace(
-                    entry,
-                    grouped=True,
-                    command_env_prefix=prefix_env,
-                    # Loaders may be declared above this registration. Recheck
-                    # group requirements on the final expanded command plan.
-                    command_requires=entry.command_requires.union(unbound),
-                    group_checks=self.group_checks + entry.group_checks,
-                    name=nested(entry.name),
-                    command_sections=sections + entry.command_sections,
-                    command_hidden=entry.command_hidden
-                    or bool(section and not name and section.hidden),
-                    command_markup=entry.command_markup or self.markup,
-                    command_options_metavar=entry.command_options_metavar
-                    or (self.options_metavar if isinstance(self, CLI) else None),
-                    command_reflow=entry.command_reflow or self.reflow,
-                    aliases=tuple(map(nested, entry.aliases)),
-                    callbacks=self.callbacks + entry.callbacks,
-                    callback_scopes=(scope,) * len(self.callbacks)
-                    + entry.callback_scopes,
-                    finishers=entry.finishers
-                    + (((scope, self.finish),) if self.finish is not None else ()),
-                )
-            else:
-                path = self.prefix + prefix
-                entry = replace(
-                    entry,
-                    grouped=True,
-                    name=path if path and entry.name == "/" else path + entry.name,
-                    tags=self.tags + entry.tags,
-                    group_checks=self.group_checks + entry.group_checks,
-                    validation_status=self.validation_status
-                    if entry.inherit_status
-                    else entry.validation_status,
-                    inherit_status=entry.inherit_status and self._inherit_status,
-                    max_body_size=self.max_body_size
-                    if entry.inherit_limit
-                    and entry.http_kind in ("post", "put", "patch")
-                    else entry.max_body_size,
-                    inherit_limit=entry.inherit_limit and self._inherit_limit,
-                    auto_head=True
-                    if entry.kind == "get"
-                    and self.auto_head
-                    and entry.auto_head is None
-                    else entry.auto_head,
-                    provide=MappingProxyType({**self.provide, **entry.provide}),
-                )
-            additions.append(entry)
-        _extend(vars(self), additions)
-        for registered in additions:
-            target = getattr(registered.function, "__func__", registered.function)
-            if (
-                registered.kind == "cli"
-                and inspect.isfunction(target)
-                and (
-                    registered.defaults
-                    or registered.output is not None
-                    or registered.command_result
-                    or registered.command_options
-                    or registered.command_requires
-                    or registered.command_version
-                    or registered.command_panel
-                    or registered.command_env_prefix
-                    or registered.command_hidden
-                    or registered.command_show_extra
-                    or registered.command_help is not None
-                    or not registered.command_help_option
-                    or registered.command_short_help is not None
-                    or registered.command_epilog
-                    or registered.command_markup
-                    or registered.command_reflow
-                    or registered.deprecated
-                    or registered.aliases
-                    or registered.provide
-                    or registered.callbacks
-                    or registered.finishers
-                    or registered.group_checks
-                )
-            ):
-                _grouped_cli[id(target)] = target
-            if (
-                registered.callbacks or registered.finishers or registered.group_checks
-            ) and inspect.isfunction(target):
-                target.__hug_protected__ = True
-            if registered.provide:
-                _remember_providers(target, registered.provide)
-                if registered.kind == "cli":
-                    previous = getattr(target, "__hug_cli_providers__", frozenset())
-                    target.__hug_cli_providers__ = previous.union(registered.provide)
+def _operation_in(group, entry, label=""):
+    """The complete operation of one core entry, as this group offers it."""
+    found = entry.record or _recorded(entry)
+    around = [(group, label, ""), *((i.group, i.name, i.prefix) for i in entry.within)]
+    for at, (owner, name, prefix) in reversed(list(enumerate(around))):
+        found = _at(owner, found, name, prefix, inside=at > 0)
+        if at and "http" in entry.within[at - 1].hidden and found.kind == "cli":
+            # Its routes stay behind, and what they withhold from a result does not.
+            from ._response import command_bindings
 
-    def include(self, group, *commands, prefix="", name=None, http=True, cli=True):
-        """Include one group or explicitly selected @hug.cli functions."""
-        if commands or inspect.isfunction(group):
-            if prefix or http is not True or cli is not True:
-                raise ValueError("Use name= only when including command functions.")
-            entries = []
-            for function in (group, *commands):
-                if not inspect.isfunction(function):
-                    raise TypeError("Include one group or @hug.cli functions.")
-                entries.append(_declared_command(function))
-            self._add(entries, name=_word(name) if name is not None else "")
-            return
-        if group is self:
-            raise ValueError("A group cannot include itself.")
-        selected = _selected(group, http, cli)
+            routes = [e for e in _operations(owner) if e.function is found.function]
+            found = command_bindings([found, *(e for e in routes if e.http)])[0]
+    return replace(found, group_checks=entry.requires, tags=entry.tags)
+
+
+def _recorded(entry):
+    """A command that came from group.add and not from a method of hug-dev."""
+    line = getattr(getattr(entry.function, "__code__", None), "co_firstlineno", 0)
+    return Registration("cli", entry.name, entry.function, None, {}, None, line)
+
+
+def _operations(group):
+    """Every operation in a group and the groups inside, in order of declaration.
+
+    The core keeps the one record of what a group holds. This list follows it.
+    """
+    if group._flat_size != (size := group._size()):
+        _one_group_each(group.entries("cli"))
+        found = [
+            _operation_in(group, entry)
+            for entry in group.entries()
+            if entry.record or entry.interface == "cli"
+        ]
+        checked = {}
+        _extend(checked, found)
+        _mark(found)
+        group._flat, group._flat_size = checked.get("__hug_bindings__", []), size
+    return group._flat
+
+
+def _one_group_each(entries):
+    """Two groups under one name would hide what the other one says and checks."""
+    known = {}
+    for entry in entries:
+        for depth, inner in enumerate(entry.groups, 1):
+            path = entry.path[:depth]
+            if known.setdefault(path, inner) is not inner:
+                raise ValueError(f"{' '.join(path)}: two of these have the same name.")
+
+
+def _append(group, entries, place):
+    """Check new operations against the others, and only then record them."""
+    found = _operations(group)
+    additions = [_operation_in(group, entry) for entry in entries]
+    checked = {"__hug_bindings__": found}
+    _extend(checked, additions)
+    try:
+        place()
+    except BaseException:
+        del found[len(found) - len(additions) :]
+        raise
+    group._flat_size = group._size()
+    _mark(additions)
+    _protect_all(additions, _outward(group))
+    return additions
+
+
+def _outward(group):
+    """The groups around this one, at any distance."""
+    seen, todo = {}, list(group._around)
+    while todo:
+        outer = todo.pop()
+        if id(outer) not in seen:
+            seen[id(outer)] = outer
+            todo.extend(outer._around)
+    return seen.values()
+
+
+def _protect_all(entries, groups):
+    """A group further out adds its policy before anything asks it for operations."""
+    setup = any(group.callbacks or group.finish is not None for group in groups)
+    guard = any(group.requires for group in groups)
+    for entry in entries:
+        if setup:
+            _protect(entry.function)
+        if guard:
+            _protect(entry.function, guard=True)
+
+
+def _protect(function, *, guard=False):
+    """Mark a function that only its group may offer.
+
+    The core refuses the first mark. A check alone belongs to the group's entry,
+    so the core lets the function be used elsewhere, as it does without hug-dev.
+    """
+    target = getattr(function, "__func__", function)
+    if inspect.isfunction(target):
+        if guard:
+            target._hug_guarded = True
+        else:
+            target.__hug_protected__ = True
+
+
+def protected(function):
+    return bool(
+        getattr(function, "__hug_protected__", False)
+        or getattr(function, "_hug_guarded", False)
+    )
+
+
+def _mark(additions):
+    """Other ways to offer a function refuse one whose policy they would lose."""
+    for registered in additions:
+        target = getattr(registered.function, "__func__", registered.function)
         if (
-            not self._sealed
-            and cli
-            and group.callbacks
-            and not any(entry.kind == "cli" for entry in selected)
+            registered.kind == "cli"
+            and inspect.isfunction(target)
+            and (
+                registered.defaults
+                or registered.output is not None
+                or registered.command_result
+                or registered.command_options
+                or registered.command_requires
+                or registered.command_version
+                or registered.command_panel
+                or registered.command_env_prefix
+                or registered.command_hidden
+                or registered.command_show_extra
+                or registered.command_help is not None
+                or not registered.command_help_option
+                or registered.command_short_help is not None
+                or registered.command_epilog
+                or registered.command_markup
+                or registered.command_reflow
+                or registered.deprecated
+                or registered.aliases
+                or registered.provide
+                or registered.callbacks
+                or registered.finishers
+                or registered.group_checks
+            )
         ):
-            from warnings import warn
-
-            warn(
-                "This group has no commands to run its callback in the parent. "
-                "Register commands before including the group.",
-                stacklevel=2,
-            )
-        self._add(
-            selected,
-            _prefix(prefix),
-            _word(name) if name is not None else "",
-            group._section() if not group.name else None,
-        )
-        if any(entry.http for entry in selected):
-            from ._lifespan import include
-
-            include(vars(self), group)
-        group._sealed = True
-
-    def route(
-        self,
-        method: str,
-        path: str | tuple[str, ...] | None = None,
-        include: _Include | None = None,
-        **options: Unpack[_Operation],
-    ) -> Callable[[_F], _F]:
-        return _operation(self, method, path, include, options)
-
-    def _register_functions(
-        self, functions, caller, *, named_only=False, publish=False
-    ):
-        batch = []
-        namespace = caller.f_globals
-        collect = _register(
-            "cli", None, command_batch=(batch, namespace, caller.f_lineno)
-        )
-        for function in functions:
-            if inspect.ismethod(function) or not inspect.isfunction(
-                inspect.unwrap(function)
-            ):
-                raise TypeError(
-                    "Pass Python functions to app.cli. Adapt bound methods with a function."
-                )
-            if named_only and function.__name__ in ("", "<lambda>"):
-                continue
-            collect(function)
-        if batch:
-            if publish:
-                # Check module conflicts before _add remembers command policies.
-                _extend(
-                    {"__hug_bindings__": list(namespace.get("__hug_bindings__", ()))},
-                    batch,
-                )
-            self._add(batch)
-            namespace.setdefault("__hug_group_entries__", []).extend(
-                self.__hug_bindings__[-len(batch) :]
-            )
-
-    def cli(
-        self,
-        name=None,
-        *functions,
-        defaults=None,
-        options=None,
-        panel: str | None = None,
-        help: str | None = None,
-        help_option: bool = True,
-        short_help: str | None = None,
-        options_metavar: str | None = None,
-        epilog: str | None = None,
-        markup: _Markup | None = None,
-        deprecated: bool = False,
-        env_prefix: str | None = None,
-        hidden: bool = False,
-        show_extra: bool | str = False,
-        result=None,
-        output=None,
-        aliases=(),
-        callback=None,
-        provide=None,
-        requires=None,
-    ):
-        """Decorate one command or register plain functions together atomically."""
-        if functions or callable(name):
+            _grouped_cli[id(target)] = target
             if (
-                any(
-                    value is not None
-                    for value in (
-                        defaults,
-                        options,
-                        panel,
-                        help,
-                        short_help,
-                        epilog,
-                        options_metavar,
-                        markup,
-                        result,
-                        output,
-                        callback,
-                        provide,
-                        requires,
-                    )
-                )
-                or env_prefix is not None
-                or help_option is not True
-                or show_extra is not False
-                or hidden is not False
-                or deprecated is not False
-                or aliases
+                registered.command_rich
+                or registered.command_requires
+                or registered.command_env_prefix
+                or registered.provide
+                or registered.callbacks
+                or registered.finishers
             ):
-                raise TypeError(
-                    "Use app.cli(...)(function) for command-specific options."
-                )
-            self._register_functions((name, *functions), sys._getframe(1))
-            return name if not functions else None
-        return _register(
-            "cli",
-            name,
-            requires=requires,
-            group=self,
-            provide=provide,
-            defaults=defaults,
-            command_options=options,
-            command_panel=panel,
-            command_help=help,
-            command_help_option=help_option,
-            command_short_help=short_help,
-            command_env_prefix=env_prefix,
-            command_hidden=hidden,
-            command_show_extra=show_extra,
-            command_options_metavar=options_metavar,
-            command_epilog=epilog,
-            command_markup=markup,
-            deprecated=deprecated,
-            command_result=result,
-            output=output,
-            aliases=aliases,
-            callback=callback,
+                _claimed_cli[id(target)] = target
+        if registered.callbacks or registered.finishers:
+            _protect(target)
+        if registered.group_checks:
+            _protect(target, guard=True)
+        if registered.provide:
+            _remember_providers(target, registered.provide)
+            if registered.kind == "cli":
+                previous = getattr(target, "__hug_cli_providers__", frozenset())
+                target.__hug_cli_providers__ = previous.union(registered.provide)
+
+
+def _record(group, entries, settings=None):
+    """Add complete operations to the core's record of this group."""
+    group._open()
+    added = []
+    for entry in entries:
+        interface = "http" if entry.http else entry.kind
+        # A path can have several methods.
+        name = f"{entry.kind} {entry.name}" if entry.http else entry.name
+        added.append(
+            Entry(
+                interface,
+                name,
+                entry.function,
+                settings or {},
+                entry.group_checks,
+                entry.tags,
+                replace(entry, group_checks=(), tags=()),
+            )
         )
 
-    def main(self, argv=None):
-        """Use as a standard console script entry point."""
-        from ._commands import main
+    def place():
+        for item in added:
+            group.add(
+                item.interface,
+                item.name,
+                item.function,
+                item.settings,
+                requires=item.requires,
+                tags=item.tags,
+                record=item.record,
+            )
 
-        return main(self, argv)
+    return _append(group, [group._own(entry) for entry in added], place)
 
-    def get(
-        self,
-        path: str | tuple[str, ...] | None = None,
-        include: _Include | None = None,
-        **options: Unpack[_Operation],
-    ) -> Callable[[_F], _F]:
-        return self.route("get", path, include, **options)
 
-    def post(
-        self,
-        path: str | tuple[str, ...] | None = None,
-        include: _Include | None = None,
-        **options: Unpack[_Operation],
-    ) -> Callable[[_F], _F]:
-        return self.route("post", path, include, **options)
+def group_include(group, inclusion):
+    """Check everything in a group before it joins another one."""
+    _prefix(inclusion.prefix)
+    _operations(inclusion.group)
+    found = [e for e in group._included(inclusion) if e.record or e.interface == "cli"]
+    _one_group_each(group.entries("cli") + [e for e in found if e.interface == "cli"])
+    checked = {"__hug_bindings__": list(_operations(group))}
+    additions = [_operation_in(group, entry) for entry in found]
+    _extend(checked, additions)
+    _mark(additions)
+    _protect_all(additions, [group, *_outward(group)])
 
-    def put(
-        self,
-        path: str | tuple[str, ...] | None = None,
-        include: _Include | None = None,
-        **options: Unpack[_Operation],
-    ) -> Callable[[_F], _F]:
-        return self.route("put", path, include, **options)
 
-    def patch(
-        self,
-        path: str | tuple[str, ...] | None = None,
-        include: _Include | None = None,
-        **options: Unpack[_Operation],
-    ) -> Callable[[_F], _F]:
-        return self.route("patch", path, include, **options)
+# Groups made here for functions that were included under one name.
+_collected = WeakSet()
 
-    def delete(
-        self,
-        path: str | tuple[str, ...] | None = None,
-        include: _Include | None = None,
-        **options: Unpack[_Operation],
-    ) -> Callable[[_F], _F]:
-        return self.route("delete", path, include, **options)
 
-    def head(
-        self,
-        path: str | tuple[str, ...] | None = None,
-        include: _Include | None = None,
-        **options: Unpack[_Operation],
-    ) -> Callable[[_F], _F]:
-        return self.route("head", path, include, **options)
+def group_functions(group, functions, name=None):
+    """Include functions that @hug.cli declared, under a name or without."""
+    entries = []
+    for function in functions:
+        if not inspect.isfunction(function):
+            raise TypeError("Include one group or @hug.cli functions.")
+        entries.append(_declared_command(function))
+    if name is None:
+        _record(group, entries)
+        return
+    inner = Group(name)
+    _record(inner, entries)
+    for item in group._items:
+        if getattr(item, "group", None) in _collected and item.name == name:
+            group_include(group, Inclusion(inner, name, (), ""))
+            _record(item.group, entries)
+            return
+    group.include(inner)
+    _collected.add(inner)
 
-    def options(
-        self,
-        path: str | tuple[str, ...] | None = None,
-        include: _Include | None = None,
-        **options: Unpack[_Operation],
-    ) -> Callable[[_F], _F]:
-        return self.route("options", path, include, **options)
 
-    def stream(
-        self,
-        path: str,
-        include: _Include | None = None,
-        *,
-        format: _StreamFormat = "ndjson",
-        method: Literal["GET", "POST"] = "GET",
-        **options: Unpack[_StreamOptions],
-    ) -> Callable[[_F], _F]:
-        return _stream(self, path, include, format, method, options)
+def group_openapi(group) -> dict:
+    """Return a fresh document, including unpublished groups."""
+    from ._openapi import openapi
+
+    return openapi(group)
+
+
+def group_lifespan(group, function: _F) -> _F:
+    """Run this resource around HTTP sessions of the group and its parents."""
+    from ._lifespan import register
+
+    group._open()
+    return register(function, vars(group))
+
+
+def group_route(
+    group,
+    method: str,
+    path: str | tuple[str, ...] | None = None,
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
+) -> Callable[[_F], _F]:
+    return _operation(group, method, path, include, options)
+
+
+def group_get(
+    group,
+    path: str | tuple[str, ...] | None = None,
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
+) -> Callable[[_F], _F]:
+    return _operation(group, "get", path, include, options)
+
+
+def group_post(
+    group,
+    path: str | tuple[str, ...] | None = None,
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
+) -> Callable[[_F], _F]:
+    return _operation(group, "post", path, include, options)
+
+
+def group_put(
+    group,
+    path: str | tuple[str, ...] | None = None,
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
+) -> Callable[[_F], _F]:
+    return _operation(group, "put", path, include, options)
+
+
+def group_patch(
+    group,
+    path: str | tuple[str, ...] | None = None,
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
+) -> Callable[[_F], _F]:
+    return _operation(group, "patch", path, include, options)
+
+
+def group_delete(
+    group,
+    path: str | tuple[str, ...] | None = None,
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
+) -> Callable[[_F], _F]:
+    return _operation(group, "delete", path, include, options)
+
+
+def group_head(
+    group,
+    path: str | tuple[str, ...] | None = None,
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
+) -> Callable[[_F], _F]:
+    return _operation(group, "head", path, include, options)
+
+
+def group_options(
+    group,
+    path: str | tuple[str, ...] | None = None,
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
+) -> Callable[[_F], _F]:
+    return _operation(group, "options", path, include, options)
+
+
+def group_stream(
+    group,
+    path: str,
+    include: _Include | None = None,
+    *,
+    format: _StreamFormat = "ndjson",
+    method: Literal["GET", "POST"] = "GET",
+    **options: Unpack[_StreamOptions],
+) -> Callable[[_F], _F]:
+    return _stream(group, path, include, format, method, options)
+
+
+def _caller():
+    """The frame outside Hug that declares something."""
+    frame = sys._getframe(1)
+    while frame.f_globals.get("__name__", "").startswith(("hug.", "_hug_cli")):
+        frame = frame.f_back
+    return frame
+
+
+def _register_functions(group, functions, caller, *, named_only=False, publish=False):
+    batch = []
+    namespace = caller.f_globals
+    collect = _register("cli", None, command_batch=(batch, namespace, caller.f_lineno))
+    for function in functions:
+        if inspect.ismethod(function) or not inspect.isfunction(
+            inspect.unwrap(function)
+        ):
+            raise TypeError(
+                "Pass Python functions to app.cli. Adapt bound methods with a function."
+            )
+        if named_only and function.__name__ in ("", "<lambda>"):
+            continue
+        collect(function)
+    if batch:
+        if publish:
+            # Check module conflicts before _add remembers command policies.
+            _extend(
+                {"__hug_bindings__": list(namespace.get("__hug_bindings__", ()))},
+                batch,
+            )
+        namespace.setdefault("__hug_group_entries__", []).extend(_record(group, batch))
+
+
+# What group.cli takes here and not with hug-cli alone.
+_COMMAND = {
+    "defaults": "defaults",
+    "panel": "command_panel",
+    "help_option": "command_help_option",
+    "short_help": "command_short_help",
+    "options_metavar": "command_options_metavar",
+    "epilog": "command_epilog",
+    "markup": "command_markup",
+    "deprecated": "deprecated",
+    "env_prefix": "command_env_prefix",
+    "hidden": "command_hidden",
+    "show_extra": "command_show_extra",
+    "output": "output",
+    "aliases": "aliases",
+    "callback": "callback",
+    "provide": "provide",
+}
+
+
+def group_cli(group, name=None, functions=(), *, requires=None, settings):
+    """Record commands for both runners. hug-cli has checked the settings it has."""
+    if functions or callable(name):
+        if requires is not None or settings:
+            raise TypeError("Use app.cli(...)(function) for command-specific options.")
+        _register_functions(group, (name, *functions), _caller())
+        return name if not functions else None
+    here = {key: value for key, value in settings.items() if key in _COMMAND}
+    options = settings.get("options")
+    extended = isinstance(options, Mapping) and any(
+        getattr(option, "more", None) for option in options.values()
+    )
+    shared = {key: value for key, value in settings.items() if key not in _COMMAND}
+    given = {_COMMAND[key]: value for key, value in here.items()}
+    other = dict(shared)
+    text = other.pop("description", None)
+    if isinstance(other.get("help"), str):
+        text = other.pop("help")
+    result = other.pop("result", None)
+    if result in ("data", "stdout"):
+        here["result"] = shared.pop("result")
+    return _register(
+        "cli",
+        name,
+        group=group,
+        requires=requires,
+        command_help=text,
+        command_result=None if result == "print" else result,
+        command_options=other.pop("options", None),
+        command_version=other.pop("version", None),
+        command_shared=shared,
+        command_rich=bool(here) or extended,
+        command_elsewhere=tuple(other),
+        **given,
+    )
+
+
+def group_rich(group):
+    """Whether this needs the runner of hug-dev, or hug-cli has everything."""
+    from ._rules import raw
+
+    _operations(group)  # A name taken twice is a mistake for both runners.
+    groups, rich = [group], False
+    for entry in group.entries("cli"):
+        groups += (item.group for item in entry.within)
+        function = raw(entry.function)
+        rich |= entry.record is not None and entry.record.command_rich
+        rich |= any(
+            known.get(id(function)) is function
+            for known in (_declared_cli, _registered_network)
+        )
+    return rich or any(isinstance(item, CLI) or item._settings for item in groups)
 
 
 def _prefix(value):
@@ -2051,7 +2208,7 @@ class CLI(Group):
         self.options_metavar = options_metavar
         self.default = default
         super().__init__(
-            name,
+            "" if name is None else name,
             callback=callback,
             cli_help=cli_help,
             require_command=require_command,
@@ -2099,20 +2256,20 @@ class CLI(Group):
                 "Publish plain functions only. Mount the original group to preserve its policy."
             )
         app = cls()
-        app._register_functions(functions, caller, publish=True)
+        _register_functions(app, functions, caller, publish=True)
         # Preserve ordinary prints for this file launcher just as CLI.main
         # does. A stdout-only result policy would drop return values.
         _extend(
             namespace,
             [replace(entry, command_inherit_stdout=True) for entry in bindings(app)],
         )
-        app._sealed = True
+        app._close()
         return app
 
     def _initial_commands(self, functions, caller):
         if not isinstance(functions, (list, tuple)):
             raise TypeError("Use a list or tuple of Python functions for commands.")
-        self._register_functions(functions, caller, named_only=True)
+        _register_functions(self, functions, caller, named_only=True)
 
     def callback(self, function: _F) -> _F:
         """Declare setup before registering commands. Direct calls stay ordinary."""
@@ -2120,32 +2277,17 @@ class CLI(Group):
             raise TypeError("Use a callable group callback.")
         if self.callbacks:
             raise ValueError("Declare the group callback only once.")
-        if self.commands or (self._sealed and self.default is not None):
-            raise ValueError(
-                "Declare the callback before registering commands or including the group."
-            )
-        if self._sealed:
-            from warnings import warn
-
-            warn(
-                "This empty group was already included or mounted. "
-                "Its callback cannot run and was not registered.",
-                stacklevel=2,
-            )
-            return function
+        self._open()
+        if self.commands:
+            raise ValueError("Declare the callback before registering commands.")
         self.callbacks = (function,)
         return function
 
     @property
     def commands(self) -> Mapping[str, Callable]:
         """Snapshot of canonical names relative to this group, including nested paths."""
-        prefix = self.name + " " if self.name else ""
         return MappingProxyType(
-            {
-                entry.name.removeprefix(prefix): entry.function
-                for entry in self.__hug_bindings__
-                if entry.kind == "cli"
-            }
+            {e.name: e.function for e in _operations(self) if e.kind == "cli"}
         )
 
     def resolve_command(self, words):
@@ -2162,19 +2304,6 @@ class CLI(Group):
             if tuple(args[: len(path)]) == path:
                 return entry.name, entry.function, args[len(path) :]
         raise LookupError("No such command.")
-
-    def _section(self):
-        return _CommandSection(
-            help=self.cli_help,
-            epilog=self.epilog,
-            markup=self.markup,
-            reflow=self.reflow,
-            summary=self.short_help,
-            hidden=self.hidden,
-            options_metavar=self.options_metavar,
-            panel=self.panel,
-            deprecated=self.deprecated,
-        )
 
     def __call__(self):
         """Run the selected command using sys.argv, just like hug.run(app)."""
@@ -2219,18 +2348,20 @@ def commands(
     return app
 
 
-def _selected(group, http, cli):
-    if not isinstance(group, Group):
-        raise TypeError("Include an explicit hug.Group.")
-    if type(http) is not bool or type(cli) is not bool:
-        raise TypeError("Select interfaces with http=True or cli=True.")
-    return [e for e in bindings(group) if (cli if e.kind == "cli" else http and e.http)]
-
-
 def mount(group, *, http=True, cli=True):
     """Publish the selected group in this entry module."""
     namespace = sys._getframe(1).f_globals
-    selected = _selected(group, http, cli)
+    if not isinstance(group, Group):
+        raise TypeError("Mount an explicit hug.Group.")
+    hidden = tuple(n for n, on in (("cli", cli), ("http", http)) if not on)
+    if type(http) is not bool or type(cli) is not bool:
+        raise TypeError("Select interfaces with http=True or cli=True.")
+    # The module is the group around this one, so its name counts here.
+    around = Group()
+    around.include(group)
+    around._items[0].hidden = hidden
+    group._around.remove(around)
+    selected = list(bindings(around))
     http = any(entry.http for entry in selected)
     settings = group.__hug_docs__
     if http and settings and (previous := namespace.get("__hug_docs__")):
@@ -2252,4 +2383,4 @@ def mount(group, *, http=True, cli=True):
             existing = namespace.get("__hug_docs__", {}).get("bindings", ())
             settings = {**settings, "bindings": (*existing, *selected)}
             namespace["__hug_docs__"] = settings
-    group._sealed = True
+    group._close()

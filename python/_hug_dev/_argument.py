@@ -25,8 +25,10 @@ _declared_cli = WeakValueDictionary()
 # Group settings belong to their registration. Keep these separate from
 # module declarations so ordinary group inclusions can still resolve them.
 _grouped_cli = WeakValueDictionary()
+# The part of these whose policy hug-cli cannot keep.
+_claimed_cli = WeakValueDictionary()
 # hug.Command refuses these functions, whose settings it would leave out.
-CLAIMED.extend((_declared_cli, _grouped_cli))
+CLAIMED.extend((_declared_cli, _claimed_cli))
 
 
 _Limits = tuple[int | float | None, int | float | None]

@@ -248,7 +248,6 @@ app = hug.CLI(callback=lambda: record("root"))
 members = hug.CLI("users", callback=lambda: record("users"))
 groups = hug.CLI("teams")
 admin = hug.CLI("admin", hidden=True)
-private = hug.CLI("_private")
 
 @members.cli("show")
 def show():
@@ -256,7 +255,6 @@ def show():
 
 @groups.cli("list")
 @admin.cli("list")
-@private.cli("list")
 @app.cli("status", aliases=("health",))
 def status():
     record("other")
@@ -264,7 +262,6 @@ def status():
 members.include(groups)
 app.include(members)
 app.include(admin)
-app.include(private)
 hug.mount(app)
 """,
             encoding="utf-8",

@@ -258,7 +258,7 @@ class Project:
                 or attr not in other.groups
             ):
                 return None
-            return [
+            return other.names.get(attr, ""), [
                 replace(e, origin=e.origin or str(other.path))
                 for e in other.groups[attr]
             ]

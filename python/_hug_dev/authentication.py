@@ -93,7 +93,9 @@ def _group_checks(requires):
 def _checks(fn, binding):
     # A group can mount a route shared by another group. Keep its own
     # policy on that registration, never on the shared Python function.
-    checks = (*getattr(binding, "group_checks", ()), *getattr(fn, "__hug_checks__", ()))
+    from ._local_calls import function_checks
+
+    checks = (*getattr(binding, "group_checks", ()), *function_checks(fn))
     seen = set()
     for check in checks:
         if id(check) not in seen:

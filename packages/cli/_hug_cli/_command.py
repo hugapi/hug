@@ -10,7 +10,7 @@ import sys
 from contextvars import ContextVar
 
 from hug._check import MAX_DIGITS, fingerprint
-from hug._group import _word
+from hug._group import _dev, _word
 from hug._rules import raw
 
 from . import _launch
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     class _Settings(TypedDict, total=False):
         options: Mapping[str, Option | Argument] | None
-        help: Mapping[str, Mapping[str, str]] | None
+        help: Mapping[str, Mapping[str, str]] | str | None
         section_starts: Mapping[str, str] | None
         version: str | None
         usage: str | Sequence[str] | None
@@ -42,6 +42,39 @@ if TYPE_CHECKING:
         repeat: Literal["error", "last"]
         error_format: str
         result: _Policy
+
+    class _GroupSettings(TypedDict, total=False):
+        """What group.cli takes: the settings above, and the rest with hug-dev."""
+
+        options: Mapping[str, Option | Argument] | None
+        help: Mapping[str, Mapping[str, str]] | str | None
+        section_starts: Mapping[str, str] | None
+        version: str | None
+        usage: str | Sequence[str] | None
+        description: str | None
+        group: str
+        positional_group: str
+        version_help: str
+        abbreviate: bool
+        repeat: Literal["error", "last"]
+        error_format: str
+        result: Literal["status", "print", "silent", "data", "stdout"]
+
+        aliases: Sequence[str]
+        callback: Callable[..., Any] | None
+        defaults: Mapping[str, Any] | None
+        deprecated: bool
+        env_prefix: str | None
+        epilog: str | None
+        help_option: bool
+        hidden: bool
+        markup: Literal["rich", "markdown"] | None
+        options_metavar: str | None
+        output: Any
+        panel: str | None
+        provide: Mapping[str, Callable[..., Any]] | None
+        short_help: str | None
+        show_extra: bool | str
 
 
 _DEFAULTS = {
@@ -186,6 +219,10 @@ class Command:
             error_format.format(prog="", message="")
         except (KeyError, IndexError):
             raise ValueError("Use {prog} and {message} in error_format.") from None
+        if isinstance(help, str):
+            if description is not None:
+                raise TypeError("Use help or description for the text, not both.")
+            help, description = None, help
         prepared = prepare(handler)
         described = prepared.description
         if "return" in prepared.markers:
@@ -409,10 +446,13 @@ class Command:
             self._supplied.reset(token)
 
 
-def _known(settings):
+def _known(settings, more=()):
     for name in settings:
-        if name not in _DEFAULTS:
+        if name not in _DEFAULTS and name not in more:
             raise TypeError(f"A command has no setting {name!r}.")
+    help = settings.get("help")
+    if not (help is None or isinstance(help, str) or hasattr(help, "items")):
+        raise TypeError("Use text, or sections of parameter descriptions, for help.")
 
 
 def _exact(value):
@@ -424,6 +464,11 @@ def _exact(value):
     if hasattr(value, "items"):
         return [[_exact(key), _exact(part)] for key, part in value.items()]
     return [_exact(part) for part in value]
+
+
+def _settings(entry):
+    """In a group a command prints its result. hug.Command replaces a main()."""
+    return {"result": "print", **entry.settings}
 
 
 def _command(entry):
@@ -442,7 +487,7 @@ def _command(entry):
             raise TypeError(
                 f"A command calls the check {shown} without arguments: {error}."
             ) from None
-    return Command(entry.function, **entry.settings)
+    return Command(entry.function, **_settings(entry))
 
 
 def _node(group):
@@ -496,7 +541,7 @@ def find(source: Any, path: tuple[str, ...]) -> tuple[Entry | None, Command] | N
                 at > len(groups) or group is not groups[at - 1]
             ):
                 return None
-    return found[0], Command(found[0].function, **found[0].settings)
+    return found[0], Command(found[0].function, **_settings(found[0]))
 
 
 def plan(source: Command | Group) -> dict[str, Any]:
@@ -511,29 +556,45 @@ if TYPE_CHECKING:
     @overload
     def group_cli(
         group: Group,
+        name: Callable[..., Any],
+        second: Callable[..., Any],
+        /,
+        *functions: Callable[..., Any],
+    ) -> None: ...
+    @overload
+    def group_cli(
+        group: Group,
         name: str | None = None,
         /,
         *,
         requires: Callable[[], bool] | Sequence[Callable[[], bool]] | None = None,
-        **settings: Unpack[_Settings],
+        **settings: Unpack[_GroupSettings],
     ) -> Callable[[_Handler], _Handler]: ...
 
 
-def group_cli(group, name=None, /, *, requires=None, **settings):  # type: ignore[no-untyped-def]
+def group_cli(group, name=None, /, *functions, requires=None, **settings):  # type: ignore[no-untyped-def]
     """Offer a function of this group as a command.
 
-    Use it as @group.cli, @group.cli() or @group.cli("name"). It takes the same
-    settings as hug.Command, and requires= for a check of its own. A mistake in
-    the function shows when the group starts, is saved or completes a word.
+    Use it as @group.cli, @group.cli() or @group.cli("name"), or give it several
+    functions. It takes the settings of hug.Command, and requires= for a check of
+    its own. It prints what the function returns, unless result= says otherwise.
+    A mistake in the function shows when the group starts, is saved or completes
+    a word.
     """
+    dev = _dev()
+    _known(settings, dev._COMMAND if dev else ())
+    if isinstance(name, str):
+        _word(name)
+    if dev:
+        return dev.group_cli(
+            group, name, functions, requires=requires, settings=settings
+        )
     if callable(name):
         if requires is not None or settings:
             raise TypeError("Use group.cli(...)(function) to give a command settings.")
-        group_cli(group)(name)
-        return name
-    _known(settings)
-    if name is not None:
-        _word(name)
+        for function in (name, *functions):
+            group_cli(group)(function)
+        return None if functions else name
 
     def register(function):
         given = name or _word(function.__name__)
@@ -562,7 +623,21 @@ def group_complete(group: Group, words: Sequence[str]) -> list[str]:
 def group_main(group: Group, argv: Sequence[str] | None = None) -> int:
     """Run one command of this group and return its exit status."""
     words = list(sys.argv[1:] if argv is None else argv)
-    tree, commands = _tree(group)
+    if dev := _dev():
+        # The same application starts the same way with or without hug-dev. What
+        # only hug-dev can do goes to its own runner.
+        rich = dev.group_rich(group)
+        rich = rich or words[:1] in (["--completion"], ["--install-completion"])
+        try:
+            tree, commands = (None, None) if rich else _tree(group)
+        except (ImportError, TypeError, ValueError):
+            tree = None
+        if tree is None:
+            from hug._commands import main
+
+            return main(group, argv)
+    else:
+        tree, commands = _tree(group)
     found = _launch.choose(tree, words)
     if type(found) is int:
         return found

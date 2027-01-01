@@ -4,6 +4,8 @@ import unittest
 from enum import StrEnum
 from typing import Annotated, Literal
 
+from hug._registry import bindings
+
 import hug
 
 
@@ -53,7 +55,7 @@ class CommandMetadata(unittest.TestCase):
         root.cli("renamed")(disabled)
         root.cli("quiet", help_option=False)(ordinary)
         self.assertEqual(
-            {entry.name: entry.command_help_option for entry in root.__hug_bindings__},
+            {entry.name: entry.command_help_option for entry in bindings(root)},
             {
                 "child disabled": False,
                 "child ordinary": True,

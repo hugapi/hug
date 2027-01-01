@@ -356,6 +356,27 @@ def _diagnostic(text):
     return text.translate({**table, 0x2028: "\\u2028", 0x2029: "\\u2029"})
 
 
+def say(text):
+    """A diagnostic. Without standard error it is lost and never in the output."""
+    if sys.stderr is not None:
+        print(text, file=sys.stderr)
+
+
+def show(*lines):
+    """Print lines. A reader that stops early, such as head, is no failure."""
+    try:
+        for line in lines:
+            print(line)
+        if sys.stdout is not None:
+            sys.stdout.flush()
+    except BrokenPipeError:
+        if sys.stdout is not sys.__stdout__:
+            raise
+        # Or Python would write the rest to the closed pipe when it ends.
+        with open(os.devnull, "wb") as sink:
+            os.dup2(sink.fileno(), sys.stdout.fileno())
+
+
 def program():
     return os.path.basename(sys.argv[0])
 
@@ -367,8 +388,8 @@ def stop(plan, message, prog, item=None):
             f"argument {_label(item) if 'flags' in item else item['name']}: {message}"
         )
     prog, message = _diagnostic(prog), _diagnostic(message)
-    print(_usage(plan, prog, max(32, _columns() - 2)), file=sys.stderr)
-    print(plan["error_format"].format(prog=prog, message=message), file=sys.stderr)
+    say(_usage(plan, prog, max(32, _columns() - 2)))
+    say(plan["error_format"].format(prog=prog, message=message))
     raise SystemExit(2)
 
 
@@ -381,9 +402,7 @@ def parse(plan, argv, prog):
     else:
         if kind == "values":
             return values
-        print(
-            format_help(plan, prog, _columns()) if kind == "help" else plan["version"]
-        )
+        show(format_help(plan, prog, _columns()) if kind == "help" else plan["version"])
         raise SystemExit(0)
     stop(plan, message, prog)
 
@@ -404,8 +423,7 @@ def finish(plan, result):
     """Present a result as the command declares, and return its exit status."""
     policy = plan["result"]
     if policy == "print" and result is not None:
-        for line in result if type(result) is list else (result,):
-            print(line)
+        show(*result if type(result) is list else (result,))
     if policy != "status" or result is None:
         return 0
     if type(result) is not int or not 0 <= result <= 255:
@@ -421,7 +439,7 @@ def run(plan, prepared, values, prog):
     try:
         result = invoke(plan, prepared, values, prog)
     except GuaranteeError as error:
-        print(f"{_diagnostic(prog)}: {error}", file=sys.stderr)
+        say(f"{_diagnostic(prog)}: {error}")
         return 1
     return finish(plan, result)
 
@@ -439,16 +457,15 @@ def choose(plan, words):
     while "commands" in plan:
         word = words.pop(0) if words else "--help"
         if word in ("-h", "--help"):
-            if plan["description"]:
-                print(plan["description"], end="\n\n")
-            for name, part in plan["commands"].items():
-                print(name, summary(part["description"]))
+            about = [plan["description"], ""] if plan["description"] else []
+            inside = plan["commands"].items()
+            show(*about, *(f"{n} {summary(part['description'])}" for n, part in inside))
             return 0
         if word == "--version" and plan["version"] is not None:
-            print(plan["version"])
+            show(plan["version"])
             return 0
         if word not in plan["commands"]:
-            print("Unknown command. Use --help to list commands.", file=sys.stderr)
+            say("Unknown command. Use --help to list commands.")
             return 2
         plan, path = plan["commands"][word], (*path, word)
     return plan, path, words
@@ -459,7 +476,7 @@ def permitted(permit, prog):
     try:
         permit()
     except PermissionError as error:
-        print(f"{_diagnostic(prog)}: {error}", file=sys.stderr)
+        say(f"{_diagnostic(prog)}: {error}")
         return False
     return True
 

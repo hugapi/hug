@@ -35,9 +35,10 @@ class ShellCompletion(unittest.TestCase):
         )
         (self.root / "data.csv").touch()
         (self.root / "data;unsafe").touch()
-        self.group = hug.Group("users")
+        self.group, self.users = hug.Group(), hug.Group("users")
+        self.group.include(self.users)
 
-        @self.group.cli("list", aliases=("ls",))
+        @self.users.cli("list", aliases=("ls",))
         def select(
             file: Path,
             speed: Annotated[
@@ -516,7 +517,7 @@ check users ls extra ''
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 hug.Option(suggest=[invalid])
 
-        @self.group.cli
+        @self.users.cli
         def fetch(
             image: Annotated[
                 str,
@@ -528,7 +529,7 @@ check users ls extra ''
             """Fetch an image.\fPrivate notes."""
             self.fail("Completion invoked application code")
 
-        @self.group.cli
+        @self.users.cli
         def notes():
             """\fPrivate notes."""
             self.fail("Completion invoked application code")
