@@ -93,6 +93,8 @@ def _cli_type(converter):
             return converter(value)
         except (ValueError, InvalidTypeData) as error:
             raise argparse.ArgumentTypeError(str(error)) from error
+        except KeyError as error:  # Raised by the types that accept a fixed set of values
+            raise argparse.ArgumentTypeError(*error.args) from error
     return convert
 
 
@@ -565,11 +567,18 @@ class CLI(Interface):
                 kwargs["help"] = _doc(transform)
                 if transform in (list, tuple) or isinstance(transform, types.Multiple):
                     kwargs["action"] = "append"
+                    # argparse appends to a copy of the default. Only lists support
+                    # that operation. Restore scalar defaults when omitted below.
+                    if "default" in kwargs and not isinstance(kwargs["default"], list):
+                        kwargs["default"] = None
                     kwargs["type"] = Text()
                     self.reaffirm_types[option] = transform
                 elif transform == bool or isinstance(transform, type(types.boolean)):
                     kwargs["action"] = "store_true"
                     self.reaffirm_types[option] = transform
+                elif isinstance(transform, types.Mapping):
+                    # argparse would compare choices with the value the text is mapped to
+                    kwargs["metavar"] = "{{{0}}}".format(",".join(transform.values))
                 elif isinstance(transform, types.OneOf):
                     kwargs["choices"] = transform.values
             elif (
@@ -579,7 +588,7 @@ class CLI(Interface):
                 kwargs["help"] = option
             if (
                 kwargs.get("type", None) == bool or kwargs.get("action", None) == "store_true"
-            ) and not kwargs["default"]:
+            ) and not kwargs.get("default", True):
                 kwargs["action"] = "store_true"
                 kwargs.pop("type", None)
             elif kwargs.get("action", None) == "store_true":
@@ -651,16 +660,18 @@ class CLI(Interface):
 
         for field, type_handler in self.reaffirm_types.items():
             if field in pass_to_function:
-                if not pass_to_function[field] and type_handler in (
-                    list,
-                    tuple,
-                    hug.types.Multiple,
+                value = pass_to_function[field]
+                if value is None and field in self.defaults:
+                    value = self.defaults[field]
+                if type_handler in (list, tuple) and not value:
+                    value = []
+                elif isinstance(type_handler, types.Multiple) and (
+                    value is None or (isinstance(value, tuple) and not value)
                 ):
-                    pass_to_function[field] = type_handler(())
-                else:
-                    pass_to_function[field] = self.initialize_handler(
-                        type_handler, pass_to_function[field], context=context
-                    )
+                    value = []
+                pass_to_function[field] = self.initialize_handler(
+                    type_handler, value, context=context
+                )
 
         if getattr(self, "validate_function", False):
             errors = self.validate_function(pass_to_function)

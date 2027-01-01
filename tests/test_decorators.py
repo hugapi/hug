@@ -1221,6 +1221,60 @@ def test_cli_with_hug_types():
     assert hug.test.cli(one_of, value="two") == "two"
 
 
+def test_cli_with_mapping(capsys):
+    """Test to ensure a mapping accepts its keys and passes on the values they stand for"""
+
+    @hug.cli()
+    def required(size: hug.types.mapping({"small": 1, "big": 2})):
+        return size
+
+    assert hug.test.cli(required, "big") == 2
+    with pytest.raises(SystemExit):
+        hug.test.cli(required, "2")
+    assert "The accepted values are: (small|big)" in capsys.readouterr().err
+
+    @hug.cli()
+    def optional(size: hug.types.mapping({"small": 1, "big": 2}) = 1):
+        return size
+
+    assert hug.test.cli(optional) == 1
+    assert hug.test.cli(optional, size="big") == 2
+
+
+@pytest.mark.parametrize("default", (None, (), []))
+def test_cli_with_multiple_not_given(default):
+    """Test to ensure leaving out an option that takes multiple values results in an empty list"""
+
+    @hug.cli()
+    def names(names: hug.types.multiple = default):
+        return {"names": names}
+
+    @hug.cli()
+    def numbers(numbers: hug.types.Multiple[int]() = default):
+        return {"numbers": numbers}
+
+    assert hug.test.cli(names) == {"names": []}
+    assert hug.test.cli(numbers) == {"numbers": []}
+    assert hug.test.cli(numbers, numbers=["1", "2"]) == {"numbers": [1, 2]}
+
+
+def test_cli_with_required_boolean():
+    """Test to ensure booleans without a default can be used as positional arguments"""
+
+    @hug.cli()
+    def smart(enabled: hug.types.smart_boolean):
+        return enabled
+
+    assert hug.test.cli(smart, "true") is True
+    assert hug.test.cli(smart, "false") is False
+
+    @hug.cli()
+    def plain(enabled: bool):
+        return enabled
+
+    assert hug.test.cli(plain, "yes") is True
+
+
 def test_cli_with_conflicting_short_options():
     """Test to ensure that it's possible to expose a CLI with the same first few letters in option"""
 
@@ -2057,3 +2111,13 @@ def test_static_external_symlinks(hug_api, tmp_path):
 
     for url in ("/static/", "/static/index.html"):
         assert hug.test.get(hug_api, url).status.startswith("404")
+
+
+@pytest.mark.parametrize("default", (0, False, ""))
+def test_cli_multiple_preserves_scalar_default(default):
+    @hug.cli()
+    def values(items: hug.types.multiple = default):
+        return {"items": items}
+
+    assert hug.test.cli(values) == {"items": [default]}
+    assert hug.test.cli(values, items=["a", "b"]) == {"items": ["a", "b"]}
