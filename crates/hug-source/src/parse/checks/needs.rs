@@ -17,8 +17,8 @@ use std::{
 /// compares them.
 const CORE: &str =
     "Busy Duration Email Entry Group GuaranteeError InputError Length NonEmpty Page \
-Prepared Range RuleError describe ensure example local not_before prepare progress require required_if \
-requires_positive";
+Prepared Range RuleError describe ensure example heading image link local not_before prepare progress require required_if \
+requires_positive text";
 const CLI: &str = "Argument Command Option run_saved";
 const HTTP: &str = "TestClient asgi wsgi";
 const STORAGE: &str = "Reference Unique store";
@@ -39,12 +39,12 @@ add_middleware argument assets auth authentication bind bounds call cli collecti
 commands component config_dir confirm console context_factory count debug \
 default_input_format default_output_format delete delete_context directive directives docs \
 echo effect effect_policy effect_worker effects exception exceptions extend_api extensions form get \
-handle head heading html image inject input_format launch library lifespan link managed \
+handle head html inject input_format launch library lifespan managed \
 markdown middleware middleware_class mount not_found openapi openapi_for_python_client \
 option options output_format page parse patch post preview preview_image preview_table \
 progressbar prompt prompts provider put pwa redirect refresh reqresp_middleware \
 request_middleware response_middleware route row run schedule sink site startup static \
-stream style surface table test text type types use version_diff web";
+stream style surface table test type types use version_diff web";
 const GROUP_CLI: &str = "cli complete main";
 const GROUP_HTTP: &str = "delete get head openapi options patch post put route";
 const GROUP_DEV: &str = "lifespan stream";

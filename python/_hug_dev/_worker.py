@@ -11,7 +11,7 @@ from enum import EnumType
 from math import isinf, isnan
 from pathlib import Path
 from types import NoneType, UnionType
-from typing import Annotated, Literal, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 from hug._check import GuaranteeError, RuleError
 from hug._errors import Busy, InputError, _Corrections, _safe_message
@@ -2288,7 +2288,20 @@ def _adapter(
             signature.return_annotation, include=include, local_datetime=local_form
         )
 
+        fallback = (
+            action in ("run", "command")
+            and include is None
+            and (
+                signature.return_annotation is inspect.Signature.empty
+                or signature.return_annotation is Any
+            )
+        )
+
         def finish(value, args, named):
+            if fallback:
+                from ._meaning import plain
+
+                value = plain(value)
             public = project(value)
             return ensure(public, args, named) if ensure else public
 

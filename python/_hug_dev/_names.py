@@ -176,13 +176,9 @@ OWNERS = {
             "TextArea",
             "column",
             "form",
-            "heading",
-            "image",
-            "link",
             "refresh",
             "row",
             "table",
-            "text",
         )
     },
     **{name: ("_composition", name) for name in ("bind", "inject")},

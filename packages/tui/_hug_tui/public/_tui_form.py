@@ -6,6 +6,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from threading import get_ident
 
 import hug
+from hug._meaning import plain
 from hug._public import publisher
 from hug.running import execution
 
@@ -27,6 +28,7 @@ class Form:
         self.title = function.__name__.replace("_", " ").capitalize()
         self.text, self.inputs = about["text"], about["inputs"]
         hints = get_type_hints(function, include_extras=True)
+        self.dynamic = hints.get("return", Any) is Any
         self.publish = publisher(hints.get("return", Any))
         self.draft = {}
 
@@ -131,9 +133,8 @@ class Form:
     def answer(self):
         """The result, or what to correct. Nothing is tried a second time."""
         try:
-            shown = self.publish(
-                self.prepared.call(self.values(), "text", confirmed=True)
-            )
+            result = self.prepared.call(self.values(), "text", confirmed=True)
+            shown = self.publish(plain(result) if self.dynamic else result)
         except hug.InputError as error:
             error = self.prepared.correct(error)
             return f"{error.field}: {error.message}" if error.field else error.message

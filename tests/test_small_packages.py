@@ -31,6 +31,9 @@ class SmallPackages(unittest.TestCase):
     def test_records(self):
         self.check("test_records.py")
 
+    def test_content(self):
+        self.check("test_content.py")
+
     def test_cli(self):
         self.check("test_cli.py")
 

@@ -66,13 +66,9 @@ from _hug_dev._components import Page as Page
 from _hug_dev._components import TextArea as TextArea
 from _hug_dev._components import column as column
 from _hug_dev._components import form as form
-from _hug_dev._components import heading as heading
-from _hug_dev._components import image as image
-from _hug_dev._components import link as link
 from _hug_dev._components import refresh as refresh
 from _hug_dev._components import row as row
 from _hug_dev._components import table as table
-from _hug_dev._components import text as text
 from _hug_dev._composition import bind as bind
 from _hug_dev._composition import inject as inject
 from _hug_dev._content import Post as Post
@@ -154,6 +150,10 @@ from hug._examples import example as example
 from hug._group import Entry as Entry
 from hug._group import Group as Group
 from hug._local import local as local
+from hug._meaning import heading as heading
+from hug._meaning import image as image
+from hug._meaning import link as link
+from hug._meaning import text as text
 from hug._rules import Duration as Duration
 from hug._rules import Email as Email
 from hug._rules import Length as Length

@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
+from hug._meaning import _Content
+
 try:
     import hug._registry as _registry  # noqa: PLR0402 - the name of a missing one
 except ModuleNotFoundError as error:
@@ -67,7 +69,7 @@ DEFAULT = Style()
 
 
 @dataclass(frozen=True)
-class Node:
+class Node(_Content):
     kind: str
     children: tuple[Node | Form, ...] = ()
     style: Style = DEFAULT
@@ -78,6 +80,16 @@ class Node:
     callback: Callable | None = None
     args: tuple = ()
     event: dict[str, str] = field(default_factory=dict)
+
+    def __str__(self):
+        if self.kind == "display" and type(self.label) is str:
+            return self.label
+        if self.kind in ("row", "column", "grid"):
+            return "\n".join(
+                str(child) if type(child) is Node else "[interactive]"
+                for child in self.children
+            )
+        return "[interactive]"
 
 
 def _check(schema, values):
@@ -273,7 +285,7 @@ ui = UI()
 
 
 def fallback_page(view, state, fallback):
-    from ._components import text
+    from ._meaning import text
 
     def page():
         return text(fallback)

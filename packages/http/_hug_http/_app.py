@@ -4,10 +4,12 @@ import json
 import re
 import sys
 import traceback
+from typing import Any
 from urllib.parse import parse_qsl, unquote_to_bytes
 
 import hug
 from hug._errors import public_correction
+from hug._meaning import _Content
 from hug._wire import examine, flatten, issue_of
 
 from ._routes import AGREED, BODY, EMPTY, UNSAFE, operations
@@ -181,8 +183,9 @@ class App:
         operation = methods.get(method)
         if operation is None:
             return self._reply(405, allow=", ".join(sorted(methods)).upper())
+        media = JSON
         try:
-            status, data = self._run(operation, request, path, query, body)
+            status, data, media = self._run(operation, request, path, query, body)
         except _Refused as refused:
             status, data = refused.status, None
             if refused.errors is not None:
@@ -200,12 +203,12 @@ class App:
         except Exception:  # noqa: BLE001 - the caller learns nothing about it
             traceback.print_exc(file=sys.stderr)
             status, data = 500, None
-        status, fields, data = self._reply(status, data)
+        status, fields, data = self._reply(status, data, media=media)
         return status, fields, b"" if method == "head" else data
 
     @staticmethod
-    def _reply(status, data=None, allow=None):
-        fields = [JSON] if data is not None else []
+    def _reply(status, data=None, allow=None, *, media=JSON):
+        fields = [media] if data is not None else []
         if allow:
             fields.append(("allow", allow))
         data = data or b""
@@ -233,12 +236,22 @@ class App:
             place = places.get(correction[0]) or self._place(operation, correction[0])
             issue = issue_of(place, correction[0], "input_error", correction[1])
             raise _Refused(400, [issue]) from None
+        if (
+            operation.hint is Any
+            and operation.status not in EMPTY
+            and isinstance(result, _Content)
+        ):
+            return (
+                operation.status,
+                str(result).encode(),
+                ("content-type", "text/plain; charset=utf-8"),
+            )
         shown = operation.publish(result)
         if operation.status in EMPTY:
             if shown is not None:
                 raise TypeError(f"Return None with status {operation.status}.")
-            return operation.status, None
-        return operation.status, _encoded(shown)
+            return operation.status, None, JSON
+        return operation.status, _encoded(shown), JSON
 
     @staticmethod
     def _permit(operation, request):

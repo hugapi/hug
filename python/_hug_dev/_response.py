@@ -499,6 +499,18 @@ def _encoding(public, media, headers, *, empty, download):
     raise ProjectionError("Use a JSON media type for structured data.")
 
 
+def content_fallback(annotation, binding):
+    """Only an undeclared representation may choose text at runtime."""
+    return (
+        (annotation is Any or annotation is inspect.Signature.empty)
+        and not getattr(binding, "output", None)
+        and not getattr(binding, "media_type", None)
+        and getattr(binding, "response_model", None) is None
+        and getattr(binding, "include", None) is None
+        and not getattr(binding, "streaming", False)
+    )
+
+
 def compile_response(
     annotation, include, ensure, binding, bridge=None, telemetry=None, *, mcp=False
 ):
@@ -555,7 +567,19 @@ def compile_response(
                 pixels = _pixels(value)
                 return ordinary(value) if pixels is None else pixels
 
+    fallback = include is None and (
+        dynamic if command or mcp else content_fallback(annotation, binding)
+    )
+    if fallback:
+        from ._meaning import _Content
+
     def finish(value, args, named):
+        if fallback and isinstance(value, _Content):
+            value = str(value)
+            if not command and not mcp:
+                value = Response(
+                    value, status=default, media_type="text/plain; charset=utf-8"
+                )
         if formatter:
             if binary or type(value) in (Response, FileResponse):
                 raise ProjectionError("Choose output= or a response envelope.")

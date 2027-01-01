@@ -315,15 +315,11 @@ DIFFERENCES = [
     ),
 ]
 
-# What each interface makes of a result with a meaning. "structure" means it
-# printed the internal tree. "failed" means the caller got an error after the
-# function had run. Local calls return the object itself and stay out of this.
+# Every interface must present these results without exposing the internal tree.
 PRESENTED = {
-    "chores": {"cli": "presented", "http": "presented", "mcp": "presented"},
-    "page": {"cli": "presented", "http": "presented", "mcp": "presented"},
-    "summary": {"cli": "structure", "http": "structure", "mcp": "structure"},
-    "board": {"cli": "failed", "http": "failed", "mcp": "failed"},
-    "panel": {"cli": "failed", "http": "failed", "mcp": "failed"},
+    "summary": "Chores\nDishes are next.",
+    "board": "Table",
+    "panel": "Dishes are next.",
 }
 
 # Descriptions that leave out part of what the function says, still open.

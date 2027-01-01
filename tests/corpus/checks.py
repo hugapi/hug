@@ -177,7 +177,9 @@ def outputs(names):
                 result = "presented" if outcome.kind == "ok" else outcome.kind
                 if outcome.kind == "ok" and "children" in str(outcome.detail):
                     result = "structure"
-                if result != PRESENTED[function][name] or not ran:
+                if function in PRESENTED and outcome.detail != PRESENTED[function]:
+                    problems.append(f"{name}: {function} has the wrong text: {outcome}")
+                if result != "presented" or not ran:
                     problems.append(f"{name}: {function} is now {result}: {outcome}")
         finally:
             adapter.close()

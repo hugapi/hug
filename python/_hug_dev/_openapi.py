@@ -16,6 +16,7 @@ from ._projection import planning
 from ._response import (
     FileResponse,
     body_annotation,
+    content_fallback,
     primary_annotation,
     response_include,
 )
@@ -260,6 +261,8 @@ def _responses(entry, op, result, annotation):
         }
     elif 300 <= status < 400 and result == {"type": "null"}:
         success.pop("content", None)
+    if content_fallback(annotation, entry) and "content" in success:
+        success["content"]["text/plain"] = {"schema": {"type": "string"}}
     if entry.media_type and "content" in success:
         success["content"] = {
             entry.media_type.partition(";")[0]: next(iter(success["content"].values()))

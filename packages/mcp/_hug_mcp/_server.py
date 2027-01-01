@@ -12,6 +12,7 @@ from hug._check import GuaranteeError, _own, permit
 from hug._errors import _safe_message, public_correction
 from hug._group import _checks
 from hug._json_schema import entries, result
+from hug._meaning import plain
 from hug._public import publisher
 from hug._sensitive import _sensitive
 from hug._wire import examine, flatten
@@ -362,7 +363,7 @@ class Tool:
         try:
             with execution(report):
                 result = self.prepared.run(checked, confirmed=True)
-            value = self.publish(result)
+            value = self.publish(plain(result) if self.hint is typing.Any else result)
         except hug.InputError as error:
             correction = public_correction(self.prepared.correct(error))
             if correction is None or correction[0] not in self.inputs:

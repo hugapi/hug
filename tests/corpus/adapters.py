@@ -276,6 +276,9 @@ class Mcp(Adapter):
                     return Outcome("unnamed", None, message)
                 return Outcome("rejected", found and found[1], message)
         value = result.structured_content
+        if value is None and result.content:
+            (part,) = result.content
+            return Outcome("ok", part["text"] if isinstance(part, dict) else part.text)
         return Outcome(
             "ok", value["result"] if value.keys() == {"result"} else plain(value)
         )

@@ -6,6 +6,7 @@ from functools import lru_cache, partial
 from types import FunctionType
 from typing import TypeVar
 
+from ._meaning import _Content, _Image, _Link, _Text
 from ._signatures import shape
 
 T = TypeVar("T")
@@ -101,7 +102,7 @@ class Form:
 
 
 @dataclass(frozen=True, slots=True)
-class Table:
+class Table(_Content):
     reader: Callable[..., object]
     key: str | None
     columns: tuple[str, ...] | None
@@ -114,19 +115,22 @@ class Table:
     edit: _RowEdit | None = None
     notify_peers: str | None = field(default=None, repr=False)
 
+    def __str__(self):
+        return "Table: " + ", ".join(self.columns) if self.columns else "Table"
+
 
 @dataclass(frozen=True, slots=True)
-class _Layout:
+class _Layout(_Content):
     kind: str
     children: tuple
     key: str | None
 
-
-@dataclass(frozen=True, slots=True)
-class _Text:
-    kind: str
-    value: str
-    level: int | None = None
+    def __str__(self):
+        parts = (
+            str(child) if isinstance(child, _Content) else "[interactive]"
+            for child in self.children
+        )
+        return "\n".join(filter(None, parts))
 
 
 def column(*children, key: str | None = None) -> _Layout:
@@ -137,61 +141,6 @@ def column(*children, key: str | None = None) -> _Layout:
 def row(*children, key: str | None = None) -> _Layout:
     """Place related children side by side when space permits."""
     return _Layout("row", children, key)
-
-
-@dataclass(frozen=True, slots=True)
-class _Image:
-    path: str
-    alt: str
-
-
-def image(path: str, *, alt: str) -> _Image:
-    """Show a mounted image. Use alt="" only for a decorative image."""
-    if type(path) is not str:
-        raise TypeError("Use a local URL under a hug.assets mount.")
-    if type(alt) is not str or (alt and (not alt.strip() or not alt.isprintable())):
-        raise ValueError('Describe the image on one line or use alt="" for decoration.')
-    return _Image(path, alt)
-
-
-@dataclass(frozen=True, slots=True)
-class _Link:
-    label: str
-    path: str | Callable
-    arguments: tuple[tuple[str, object], ...] = ()
-
-
-def link(label: str, path: str | Callable, /, **arguments: object) -> _Link:
-    """Link to a fixed path or a registered page function with named path values."""
-    if type(label) is not str or not label.strip() or not label.isprintable():
-        raise ValueError("Give the link a visible, single-line label.")
-    if type(path) is FunctionType:
-        if any(
-            type(value) not in (str, int, bool, float) for value in arguments.values()
-        ):
-            raise TypeError("Use plain scalar path values in a page link.")
-        return _Link(label, path, tuple(arguments.items()))
-    if type(path) is not str or arguments:
-        raise TypeError(
-            "Use a fixed path or a registered page function with path values."
-        )
-    return _Link(label, path)
-
-
-def heading(text: str, *, level: int = 1) -> _Text:
-    """Name the page or a nested section using its document heading level."""
-    if type(level) is not int or not 1 <= level <= 6:
-        raise ValueError("Use an integer heading level from 1 to 6")
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("Use a nonempty heading")
-    return _Text("heading", text, level)
-
-
-def text(value: str) -> _Text:
-    """Describe literal text to be escaped by the renderer."""
-    if not isinstance(value, str):
-        raise TypeError("Expected a string for text")
-    return _Text("text", value)
 
 
 def _names(values: list[str] | tuple[str, ...], option: str) -> tuple[str, ...]:

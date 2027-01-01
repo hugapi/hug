@@ -8573,6 +8573,11 @@
        "content": {
         "application/json": {
          "schema": {}
+        },
+        "text/plain": {
+         "schema": {
+          "type": "string"
+         }
         }
        },
        "description": "Function result"
@@ -8643,6 +8648,11 @@
        "content": {
         "application/json": {
          "schema": {}
+        },
+        "text/plain": {
+         "schema": {
+          "type": "string"
+         }
         }
        },
        "description": "Function result"
@@ -8713,6 +8723,11 @@
        "content": {
         "application/json": {
          "schema": {}
+        },
+        "text/plain": {
+         "schema": {
+          "type": "string"
+         }
         }
        },
        "description": "Function result"
@@ -8783,6 +8798,11 @@
        "content": {
         "application/json": {
          "schema": {}
+        },
+        "text/plain": {
+         "schema": {
+          "type": "string"
+         }
         }
        },
        "description": "Function result"
@@ -8853,6 +8873,11 @@
        "content": {
         "application/json": {
          "schema": {}
+        },
+        "text/plain": {
+         "schema": {
+          "type": "string"
+         }
         }
        },
        "description": "Function result"
@@ -8923,6 +8948,11 @@
        "content": {
         "application/json": {
          "schema": {}
+        },
+        "text/plain": {
+         "schema": {
+          "type": "string"
+         }
         }
        },
        "description": "Function result"
@@ -8993,6 +9023,11 @@
        "content": {
         "application/json": {
          "schema": {}
+        },
+        "text/plain": {
+         "schema": {
+          "type": "string"
+         }
         }
        },
        "description": "Function result"
@@ -9063,6 +9098,11 @@
        "content": {
         "application/json": {
          "schema": {}
+        },
+        "text/plain": {
+         "schema": {
+          "type": "string"
+         }
         }
        },
        "description": "Function result"
@@ -9650,6 +9690,11 @@
        "content": {
         "application/json": {
          "schema": {}
+        },
+        "text/plain": {
+         "schema": {
+          "type": "string"
+         }
         }
        },
        "description": "Function result"
@@ -10467,6 +10512,11 @@
        "content": {
         "application/json": {
          "schema": {}
+        },
+        "text/plain": {
+         "schema": {
+          "type": "string"
+         }
         }
        },
        "description": "Function result"

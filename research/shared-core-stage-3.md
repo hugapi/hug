@@ -11,9 +11,9 @@ ASGI application. It uses the public names that exist already.
 
 | Gate | Result |
 | --- | --- |
-| API-only install at most 500 KB | 68 KB: hug 47,745 bytes and hug-http 20,510 |
+| API-only install at most 500 KB | 69,661 bytes including hug (48,988) and hug-http (20,673) |
 | No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
-| No change to the public HTTP contract | 340 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
+| HTTP contract after the approved text fallback | 340 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
 | Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
 | Python versions | Package tests pass on 3.11, 3.12 and 3.14 |
 | A real server | A few requests each through uvicorn and gunicorn. No load test |
@@ -63,7 +63,7 @@ standard input and output. It speaks JSON-RPC itself and needs no SDK.
 | Same answers as hug-dev with the SDK | 68 tool descriptions and 207 recorded calls are equal |
 | A real client | The client of the official SDK lists and calls tools, and checks results against the schemas |
 | Same rules as every interface | 88 corpus cases and 7,200 random calls |
-| Size | 61 KB with the core |
+| Size | 62 KB with the core |
 
 The name `hug[mcp]` used to install hug-dev and the SDK. That is `hug[mcp-sdk]` now.
 With hug-dev but no SDK, `hug.MCP` is the one of hug-mcp when that is installed.
@@ -89,7 +89,7 @@ public results of the core.
 | Gate | Result |
 | --- | --- |
 | Terminal support on the core | A form with a rule, a mistake, a correction and a result, in a pseudo-terminal. The terminal is as before when it ends |
-| No other interface | `hug[tui]` installs hug and hug-tui, 89 KB |
+| No other interface | `hug[tui]` installs hug and hug-tui, 91 KB |
 | Existing terminal tests | All pass with hug-dev |
 
 `hug.tui.run` also takes a page. Forms inside a page still need hug-dev, because its
@@ -105,7 +105,7 @@ where hug-dev is installed.
 | --- | --- |
 | Existing store tests pass | Yes with hug-dev. With hug and hug-storage alone 10 of the 11 files pass, and the other one runs `hug` itself |
 | Existing data files open | A file from before the move opens, gives the same records and takes a change |
-| An application with only hug[storage] installs no interface | Yes, 74 KB with the core |
+| An application with only hug[storage] installs no interface | Yes, 75 KB with the core |
 | A CLI or API install does not include it | Yes |
 | Record rules hold for saved data and on every interface | The same checks run before a write |
 
@@ -126,8 +126,12 @@ resources, templates, prompts, completions and mounted applications too.
 
 ## The core
 
-47,745 bytes of at most 50,000. `import hug` takes 0.6 ms on top of bare Python, as
-before.
+48,988 bytes of at most 50,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
+
+A fresh Stage 1 benchmark with these wheels, 30 samples per case on CPython 3.12,
+gave median isort startup of 16.6 ms for help, 15.2 ms for version, 15.1 ms for an
+unknown option and 15.3 ms for a bad value. The gate is 18 ms median. Sorting stdin
+took 97.9 ms and checking a file took 96.5 ms.
 
 ## One owner for each file
 
@@ -209,13 +213,36 @@ faults in what the first review had not seen. Each has a test.
   lines. It publishes one line that was written for the client, as hug-dev does.
 - `hug.wsgi` accepted header names with a space, a colon or a letter outside ASCII.
 
+## Returning content
+
+Headings, text, links and images now have one owner in the core. CLI, MCP and
+terminal forms can display them as text. The shared corpus checks the actual words
+for a column, a table and a display node across CLI, HTTP and MCP. A table describes
+its columns without reading any rows. A function link gives its label without
+its arguments. An image gives its alternative text. A layout keeps reading order
+and substitutes a marker for interactive controls.
+
+The approved HTTP default is `text/plain; charset=utf-8` for a top-level component
+with no explicit format or declared response schema. Both OpenAPI descriptions add
+a string under `text/plain` alongside JSON for dynamic responses. This changed ten
+OpenAPI entries in the recorded application and none of its 340 recorded replies.
+`packages/tests/test_content.py` checks the new responses directly, including
+empty text, Unicode, denial, call count, nested values and explicit overrides.
+
+On Linux x86-64 the wheel, example, Rust and lint checks passed. Of 469 Python
+test files, only the three-second Ctrl+C check in test_level_zero timed out in
+the parallel run. All 14 tests in that file passed in isolation. The new record
+and content suites also ran from outside the checkout on the small wheels on
+3.11, 3.12 and 3.14, and with hug-dev on 3.12. The requested review retry ran
+out of provider quota before returning findings.
+
 ## Still open
 
 - Case-insensitive `hug.Unique` records the Unicode version of Python. After an
   upgrade of Python, such as 3.12 to 3.14, the collection does not open and asks for
   a migration. This is older than the stage.
-- Meanings that the core was to own and does not yet: headings, tables and images,
-  supplied values and files.
+- Shared declarations for supplied values, files and streams. Interactive tables
+  still require hug-dev.
 - The runner of hug-dev asks for a confirmation before hug.require is checked. hug-cli
   asks after it.
 - The explorer, the desktop app and Flutter refuse a function with confirm=, because

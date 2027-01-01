@@ -42,6 +42,20 @@ A result may have any other type, such as a record. Then only `hug.ensure` check
 it. Hug calls the function itself and would skip a decorator that wraps it, so it
 refuses one above or below `hug.local`. Hug's own, such as `hug.require`, are fine.
 
+## Return readable content
+
+A function without a declared result type can return `hug.heading("Orders")`,
+`hug.text("Two")`, `hug.image("/map.png", alt="Map")` or `hug.link("Orders", "/orders")`.
+A command with `result="print"`, a tool and a terminal form show the text, the
+image description or the label and fixed path. A link to a function shows only
+its label. No callback runs to produce the text.
+
+With hug-dev, a column or row shows its children in reading order. A table shows
+its declared column names without calling the reader. HTTP sends a top-level component as
+`text/plain; charset=utf-8` when no format or response schema is declared. An
+ordinary string or a nested value still follows the JSON contract. OpenAPI lists
+both possible media types for an undeclared result.
+
 ## Take a record
 
 ```python
@@ -486,7 +500,7 @@ a command needs has moved.
 | Records as input | CLI, HTTP, MCP, terminal | In the core |
 | Lists of records as input, files, streams | HTTP, MCP, terminal, storage | Designed, not moved |
 | Pages of results: `hug.Page` | HTTP, MCP, storage | In the core |
-| Headings, text, tables, images, links | CLI, HTTP, MCP, terminal | Designed, not moved. Plain data with a fallback in text. No layout |
+| Headings, text, tables, images, links | CLI, HTTP, MCP, terminal | Headings, text, images and links are in the core. Interactive tables and layout stay in hug-dev |
 | Whether a call reads, changes or deletes, and needs confirmation: `hug.action` | CLI, HTTP, MCP, terminal | In the core, which refuses a call that nobody confirmed |
 | Permission that needs the request or the signed-in person | HTTP, MCP, terminal | hug-http gives `request`. hug-cli refuses a check that takes arguments |
 | Values the host supplies, such as the signed-in person | HTTP, MCP, terminal | Designed, not moved. Left out of the description of inputs |
