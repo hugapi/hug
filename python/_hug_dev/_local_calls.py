@@ -717,9 +717,11 @@ def guard(
     codec_context=None,
 ):
     """Apply the same requirements before any provider or handler runs."""
+    from ._output_plan import http_text, negotiation
     from ._registry import _HTTP
     from .authentication import AGREED, _Challenge, _checks, _Unconfirmed
 
+    negotiate = negotiation(binding)
     checks = tuple(_checks(fn, binding))
     kind, agree = stated(fn)
 
@@ -743,6 +745,7 @@ def guard(
         context_module = module
     if (
         not checks
+        and not negotiate
         and not injections
         and not http_hooks
         and not agree
@@ -775,6 +778,18 @@ def guard(
             _ask.set(None)
         try:
             with authorized(request, ask=ask) as context:
+                if negotiate:
+                    try:
+                        selected = negotiate.select(request.get_header("accept", "*/*"))
+                    except ValueError:
+                        return 400, [], "bytes", b""
+                    if not selected:
+                        return 406, [], "bytes", b""
+                    token = http_text.set(selected is str)
+                    try:
+                        return execute(context, request, authorization, args, kwargs)
+                    finally:
+                        http_text.reset(token)
                 return execute(context, request, authorization, args, kwargs)
         except _Challenge as error:
             if not binding or binding.http_kind not in _HTTP:

@@ -1,0 +1,467 @@
+"""The same public invoice in independent installations."""
+
+import asyncio
+import unittest
+from dataclasses import dataclass
+from decimal import Decimal
+from importlib.util import find_spec
+
+import hug
+
+
+@dataclass
+class Money:
+    amount: Decimal
+    currency: str
+
+
+@dataclass
+class Invoice:
+    total: Money
+    _margin: Money
+
+
+bill = Invoice(Money(Decimal("19.90"), "USD"), Money(Decimal("8.71"), "USD"))
+calls = []
+
+
+def invoice() -> Invoice:
+    calls.append(1)
+    return bill
+
+
+def photo() -> type(hug.image("/path", alt="Map")):
+    return hug.image("/private", alt="Map")
+
+
+@hug.output_format.json_convert(Money)
+def money(value: Money) -> str:
+    return f"{value.amount} {value.currency}"
+
+
+@hug.output_format(to="text")
+def label(value: Money) -> str:
+    return f"{value.currency} {value.amount}"
+
+
+class Formats(unittest.TestCase):
+    def test_projection(self):
+        self.assertIs(invoice(), bill)
+        self.assertIs(hug.local(invoice)(), bill)
+        self.assertEqual(hug.present(invoice, bill), {"total": "19.90 USD"})
+
+        def prices() -> list[Money]:
+            return []
+
+        self.assertEqual(hug.present(prices, []), [])
+        self.assertEqual(hug.present(prices, [bill.total]), ["19.90 USD"])
+
+        def price() -> Money:
+            return bill.total
+
+        self.assertEqual(hug.present(price, price(), to="text"), "USD 19.90")
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_groups(self):
+        first, second = hug.Group(), hug.Group()
+
+        def route() -> Invoice:
+            return invoice()
+
+        @first.format(Money, to="json")
+        def amount(value: Money) -> str:
+            return str(value.amount)
+
+        for app, expected in ((first, "19.90"), (second, "19.90 USD")):
+            app.get("/bill")(route)
+            app.get("/short", output=lambda public: public["total"])(route)
+            path = app.openapi()["paths"]["/bill"]
+            schema = path["get"]["responses"]["200"]["content"]["application/json"][
+                "schema"
+            ]
+            self.assertEqual(schema["properties"], {"total": {"type": "string"}})
+            with hug.TestClient(app) as client:
+                self.assertEqual(client.get("/bill").json(), {"total": expected})
+                self.assertEqual(client.get("/short").content, expected.encode())
+
+    @unittest.skipUnless(find_spec("_hug_tui"), "needs terminal")
+    def test_image(self):
+        from hug._tui_form import Form
+
+        self.assertEqual(Form(photo).answer(), "Map")
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_tool(self):
+        app = hug.MCP("shop")
+        app.tool()(invoice)
+        app.tool()(photo)
+
+        async def run():
+            async with hug.MCPClient(app) as client:
+                self.assertNotIn("/private", str(await client.call_tool("photo", {})))
+                calls.clear()
+                reply = await client.call_tool("invoice", {})
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(reply.structured_content, {"total": "19.90 USD"})
+                self.assertIn("USD 19.90", str(reply.content))
+                self.assertNotIn("8.71", str(reply))
+
+        asyncio.run(run())
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_accept(self):
+        app = hug.Group()
+        ran = []
+
+        @app.post("/price")
+        def price() -> Money:
+            ran.append(1)
+            return bill.total
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.post("/price", headers={"Accept": "image/png"}).status_code, 406
+            )
+            self.assertEqual(ran, [])
+            self.assertEqual(
+                client.post(
+                    "/price", headers={"Accept": "application/json;q=0, */*;q=.7"}
+                ).content,
+                b"USD 19.90",
+            )
+            self.assertEqual(client.post("/price").json(), "19.90 USD")
+            self.assertEqual(len(ran), 2)
+
+    def test_neutral_atomic_and_specific(self):
+        import json
+        import plistlib
+
+        group = hug.Group()
+
+        @dataclass
+        class Price(Money):
+            pass
+
+        item = Price(bill.total.amount, bill.total.currency)
+
+        def show(value) -> str:
+            return value.currency
+
+        self.assertIs(group.format(Price, to="structured")(show), show)
+
+        @dataclass
+        class Other:
+            currency: str
+
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            group.format(Other, Price, to="structured")(show)
+        group.format(Other, to="structured")(show)
+
+        def price() -> Price:
+            return item
+
+        hug.override(price, Price, to="text")(label)
+
+        def render(to):
+            return hug.present(price, price(), group=group, to=to)
+
+        self.assertEqual(json.dumps(render("json")), '"USD"')
+        self.assertEqual(plistlib.loads(plistlib.dumps(render("plist"))), "USD")
+
+        @group.format(Price, to="plist")
+        def specific(value) -> str:
+            return str(value.amount)
+
+        self.assertEqual(plistlib.loads(plistlib.dumps(render("plist"))), "19.90")
+        self.assertEqual(render("json"), "USD")
+        self.assertIs(price(), item)
+        self.assertEqual(render("text"), "USD 19.90")
+        self.assertEqual(hug.present(price, price(), to="text"), "USD 19.90")
+
+    def test_declared_and_dynamic(self):
+        @dataclass
+        class Special(Money):
+            extra: str
+
+        @dataclass
+        class Child(Special):
+            pass
+
+        def dynamic():
+            return [Child(Decimal("2.00"), "CAD", "unexpected")]
+
+        def declared() -> list[Money | None]:
+            return dynamic()
+
+        def special(value) -> str:
+            return "special"
+
+        for order in (True, False):
+            group = hug.Group()
+            pairs = [(Special, special), (Money, money)]
+            for kind, converter in pairs if order else reversed(pairs):
+                group.format(kind, to="json")(converter)
+            self.assertEqual(hug.present(dynamic, dynamic(), group=group), ["special"])
+            self.assertEqual(
+                hug.present(declared, [*declared(), None], group=group),
+                ["2.00 CAD", None],
+            )
+        loop = []
+        loop.append(loop)
+        with self.assertRaises(hug.GuaranteeError):
+            hug.present(dynamic, loop)
+
+    def test_validated_copy(self):
+        from typing import Annotated, TypedDict
+
+        class Amount(TypedDict):
+            cents: Annotated[int, hug.Range(gt=0)]
+
+        group = hug.Group()
+        seen = []
+
+        @group.format(Invoice, to="json")
+        def cents(value) -> Amount:
+            seen.append(vars(value))
+            return {"cents": int(value.total.amount * 100), "_secret": "no", "extra": 2}
+
+        self.assertEqual(hug.present(invoice, bill, group=group), {"cents": 1990})
+        self.assertEqual(list(seen[0]), ["total"])
+        with self.assertRaises(hug.GuaranteeError):
+            hug.present(
+                invoice, Invoice(Money(Decimal(-1), "USD"), bill._margin), group=group
+            )
+        broken = Invoice(bill.total, bill._margin)
+        del broken.total
+        with self.assertRaises(hug.GuaranteeError):
+            hug.present(invoice, broken, group=group)
+        self.assertEqual(len(seen), 2)
+
+    def test_converter_errors(self):
+        def wrong(value) -> int:
+            return None
+
+        def raised(value) -> int:
+            raise RuntimeError("private")
+
+        for failing in (wrong, raised):
+            group = hug.Group()
+            group.format(Invoice, to="json")(failing)
+            with self.assertRaises(hug.GuaranteeError) as error:
+                hug.present(invoice, bill, group=group)
+            self.assertNotIn("private", str(error.exception))
+
+        def cycle(value) -> Invoice:
+            return bill
+
+        with self.assertRaisesRegex(TypeError, "Recursive"):
+            group = hug.Group()
+            group.format(Invoice, to="json")(cycle)
+            hug.present(invoice, bill, group=group)
+        with self.assertRaisesRegex(TypeError, "return type"):
+            group.format(Money, to="json")(lambda v: v)
+
+        def unknown(value) -> "Missing":  # noqa: F821
+            return 1
+
+        with self.assertRaisesRegex(TypeError, "Import"):
+            group.format(Money, to="json")(unknown)
+
+    def test_handler_overrides(self):
+        def price() -> Money:
+            return bill.total
+
+        @hug.override(price, Money, to="ui")
+        def shared(value) -> str:
+            return "shared"
+
+        @hug.override(price, Money, to="ui", interface="web")
+        def website(value) -> str:
+            return "web"
+
+        self.assertEqual(
+            hug.present(price, price(), to="ui", interface="desktop"), "shared"
+        )
+        self.assertEqual(hug.present(price, price(), to="ui", interface="web"), "web")
+
+    @unittest.skipUnless(find_spec("_hug_cli"), "needs CLI")
+    def test_cli(self):
+        import io
+        from contextlib import redirect_stdout
+
+        def price() -> Money:
+            return bill.total
+
+        @hug.override(price, Money, to="text", interface="cli")
+        def command(value) -> str:
+            return "cli"
+
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(hug.Command(price, result="print").main(["--json"]), 0)
+        self.assertEqual(output.getvalue().strip(), '"19.90 USD"')
+        for policy, expected in (("print", "cli"), ("json", '"19.90 USD"')):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(
+                    hug.Command(
+                        price,
+                        **(
+                            {"output": "json"}
+                            if policy == "json"
+                            else {"result": policy}
+                        ),
+                    ).main([]),
+                    0,
+                )
+            self.assertEqual(output.getvalue().strip(), expected)
+
+    @unittest.skipUnless(find_spec("_hug_tui"), "needs terminal")
+    def test_terminal(self):
+        from hug._tui_form import Form
+
+        def price() -> Money:
+            return bill.total
+
+        @hug.override(price, Money, to="ui", interface="tui")
+        def terminal(value) -> type(hug.text("ok")):
+            return hug.text("terminal")
+
+        self.assertEqual(Form(price).answer(), "terminal")
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_inclusion_and_override(self):
+        parent, child = hug.Group(), hug.Group()
+
+        @parent.format(Money, to="json")
+        def outer(value) -> str:
+            return "outer"
+
+        @child.format(Money, to="json")
+        def inner(value) -> str:
+            return "inner"
+
+        def price() -> Money:
+            return bill.total
+
+        def other() -> Money:
+            return bill.total
+
+        @hug.override(other, Money, to="json")
+        def shared(value) -> str:
+            return "shared"
+
+        @hug.override(other, Money, to="json", interface="http")
+        def route(value) -> str:
+            return "http"
+
+        child.get("/price")(price)
+        child.get("/other")(other)
+        parent.include(child)
+        with hug.TestClient(parent) as client:
+            self.assertEqual(client.get("/price").json(), "inner")
+            self.assertEqual(client.get("/other").json(), "http")
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_denied_and_failed(self):
+        import io
+        from contextlib import redirect_stderr
+
+        group = hug.Group()
+        events = []
+
+        @group.format(Money, to="json")
+        def invalid(value) -> str:
+            events.append("convert")
+            raise RuntimeError("private")
+
+        @group.post("/denied", requires=lambda: False)
+        def denied() -> Money:
+            events.append("denied")
+            return bill.total
+
+        @group.post("/save")
+        def save() -> Money:
+            events.append("saved")
+            return bill.total
+
+        with redirect_stderr(io.StringIO()), hug.TestClient(group) as client:
+            self.assertEqual(client.post("/denied").status_code, 403)
+            response = client.post("/save")
+            self.assertEqual(response.status_code, 500)
+            self.assertNotIn(b"private", response.content)
+        self.assertEqual(events, ["saved", "convert"])
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_override_and_empty_schema(self):
+        app = hug.MCP("shop")
+
+        def prices() -> list[Money]:
+            return []
+
+        @hug.override(prices, Money, to="json", interface="mcp")
+        def cents(value) -> int:
+            return int(value.amount * 100)
+
+        app.tool()(prices)
+
+        async def run():
+            async with hug.MCPClient(app) as client:
+                (tool,) = await client.list_tools()
+                shape = tool.outputSchema["properties"]["result"]
+                self.assertEqual(shape["items"]["type"], "integer")
+                result = await client.call_tool("prices", {})
+                self.assertEqual(result.structured_content, {"result": []})
+
+        asyncio.run(run())
+
+    def test_typed_mapping_and_enum(self):
+        from enum import Enum
+        from typing import TypedDict
+
+        class State(Enum):
+            OPEN = "open"
+
+        class Line(TypedDict):
+            amount: Money | None
+            state: State
+
+        def rows() -> list[Line]:
+            return [{"amount": None, "state": State.OPEN, "extra": "private"}]
+
+        group = hug.Group()
+
+        @group.format(State, to="json")
+        def state(public) -> str:
+            return public.upper()
+
+        self.assertEqual(
+            hug.present(rows, rows(), group=group), [{"amount": None, "state": "OPEN"}]
+        )
+        with self.assertRaises(hug.GuaranteeError):
+            hug.present(rows, [{"state": State.OPEN}], group=group)
+
+    def test_explicit_foreign_provider(self):
+        class Measurement:
+            def __init__(self, n):
+                self.n = n
+
+        class Extra(Measurement):
+            pass
+
+        def length() -> Measurement:
+            return Measurement(7)
+
+        group = hug.Group()
+
+        @group.format(Measurement, to="structured", opaque=True)
+        def units(value) -> int:
+            return value.n
+
+        self.assertEqual(hug.present(length, length(), group=group), 7)
+        with self.assertRaises(hug.GuaranteeError):
+            hug.present(length, Extra(7), group=group)
+        with self.assertRaises(TypeError):
+            hug.present(length, length())
+        with self.assertRaises(TypeError):
+            group.format(Invoice, to="structured", opaque=True)(units)

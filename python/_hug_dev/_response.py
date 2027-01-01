@@ -512,7 +512,15 @@ def content_fallback(annotation, binding):
 
 
 def compile_response(
-    annotation, include, ensure, binding, bridge=None, telemetry=None, *, mcp=False
+    annotation,
+    include,
+    ensure,
+    binding,
+    bridge=None,
+    telemetry=None,
+    *,
+    mcp=False,
+    function=None,
 ):
     """Compile the body contract once and check it while providers are open."""
     if getattr(binding, "kind", None) == "cli":
@@ -543,10 +551,23 @@ def compile_response(
     dynamic = hint is Any or hint is inspect.Signature.empty
     if binary and include is not None:
         raise ProjectionError("Use include only on record results.")
+    from ._output_plan import http_text, mcp_text, selected
+
+    host = "mcp" if mcp else "cli" if command else "http"
+    target = "text" if command and binding.output is None else "json"
+    human = None
+    if function and (
+        mcp
+        or host == "http"
+        and not getattr(binding, "output", None)
+        and not declared_media
+    ):
+        human = selected(function, hint, binding, "text", host, include, explicit=True)
     project = (
         None
         if binary
-        else compile_result(
+        else selected(function, hint, binding, target, host, include)
+        or compile_result(
             hint,
             include=include,
             structural=getattr(binding, "response_model", None) is not None,
@@ -574,6 +595,25 @@ def compile_response(
         from ._meaning import _Content
 
     def finish(value, args, named):
+        if human and mcp and (sink := mcp_text.get()) is not None:
+            sink.append(human(value))
+        if (
+            human
+            and not mcp
+            and http_text.get()
+            and type(value) not in (Response, FileResponse)
+        ):
+            text = human(value)
+            if type(text) is not str:
+                raise ProjectionError("HTTP text converters must return str.")
+            if ensure:
+                ensure(project(value), args, named)
+            return (
+                default,
+                [("content-type", "text/plain; charset=utf-8"), ("vary", "Accept")],
+                "bytes",
+                text.encode(),
+            )
         if fallback and isinstance(value, _Content):
             value = str(value)
             if not command and not mcp:

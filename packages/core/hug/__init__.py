@@ -12,6 +12,9 @@ __version__ = "3.0.0a3"
 
 # Every public name and the module that owns it. Nothing else is looked up.
 _CORE = {
+    "output_format": "output_format",
+    "present": "_formats",
+    "override": "_formats",
     "ServerSentEvent": "_meaning",
     "provider": "_group",
     "File": "_meaning",
@@ -82,7 +85,7 @@ default_output_format delete delete_context directive directives docs echo effec
 effect_policy effect_worker effects exception exceptions extend_api extensions form get handle
 head html inject input_format launch library lifespan managed markdown mcp
 middleware middleware_class mount not_found openapi openapi_for_python_client option
-options output_format page parse patch post preview preview_image preview_table
+options page parse patch post preview preview_image preview_table
 progressbar prompt prompts put pwa redirect refresh
 reqresp_middleware request_middleware response_middleware route row run schedule
 sink site startup static stream style surface table test type types
@@ -105,6 +108,8 @@ if TYPE_CHECKING:
     from ._errors import InputError as InputError
     from ._errors import NotConfirmed as NotConfirmed
     from ._examples import example as example
+    from ._formats import override as override
+    from ._formats import present as present
     from ._group import Entry as Entry
     from ._group import Group as Group
     from ._group import provider as provider
@@ -126,6 +131,7 @@ if TYPE_CHECKING:
     from ._rules import require as require
     from ._rules import required_if as required_if
     from ._rules import requires_positive as requires_positive
+    from .output_format import namespace as output_format  # noqa: F401
     from .running import progress as progress
 
 
@@ -191,6 +197,8 @@ def _light(name):
 
 
 def _load(name):
+    if name == "output_format":
+        return __import__("hug.output_format", fromlist=["json_convert"])
     if name in _CORE:
         module = __import__(f"{__name__}.{_CORE[name]}", fromlist=[name])
         value = getattr(module, name)

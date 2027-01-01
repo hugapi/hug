@@ -310,6 +310,13 @@ def output_shape(signature, entry, *, for_openapi=False):
             return "bytes", {}, {"type": "string", "format": "binary"}
     if entry.kind == "page":
         return None, None, {}
+    from ._output_plan import schema
+
+    if (
+        not entry.streaming
+        and (public := schema(entry.function, annotation, entry, "http")) is not None
+    ):
+        return public.get("type"), None, public
     return _shape(
         annotation,
         entry.include,

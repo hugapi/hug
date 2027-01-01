@@ -48,12 +48,13 @@ def _scalar(value, where, wire):
     return str(value) if isinstance(value, Path) else value
 
 
-def _any(value, where, depth, wire):
+def _any(value, where, depth, wire, recurse=None):
     """Without a type the value itself says what is public.
 
     A date, a local time, a path and a set need a declared type, which tells the
     caller how to read them.
     """
+    recurse = recurse or _any
     kind = type(value)
     if value is None or kind in _CLEAR:
         return _scalar(value, where, wire)
@@ -64,19 +65,21 @@ def _any(value, where, depth, wire):
     if not wire and isinstance(value, _Content):
         return str(value)
     if kind in (list, tuple):
-        return [_any(v, f"{where}[{i}]", depth + 1, wire) for i, v in enumerate(value)]
+        return [
+            recurse(v, f"{where}[{i}]", depth + 1, wire) for i, v in enumerate(value)
+        ]
     if kind is dict:
-        return _mapping(_any, value, where, depth, wire)
+        return _mapping(recurse, value, where, depth, wire)
     if isinstance(value, Enum) and isinstance(value.value, str):
-        return _any(value.value, where, depth + 1, wire)
+        return recurse(value.value, where, depth + 1, wire)
     if kind is Page:
         return {
-            "items": _any(value.items, f"{where}.items", depth + 1, wire),
+            "items": recurse(value.items, f"{where}.items", depth + 1, wire),
             "next_cursor": value.next_cursor,
         }
     if dataclasses.is_dataclass(kind):
         return {
-            field.name: _any(
+            field.name: recurse(
                 _read(value, field.name, where),
                 f"{where}.{field.name}",
                 depth + 1,
@@ -111,13 +114,15 @@ def publisher(
 
 
 def _build(hint, records, wire):
+    if hasattr(records, "select") and (selected := records.select(hint, wire)):
+        return selected
     if typing.get_origin(hint) is typing.Annotated:
         return _ruled(hint, records, wire)
     if type(hint).__name__ == "TypeAliasType":
         return _build(hint.__value__, records, wire)
     if hint is typing.Any:
         return _any
-    if not wire and typing.is_typeddict(hint):
+    if typing.is_typeddict(hint):
         return _dictionary(hint, records, wire)
     if not wire and isinstance(hint, type) and issubclass(hint, _Content):
 
@@ -139,7 +144,7 @@ def _build(hint, records, wire):
     if origin in (typing.Union, types.UnionType):
         return _either(parts, [_build(part, records, wire) for part in parts])
     if hint in (list, dict, tuple, set):
-        return _container(hint, _any)
+        return _container(hint, _build(typing.Any, records, wire))
     if origin in (list, set) or origin is tuple and parts[1:] == (...,):
         return _container(origin, _build(parts[0], records, wire))
     if origin is tuple:
@@ -299,22 +304,23 @@ def _record(kind, records, wire):
             raise _wrong(where, "expected the declared record")
         if depth > _DEPTH:
             raise _wrong(where, "the result is nested too deeply")
-        return {
+        public = {
             name: one(_read(value, name, where), f"{where}.{name}", depth + 1, wire)
             for name, one in shows.items()
         }
+
+        return (
+            types.SimpleNamespace(**public)
+            if getattr(records, "source", False)
+            else public
+        )
 
     records[kind] = show
     return show
 
 
-def _dictionary(kind, records, wire):
+def dictionary_fields(kind):
     """Resolve presence markers after evaluating postponed annotations."""
-    if kind in records:
-        return lambda value, where, depth, wire: records[kind](
-            value, where, depth, wire
-        )
-    records[kind] = None
     required = set(kind.__required_keys__)
     shows = {}
     for name, hint in typing.get_type_hints(kind, include_extras=True).items():
@@ -335,10 +341,21 @@ def _dictionary(kind, records, wire):
             marks[:0] = extra
         if marks:
             hint = typing.Annotated[hint, *marks]
-        shows[name] = _build(hint, records, wire)
+        shows[name] = hint
+    return shows, required.intersection(shows)
+
+
+def _dictionary(kind, records, wire):
+    if kind in records:
+        return lambda value, where, depth, wire: records[kind](
+            value, where, depth, wire
+        )
+    records[kind] = None
+    hints, required = dictionary_fields(kind)
+    shows = {name: _build(hint, records, wire) for name, hint in hints.items()}
 
     def show(value, where, depth, wire):
-        if type(value) is not dict or not required.intersection(shows) <= value.keys():
+        if type(value) is not dict or not required <= value.keys():
             raise _wrong(where, "expected the declared dictionary")
         if depth > _DEPTH:
             raise _wrong(where, "the result is nested too deeply")

@@ -159,9 +159,11 @@ def _responses(operation, takes_body):
         }
     done = {"description": "Function result"}
     if operation.status not in EMPTY:
-        schema = result(operation.hint)
+        schema = result(operation.hint, converters=operation.converters)
         done["content"] = {"application/json": {"schema": schema}}
-        if operation.hint is Any:
+        if operation.output:
+            done["content"] = {}
+        if operation.output or operation.human or operation.hint is Any:
             done["content"]["text/plain"] = {"schema": {"type": "string"}}
     found[str(operation.status)] = done
     if operation.method == "head":  # An answer to HEAD has no body.

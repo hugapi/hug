@@ -8,7 +8,7 @@ from enum import Enum
 from pathlib import Path
 
 from ._meaning import Page
-from ._public import fields
+from ._public import dictionary_fields, fields
 
 _TYPES = {
     "str": {"type": "string"},
@@ -100,8 +100,23 @@ def entries(inputs, whole=""):
     }
 
 
-def result(hint, around=()):
+def result(hint, around=(), *, converters=None, semantic=False):
+    return _result(hint, around, converters or {}, semantic)
+
+
+def _result(hint, around, converters, semantic):
     """The public shape of a result, which is what the caller gets to see."""
+    from ._meaning import _Content
+
+    def result(part, parents):
+        return _result(part, parents, converters, semantic)
+
+    if isinstance(hint, type) and semantic and issubclass(hint, _Content):
+        return {"type": "string"}
+    if isinstance(hint, type) and hint in converters:
+        if hint in around:
+            raise TypeError("Recursive output conversion.")
+        return _result(converters[hint][1], (*around, hint), converters, True)
     if type(hint).__name__ == "TypeAliasType":
         return result(hint.__value__, around)
     if typing.get_origin(hint) is typing.Annotated:
@@ -161,16 +176,19 @@ def result(hint, around=()):
         return {"type": "array", "items": {}}
     if isinstance(hint, type) and issubclass(hint, Enum):
         return {"type": "string", "enum": [member.value for member in hint]}
-    if dataclasses.is_dataclass(hint):
+    if dataclasses.is_dataclass(hint) or typing.is_typeddict(hint):
         if hint in around:
             return {"type": "object"}  # The record holds itself.
-        shapes = {
-            name: result(part, (*around, hint)) for name, part in fields(hint).items()
-        }
+        parts, required = (
+            dictionary_fields(hint)
+            if typing.is_typeddict(hint)
+            else (fields(hint), None)
+        )
+        shapes = {name: result(part, (*around, hint)) for name, part in parts.items()}
         return {
             "type": "object",
             "properties": shapes,
-            "required": list(shapes),
+            "required": [n for n in shapes if required is None or n in required],
             "additionalProperties": False,
         }
     return {"type": "object"}

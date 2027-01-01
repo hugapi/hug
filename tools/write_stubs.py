@@ -56,7 +56,11 @@ def stubs():
 
 def main(check):
     expected = dict(stubs())
-    present = {p for p in STUBS.rglob("*.pyi") if p != STUBS / "__init__.pyi"}
+    present = {
+        p
+        for p in STUBS.rglob("*.pyi")
+        if p not in (STUBS / "__init__.pyi", STUBS / "output_format.pyi")
+    }
     wrong = present - set(expected)
     wrong |= {
         path

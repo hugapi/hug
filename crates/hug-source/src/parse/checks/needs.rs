@@ -18,7 +18,7 @@ use std::{
 const CORE: &str =
     "Busy Duration Email Entry Group GuaranteeError InputError Length NonEmpty Page \
 Prepared Range RuleError describe ensure example heading image link local not_before prepare progress require required_if \
-File ServerSentEvent provider requires_positive text";
+File ServerSentEvent output_format override present provider requires_positive text";
 const CLI: &str = "Argument Command Option run_saved";
 const HTTP: &str = "TestClient asgi wsgi";
 const STORAGE: &str = "Reference Unique store";
@@ -41,7 +41,7 @@ default_input_format default_output_format delete delete_context directive direc
 echo effect effect_policy effect_worker effects exception exceptions extend_api extensions form get \
 handle head html inject input_format launch library lifespan managed \
 markdown middleware middleware_class mount not_found openapi openapi_for_python_client \
-option options output_format page parse patch post preview preview_image preview_table \
+option options page parse patch post preview preview_image preview_table \
 progressbar prompt prompts put pwa redirect refresh reqresp_middleware \
 request_middleware response_middleware route row run schedule sink site startup static \
 stream style surface table test type types use version_diff web";
@@ -54,7 +54,8 @@ finish markup not_found openapi_extra openapi_url provide \
 redoc_url reflow require_command root schemas suggest_commands webhooks";
 const GROUP_HTTP_SETTINGS: &str = "max_body_size prefix title validation_status";
 /// What a route takes from hug-http. Any other setting is one of hug-dev.
-const ROUTE_SETTINGS: &str = "deprecated description max_body_size method operation_id path \
+const ROUTE_SETTINGS: &str =
+    "deprecated description max_body_size method operation_id output path \
 requires status summary tags";
 
 const COMMAND_SETTINGS: &str =
@@ -259,7 +260,15 @@ impl Uses {
         };
         for keyword in &call.arguments.keywords {
             let name = keyword.arg.as_deref().unwrap_or_default();
-            // hug-cli prints a result or keeps it. Only hug-dev encodes one.
+            if shown == "Group.cli"
+                && name == "output"
+                && keyword
+                    .value
+                    .as_string_literal_expr()
+                    .is_some_and(|text| text.value.to_str() == "json")
+            {
+                continue;
+            }
             let encoded = shown == "Group.cli"
                 && name == "result"
                 && keyword
@@ -527,7 +536,13 @@ impl<'a> Visitor<'a> for Uses {
             let server = object == Some("MCP")
                 || class.is_some_and(|name| name == "MCP")
                 || self.public(&attribute.value) == Some("MCP");
-            if server && has(MCP_MORE, method) {
+            if self.public(&attribute.value) == Some("output_format") && method != "json_convert" {
+                self.need(
+                    Some("dev"),
+                    format!("hug.output_format.{method}"),
+                    expr.range(),
+                );
+            } else if server && has(MCP_MORE, method) {
                 self.need(Some("mcp-sdk"), format!("MCP.{method}"), expr.range());
             } else if object == Some("Group") {
                 let extra = if has(GROUP_CLI, method) {

@@ -7,8 +7,8 @@ from collections.abc import Callable, Mapping, Sequence
 
 import hug
 from hug._check import _own
+from hug._formats import formats, projection
 from hug._group import _checks
-from hug._public import publisher
 from hug._sensitive import _sensitive
 
 F = typing.TypeVar("F", bound=Callable[..., typing.Any])
@@ -25,6 +25,7 @@ UNSAFE = r"^\.{1,2}$|[/\\%\u0000-\u001f\u007f-\u009f]"
 class Options(typing.TypedDict, total=False):
     """What a route takes here. hug-dev has more."""
 
+    output: Callable
     status: int
     requires: Callable[..., bool] | Sequence[Callable[..., bool]] | None
     tags: Sequence[str]
@@ -172,6 +173,7 @@ class Operation:
             raise TypeError("Serve this group with hug.asgi or hug serve of hug-dev.")
         self.method, path = entry.name.split(" ", 1)
         around = [(group, ""), *((item.group, item.prefix) for item in entry.within)]
+        self.groups = tuple(owner for owner, _ in around)
         given = {}
         prefix = ""
         for owner, extra in around:  # The nearest group decides.
@@ -230,7 +232,21 @@ class Operation:
         self.whole = names.pop() if alone else ""
         hints = typing.get_type_hints(self.prepared.function, include_extras=True)
         self.hint = hints.get("return", typing.Any)
-        self.publish = publisher(self.hint)
+        self.output = self.settings.get("output")
+        if self.output is not None:
+            if self.status in EMPTY:
+                raise ValueError("A bodyless response cannot have a formatter.")
+            inspect.signature(self.output).bind(object())
+        self.converters = formats(self.function, "json", "http", self.groups)
+        self.publish = projection(self.hint, self.converters, semantic=False)
+        human = formats(self.function, "text", "http", self.groups)
+        self.human = (
+            projection(self.hint, human)
+            if isinstance(self.hint, type)
+            and human.get(self.hint)
+            != formats(self.function, "structured", "http", self.groups).get(self.hint)
+            else None
+        )
         self.checks = [(check, _wanted(check)) for check in self.entry.requires]
 
     @property
