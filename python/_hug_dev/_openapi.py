@@ -225,6 +225,10 @@ def _error_content():
     }
 
 
+def _empty_redirect(status, schema):
+    return 300 <= status < 400 and schema.get("type") == "null"
+
+
 def _responses(entry, op, result, annotation):
     responses = op["responses"]
     success = responses.pop("200")
@@ -259,7 +263,7 @@ def _responses(entry, op, result, annotation):
                 "schema": {"type": "string", "format": "binary"}
             }
         }
-    elif 300 <= status < 400 and result.get("type") == "null":
+    elif _empty_redirect(status, result):
         success.pop("content", None)
     from ._output_plan import offers_text
 
@@ -320,7 +324,9 @@ def _responses(entry, op, result, annotation):
             schema = _shape(
                 body_annotation(response_type), selection, for_openapi=True
             )[2]
-            if not (300 <= code < 400 and schema == {"type": "null"}):
+            if _empty_redirect(code, schema):
+                response["description"] = schema.get("description", reason)
+            else:
                 response["content"] = {_JSON: {"schema": schema}}
         responses[str(code)] = response
     for code, response in responses.items():
