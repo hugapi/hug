@@ -4,7 +4,7 @@ import inspect
 import typing
 from contextvars import ContextVar
 
-from hug._formats import applies, formats, projection
+from hug._formats import applies, formats, human_projection, projection
 from hug._json_schema import result
 
 http_choice = ContextVar("http_choice", default=None)
@@ -39,6 +39,8 @@ def choices_for(fn, hint, binding, to, host, include=None, explicit=False):
 def selected(fn, hint, binding, to, host, include, explicit=False):
     choices = choices_for(fn, hint, binding, to, host, include, explicit)
     if choices is not None:
+        if host == "mcp" and explicit:
+            return human_projection(fn, hint, getattr(binding, "format_groups", ()))
         return projection(hint, choices, semantic=host != "http" or to == "text")
 
 

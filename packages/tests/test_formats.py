@@ -295,6 +295,79 @@ class Formats(unittest.TestCase):
             self.assertEqual(client.get("/item").json(), {"value": "ok"})
         self.assertEqual(events, [1])
 
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_unrelated_text_converter_keeps_mcp_redaction(self):
+        @dataclass
+        class Entry:
+            name: str
+            note: str
+
+        events = []
+
+        def read(many: bool = False):
+            entry = Entry("shown", "omitted")
+            return [entry] if many else entry
+
+        @hug.override(read, Entry, to="json")
+        def public(value) -> str:
+            events.append("public")
+            return value.name
+
+        @hug.override(read, int, to="text")
+        def unrelated(value) -> str:
+            return str(value)
+
+        server = hug.MCP("records")
+        server.tool()(read)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                for many in (False, True):
+                    answer = await client.call_tool("read", {"many": many})
+                    self.assertIn("shown", str(answer.content))
+                    self.assertNotIn("omitted", str(answer.content))
+
+        asyncio.run(run())
+        self.assertEqual(events, ["public", "public"])
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_typed_dict_resolution_once(self):
+        from typing import TypedDict
+
+        class Row(TypedDict):
+            value: "checks.append(1) or int"  # noqa: F821 - resolved on Row
+
+        Row.checks = []
+        app = hug.Group()
+
+        @app.format(int, to="json")
+        def shown(value) -> str:
+            return str(value)
+
+        @app.get("/row")
+        def row() -> Row:
+            return {"value": 1}
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/row").json(), {"value": "1"})
+        self.assertEqual(Row.checks, [1])
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_collection_alias(self):
+        import typing
+
+        if not hasattr(typing, "TypeAliasType"):
+            self.skipTest("requires Python 3.12")
+        Rows = typing.TypeAliasType("Rows", list[Money])
+        app = hug.Group()
+
+        @app.get("/rows")
+        def rows() -> Rows:
+            return [bill.total]
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/rows").json(), ["19.90 USD"])
+
     def test_projection(self):
         self.assertIs(invoice(), bill)
         self.assertIs(hug.local(invoice)(), bill)

@@ -10,9 +10,10 @@ from collections.abc import Callable, Iterable, Mapping
 import hug
 from hug._check import GuaranteeError, _own, permit
 from hug._errors import _safe_message, public_correction
-from hug._formats import applies, formats, projection
+from hug._formats import formats, human_projection, projection
 from hug._group import _checks
 from hug._json_schema import entries, result
+from hug._public import planning
 from hug._sensitive import _sensitive
 from hug._wire import examine, flatten
 from hug.running import execution
@@ -249,6 +250,7 @@ def _adapted(schema):
 class Tool:
     """One function, described and ready to call."""
 
+    @planning()
     def __init__(self, name, function, said):
         self.name, self.requires = name, said["requires"]
         try:
@@ -283,13 +285,7 @@ class Tool:
         self.hint = hints.get("return", typing.Any)
         self.converters = formats(function, "json", "mcp")
         self.publish = projection(self.hint, self.converters)
-        text = formats(function, "text", "mcp")
-        self.human = (
-            projection(self.hint, text)
-            if text != formats(function, "structured", "mcp")
-            and applies(self.hint, text, False)
-            else None
-        )
+        self.human = human_projection(function, self.hint)
 
     def _hints(self, given):
         """What the function says it does, in the words that AI clients act on."""

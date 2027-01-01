@@ -119,3 +119,14 @@ does. Full TestClient route and OpenAPI preparation share the public field
 cache so one public annotation is evaluated once per plan. The expanded
 formatter suite has 30 cases. The follow-up wheels measure 55,265 bytes
 for core, 21,757 for HTTP and 15,159,424 for the Linux development host.
+
+## MCP fallback and annotation re-review
+
+Review of 83a6f1aac found that an unrelated label could replace the public
+MCP fallback with a wider record. The two hosts now share the choice of
+human projection. Tests cover an untyped record and a list, including an
+assertion that the JSON converter runs once per call. Additional regressions
+cover Python 3.12 collection aliases and TypedDict annotation reuse across
+route and schema preparation. The 33 focused cases passed on the full host
+and with three expected skips on the split host. The rebuilt core wheel was
+55,705 bytes. Offline installation and distribution checks passed.
