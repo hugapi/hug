@@ -28,8 +28,11 @@ fn declaration<'a>(
     let Expr::Tuple(items) = sub.slice.as_ref() else {
         return None;
     };
-    let [Expr::Name(base), Expr::Call(call)] = items.elts.as_slice() else {
-        return None;
+    let (base, call) = match items.elts.as_slice() {
+        [Expr::Name(base), Expr::Call(call)]
+        | [Expr::Name(base), Expr::Call(call), Expr::StringLiteral(_)]
+        | [Expr::Name(base), Expr::StringLiteral(_), Expr::Call(call)] => (base, call),
+        _ => return None,
     };
     let scalar = base.id.as_str();
     if typing_name(&sub.value)? != "Annotated" || !aliases.trusted_scalar(&sub.value, scalar) {

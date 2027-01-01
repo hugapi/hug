@@ -1670,9 +1670,15 @@ fn dispatch() -> Result<u8, String> {
                 f.control.unwrap_or("unresolved"),
                 f.reason
             );
+            if let Some(text) = &f.description {
+                println!("    {text}");
+            }
             if action == "inspect" {
                 data::print_rules(f, "    ");
             }
+        }
+        if let Some(text) = &s.return_description {
+            println!("Returns: {text}");
         }
         return Ok(0);
     }

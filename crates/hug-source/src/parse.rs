@@ -34,6 +34,7 @@ mod imports;
 #[path = "modeling.rs"]
 pub mod modeling;
 mod outputs;
+mod prose;
 mod records;
 mod script;
 mod security;
@@ -362,6 +363,11 @@ fn select_body(
             warnings.push(reason.clone());
         }
         let docstring = documentation(&function.body);
+        let mut return_description = function
+            .returns
+            .as_deref()
+            .and_then(|r| prose::description(r, hints));
+        prose::fallback(docstring, &mut fields, &mut return_description);
         let examples = if public {
             crate::examples::collect(
                 function,
@@ -452,6 +458,7 @@ fn select_body(
             composition,
             evidence: "source",
             public,
+            return_description,
             return_type: return_annotation(function, hints),
             output_fields: output.map(|(_, fields)| fields.to_vec()),
             visual_list: hints.records.lists.remove(&function.start()),
@@ -513,6 +520,7 @@ fn documentation(body: &[Stmt]) -> &str {
 
 fn return_annotation(function: &StmtFunctionDef, aliases: &aliases::Aliases<'_>) -> Option<String> {
     function.returns.as_deref().map(|r| {
+        let r = prose::bare(r, aliases);
         aliases
             .outputs
             .get(&function.start())
@@ -668,8 +676,14 @@ fn parameter(
     // A Literal may repeat a secret default. Redact before deriving the
     // signature, field description or explanation from the annotation.
     let (blocked, redact) = redaction(name);
+    let prose = ty
+        .filter(|_| !redact)
+        .and_then(|e| prose::description(e, aliases));
+    let ty = ty.map(|e| if redact { e } else { prose::bare(e, aliases) });
     let nullable = ty.and_then(nullable_member);
-    let base = nullable.or(ty);
+    let base = nullable
+        .or(ty)
+        .map(|e| if redact { e } else { prose::bare(e, aliases) });
     let is_reference = !redact && base.is_some_and(|expr| reference(expr, aliases));
     let bounds = base
         .filter(|_| !redact)
@@ -739,6 +753,10 @@ fn parameter(
                 .records
                 .row_annotation(expr)
                 .or_else(|| annotation(expr))
+                .or_else(|| {
+                    let name = annotation(base?)?;
+                    Some(format!("{name}{suffix}"))
+                })
         }
     });
     let decimal = base.is_some_and(|e| aliases.constructor(e, "Decimal"));
@@ -913,6 +931,7 @@ fn parameter(
         None
     };
     fields.push(StaticField {
+        description: prose,
         type_source: None,
         item_fields: Vec::new(),
         name: name.into(),

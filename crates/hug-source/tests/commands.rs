@@ -350,9 +350,8 @@ cmd = Command(run, section_starts={"limit": "Settings"})
         source.replace("Option(\"-l\")", "Option(help='again')"),
     )
     .unwrap();
-    assert!(commands(dir.path(), &file)
-        .unwrap_err()
-        .contains("Duplicate"));
+    let updated = commands(dir.path(), &file).unwrap();
+    assert_eq!(updated["commands"][0]["parameters"][0]["help"], "again");
 }
 
 #[test]

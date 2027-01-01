@@ -367,17 +367,23 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
             } else {
                 crate::completion::named_flags(f).join(" / ")
             };
-            write!(keywords, " {usage}").unwrap();
+            let description = f.description.as_deref().unwrap_or_default();
+            write!(keywords, " {usage} {description}").unwrap();
             write!(
                 html,
-                r#"<tr><th scope="row"><code>{}</code></th><td>{}</td><td>{}</td><td><code>{}</code></td></tr>"#,
+                r#"<tr><th scope="row"><code>{}</code> {}</th><td>{}</td><td>{}</td><td><code>{}</code></td></tr>"#,
                 escape(&f.name),
+                escape(description),
                 escape(f.annotation.as_deref().unwrap_or("Unknown")),
                 escape(default),
                 escape(&usage)
             ).unwrap();
         }
         html.push_str("</tbody></table></div>");
+    }
+    if let Some(text) = &s.return_description {
+        write!(html, "<h2>Returns</h2><p>{}</p>", escape(text)).unwrap();
+        write!(keywords, " {text}").unwrap();
     }
     Ok(Page {
         source: output.clone(),

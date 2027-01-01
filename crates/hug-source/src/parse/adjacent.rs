@@ -138,6 +138,34 @@ fn inspect(original: &Symbol) -> Option<Symbol> {
     .ok()?
     .pop()?;
     mark_fields(&mut result, original);
+    // A compatible stub may document only the missing types it supplied.
+    // Never transplant stub expressions or its import bindings into source.
+    for (field, old) in result.fields.iter_mut().zip(&original.fields) {
+        if field.description.is_none()
+            && field.type_source == Some("adjacent")
+            && field.name == old.name
+            && !super::redaction(&field.name).1
+        {
+            if let Some(ty) = hint
+                .parameters
+                .iter()
+                .find(|p| p.name().as_str() == field.name)
+                .and_then(|p| p.annotation())
+            {
+                field.description = types.documented(ty).map(|(_, text)| text);
+            }
+        }
+    }
+    if original.return_type.is_none()
+        && result.return_type.is_some()
+        && result.return_description.is_none()
+    {
+        result.return_description = hint
+            .returns
+            .as_deref()
+            .and_then(|ty| types.documented(ty))
+            .map(|(_, text)| text);
+    }
     Some(result)
 }
 
@@ -164,7 +192,10 @@ fn supported(module: &str, target: &str) -> bool {
     matches!(
         (module, target),
         ("builtins", "float" | "str" | "int" | "bool" | "list")
-            | ("typing" | "typing_extensions", "Optional" | "TypeAlias")
+            | (
+                "typing" | "typing_extensions",
+                "Optional" | "TypeAlias" | "Annotated"
+            )
     )
 }
 
@@ -263,7 +294,24 @@ impl<'a> StubTypes<'a> {
             .then_some(())
     }
 
+    fn documented<'b>(&self, expr: &'b Expr) -> Option<(&'b Expr, String)> {
+        let sub = expr.as_subscript_expr()?;
+        let imported = match sub.value.as_ref() {
+            Expr::Name(n) => self.aliases.get(n.id.as_str()) == Some(&"Annotated"),
+            Expr::Attribute(a) if a.attr.as_str() == "Annotated" => matches!(
+                self.modules.get(a.value.as_name_expr()?.id.as_str()),
+                Some(&"typing" | &"typing_extensions")
+            ),
+            _ => false,
+        };
+        let [base, Expr::StringLiteral(text)] = sub.slice.as_tuple_expr()?.elts.as_slice() else {
+            return None;
+        };
+        imported.then_some((base, super::prose::clean(text.value.to_str())?))
+    }
+
     fn annotation(&self, expr: &Expr) -> Option<Box<Expr>> {
+        let expr = self.documented(expr).map_or(expr, |(base, _)| base);
         let mut expr = Box::new(expr.clone());
         match &mut *expr {
             Expr::BinOp(pair) if pair.op == Operator::BitOr => {

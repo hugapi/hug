@@ -14,7 +14,7 @@ type Rows<'a> = BTreeMap<&'a str, Row<'a>>;
 
 #[derive(Default)]
 struct Row<'a> {
-    members: Vec<(&'a str, &'a str)>,
+    members: Vec<(&'a str, &'a str, Option<String>)>,
     depth: usize,
     nodes: usize,
     cost: usize,
@@ -24,9 +24,10 @@ impl Row<'_> {
     fn expand(&self, rows: &Rows) -> Vec<OutputField> {
         self.members
             .iter()
-            .map(|&(name, ty)| {
+            .map(|&(name, ty, ref description)| {
                 let child = rows.get(ty);
                 OutputField {
+                    description: description.clone(),
                     name: name.into(),
                     kind: if child.is_some() { "record" } else { ty }.into(),
                     fields: child.map(|row| row.expand(rows)),
@@ -41,6 +42,7 @@ fn fields<'a>(
     names: &Names,
     temporal: &BTreeSet<&str>,
     rows: &Rows,
+    aliases: &super::aliases::Aliases<'a>,
 ) -> Option<Row<'a>> {
     let mut row = Row {
         depth: 1,
@@ -63,7 +65,7 @@ fn fields<'a>(
         if !a.simple || a.value.is_some() || !seen.insert(name) || seen.len() > 512 {
             return None;
         }
-        let Expr::Name(ty) = a.annotation.as_ref() else {
+        let Expr::Name(ty) = super::prose::bare(&a.annotation, aliases) else {
             return None;
         };
         let kind = ty.id.as_str();
@@ -79,7 +81,14 @@ fn fields<'a>(
         // Count even empty record placements. Counting only primitive
         // leaves would let repeated all-private rows expand without bound.
         row.nodes += 1;
-        row.cost = row.cost.checked_add(128 + name.len())?;
+        let description = if redaction(name).1 {
+            None
+        } else {
+            super::prose::description(&a.annotation, aliases)
+        };
+        row.cost = row
+            .cost
+            .checked_add(128 + name.len() + description.as_ref().map_or(0, String::len))?;
         if let Some(child) = child {
             row.nodes += child.nodes;
             row.depth = row.depth.max(1 + child.depth);
@@ -90,7 +99,7 @@ fn fields<'a>(
         if row.nodes > 512 || row.depth > 8 {
             return None;
         }
-        row.members.push((name, kind));
+        row.members.push((name, kind, description));
     }
     Some(row)
 }
@@ -99,6 +108,7 @@ pub(super) fn collect<'a>(
     body: &'a [Stmt],
     exports: &Exports<'_>,
     bindings: &mut Option<Names<'a>>,
+    aliases: &super::aliases::Aliases<'a>,
 ) -> Outputs {
     let mut rows = Rows::new();
     let mut outputs = Outputs::new();
@@ -138,7 +148,7 @@ pub(super) fn collect<'a>(
                     && !redaction(name).1
                     && super::simple_type(name).is_none()
                 {
-                    if let Some(row) = fields(c, names, &temporal, &rows) {
+                    if let Some(row) = fields(c, names, &temporal, &rows, aliases) {
                         rows.insert(name, row);
                     }
                 }
@@ -148,7 +158,7 @@ pub(super) fn collect<'a>(
                     continue;
                 };
                 let names = bindings.as_ref().unwrap();
-                let (item, wrapper) = match ret {
+                let (item, wrapper) = match super::prose::bare(ret, aliases) {
                     Expr::Subscript(s) => match s.value.as_ref() {
                         Expr::Name(n) if n.id == "list" && names.unbound("list") => {
                             (s.slice.as_ref(), "list")

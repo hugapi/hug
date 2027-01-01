@@ -78,13 +78,16 @@ impl Aliases<'_> {
     }
 
     fn trusted_annotation(&self, annotated: &Expr) -> bool {
+        self.typing_annotation(annotated) && self.hug.is_some_and(|at| at < annotated.start())
+    }
+
+    pub(super) fn typing_annotation(&self, annotated: &Expr) -> bool {
         let import = match annotated {
             Expr::Name(_) => self.annotated,
             Expr::Attribute(_) => self.typing,
             _ => None,
         };
         import.is_some_and(|at| at < annotated.start())
-            && self.hug.is_some_and(|at| at < annotated.start())
     }
 
     // Offering choices for publication needs stronger evidence than a
@@ -225,7 +228,7 @@ pub(super) fn collect<'a>(
         if names.dynamic || !names.unique("hug") {
             aliases.hug = None;
         }
-        if !names.unique("Annotated") {
+        if names.dynamic || !names.unique("Annotated") {
             aliases.annotated = None;
         }
         if names.dynamic || !names.unique("Literal") {
@@ -266,7 +269,7 @@ pub(super) fn collect<'a>(
             }
         }
     }
-    aliases.outputs = super::outputs::collect(body, exports, bindings);
+    aliases.outputs = super::outputs::collect(body, exports, bindings, &aliases);
     aliases.records = super::records::collect(body, exports, bindings, &aliases);
     aliases
 }

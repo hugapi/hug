@@ -165,6 +165,9 @@ fn section(
     if let Some(help) = node["help"].as_str() {
         blocks.push(prose(help, rich));
     }
+    if let Some(text) = node["return_description"].as_str() {
+        blocks.push(format!("Returns: {}", plain(text)));
+    }
     let mut usage = format!("$ {command} [OPTIONS]");
     if group {
         usage.push_str(" COMMAND [ARGS]...");

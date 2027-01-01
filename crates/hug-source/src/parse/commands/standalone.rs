@@ -136,11 +136,8 @@ fn parameter(annotation: &Expr, imports: &Imports, marker: Option<&Expr>) -> Res
             imports,
         )?;
     }
-    if let Some(description) = help {
-        if field.get("help").is_some() {
-            return Err("Duplicate inline help.".into());
-        }
-        field["help"] = text(description)
+    if let Some(description) = help.filter(|_| field.get("help").is_none()) {
+        field["shared_help"] = text(description)
             .map(|s| json!(s))
             .unwrap_or_else(|_| json!({"unresolved":true}));
     }
@@ -403,6 +400,11 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
                 .map(|s| json!(s))
                 .unwrap_or_else(|_| json!({"unresolved":true}));
         }
+        if let Some(shared) = field.as_object_mut().unwrap().remove("shared_help") {
+            if field.get("help").is_none() && !super::super::hide_default(k) {
+                field["help"] = shared;
+            }
+        }
         if k.starts_with('_')
             || !matches!(
                 field["type"].as_str(),
@@ -506,7 +508,17 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
     if let Some(k) = options.keys().next() {
         return Err(format!("Unknown command parameter {k}."));
     }
-    Ok(json!({"name":key,"parameters":fields,"result":"exit","result_source":"standalone"}))
+    let mut report =
+        json!({"name":key,"parameters":fields,"result":"exit","result_source":"standalone"});
+    if let Some(ret) = f.returns.as_deref() {
+        if let Ok(exports) = super::super::exports::read(body) {
+            let aliases = super::super::aliases::collect(body, &exports, &mut None);
+            if let Some(text) = super::super::prose::description(ret, &aliases) {
+                report["return_description"] = json!(text);
+            }
+        }
+    }
+    Ok(report)
 }
 
 pub(super) fn read(body: &[Stmt]) -> Contract {
