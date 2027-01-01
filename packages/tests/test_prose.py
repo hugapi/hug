@@ -197,6 +197,62 @@ class Prose(unittest.TestCase):
             for value in ("Calculate.", "Packed mass.", "Parcel count.", "Coût en €."):
                 self.assertEqual(text.count(value), 1, text)
 
+    @unittest.skipIf(hug._dev is None, "needs native module commands")
+    def test_native_module_argument_fallback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "file.py").write_text(
+                '''from typing import Annotated
+
+def quote(weight: Annotated[float, "Mass."], units: int) -> int:
+    """Calculate.
+
+    Args:
+        weight: old weight
+        units: Parcel count.
+    Returns:
+        Total.
+    """
+    raise AssertionError("Never invoke for help")
+'''
+            )
+            text = subprocess.check_output(
+                [
+                    str(Path(sys.executable).with_name("hug")),
+                    "run",
+                    "file.py",
+                    "quote",
+                    "--help",
+                ],
+                cwd=folder,
+                text=True,
+            )
+        self.assertNotIn("old weight", text)
+        for value in ("Mass.", "Parcel count.", "Total."):
+            self.assertEqual(text.count(value), 1, text)
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs hug-http")
+    def test_query_omission_guidance_survives_help(self):
+        @dataclass
+        class Filters:
+            tags: Annotated[list[str], "Tags."] = field(default_factory=list)
+
+        app = hug.Group()
+
+        @app.get("/find")
+        def find(
+            filters: Filters, q: Annotated[str | None, "Search term."] = None
+        ) -> int:
+            raise AssertionError("Never invoke for inspection")
+
+        params = app.openapi()["paths"]["/find"]["get"]["parameters"]
+        texts = {p["name"]: p["schema"]["description"] for p in params}
+        self.assertEqual(
+            texts["q"], "Search term. Omit this parameter to use the default (null)."
+        )
+        self.assertEqual(
+            texts["filters.tags"], "Tags. Omit this parameter to use the default ([])."
+        )
+
     @unittest.skipUnless(find_spec("_hug_http"), "needs hug-http")
     def test_documented_converted_field(self):
         @dataclass

@@ -1272,17 +1272,21 @@ def _application(
         if action == "command" and binding is None:
             native_action = "run-module"
         if args == ["--help"]:
-            from hug._prose import cli_summary
+            from hug._prose import cli_summary, sections
 
             handler, label, doc, fields = plan
-            doc = cli_summary(doc, (field[0] for field in fields))
+            summary = cli_summary(doc, (field[0] for field in fields))
+            fallback = sections(doc[len(summary) :])
+            shared = getattr(fields, "descriptions", {})
             lines = [
                 f"{key}: {text}"
-                for key, text in getattr(fields, "descriptions", {}).items()
+                for key, *_ in fields
+                if not _hide_default(key)
+                and (text := shared.get(key) or fallback.get(key))
             ]
             if text := getattr(fields, "result_help", None):
                 lines.append(f"Returns: {text}")
-            plan = handler, label, "\n".join([doc, *lines]), fields
+            plan = handler, label, "\n".join([summary, *lines]), fields
         return _native.execute(
             native_action,
             plan,
@@ -2629,7 +2633,16 @@ def describe_formats(fields, properties):
                 if node is None:
                     break
         if node is not None:
-            node.update(formats.get(path, {}))
+            metadata = formats.get(path, {})
+            # The native query schema explains how to request a null or empty default.
+            existing = node.get("description")
+            node.update(metadata)
+            if (
+                existing
+                and metadata.get("description")
+                and existing != node["description"]
+            ):
+                node["description"] += " " + existing
             if path in items and isinstance(node.get("items"), dict):
                 node["items"]["description"] = items[path]
 
