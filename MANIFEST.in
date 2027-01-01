@@ -53,6 +53,8 @@ include website/shipping.py website/FONT-LICENSE website/assets/*.woff2
 recursive-include research *.md *.py *.py.txt
 graft research/shared-core
 prune research/shared-core/native/target
+prune research/shared-core/launcher/target
+prune research/shared-core/source/target
 include research/authoring/*.hug.toml
 include research/board-example/post.json
 include research/usability/scores.csv

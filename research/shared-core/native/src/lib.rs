@@ -1,6 +1,7 @@
 //! What a script needs from Hug at run time: read a saved command, bind its
 //! words, answer help, version and mistakes, or import and call the function.
 //! Nothing here imports the application before its arguments are valid.
+mod bind;
 mod command;
 mod help;
 
@@ -264,6 +265,7 @@ fn launch(py: Python<'_>, plan: &[u8]) -> PyResult<i32> {
 #[pymodule]
 fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("PLAN", command::VERSION)?;
+    module.add_class::<bind::Binder>()?;
     module.add_function(wrap_pyfunction!(save, module)?)?;
     module.add_function(wrap_pyfunction!(format_help, module)?)?;
     module.add_function(wrap_pyfunction!(wrap, module)?)?;

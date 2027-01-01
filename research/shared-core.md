@@ -13,6 +13,10 @@ fast. Keep the first core in Python and use Rust where a measurement shows a
 gain. An independent review reached the same conclusion and asked for the
 Python control, which was missing.
 
+That is a result about starting a command, not about Rust. Measured more
+broadly, [Rust has clear gains elsewhere](#where-rust-does-help): serving HTTP,
+reading source code, and answering help without starting Python at all.
+
 ## Stop conditions
 
 | Condition | Limit | Measured | Result |
@@ -53,6 +57,60 @@ about 14 ms, and that is a change in the application.
 
 **Nor is a command without a saved plan.** The same tiny command read live from
 its function takes 43.5 ms, as today. Editable installs work this way.
+
+The same holds on CPython 3.11 and 3.14, 15 samples each: isort help takes 13.3
+and 16.2 ms with Rust, 13.5 and 15.2 ms with Python.
+
+## Where Rust does help
+
+Added after the review, which has not seen this section. A command spends 11 of
+its 13 ms starting Python, and no library loaded by Python can remove that. So
+these tests look at other work. Medians on the same machine.
+
+| Work | Rust | Python | Gain |
+| --- | ---: | ---: | --- |
+| Help without starting Python | 2.6 ms | 14.4 ms | 5.5x |
+| Version or a bad option without starting Python | 1.3 to 1.4 ms | 12.1 to 12.2 ms | 9x |
+| Find the public functions in 364 files, 7.6 MB | 90 ms | 807 ms | 9x |
+| The same for one 227 KB file | 4.2 ms | 57.2 ms | 14x |
+| HTTP, 8 connections, server on 4 CPUs | 67,800 requests/s | 23,800 | 2.8x |
+| HTTP, 8 connections, server on 1 CPU | 38,700 requests/s | 24,800 | 1.6x |
+| HTTP, 1 connection | 40 µs | 48 µs | 1.2x |
+| Check 3 fields of JSON | 0.93 µs | 3.87 µs | 4x, or 3 µs |
+| Check 1,000 records of JSON | 1,005 µs | 1,065 µs | None |
+| The same, without refusing duplicate names | 590 µs | 710 µs | 1.2x |
+| Check 3 fields already in Python | 0.22 µs | 0.28 µs | None that matters |
+| Check 1,000 records already in Python | 198 µs | 197 µs | None |
+| Load isort and sort stdin | 102 ms | 100 ms | None |
+
+- **HTTP.** Hug's own Rust server against the fastest Python setup tried, one
+  uvicorn process with uvloop and httptools. Those are C, and the function runs
+  on the event loop, where a slow function blocks every other request. With
+  threads it reached 14,400 to 16,400 requests/s. With only Python code it
+  reached 7,500, and gunicorn with hug-http 5,800 to 7,500. Starting several
+  Python processes was not tested. The function does almost nothing. One that
+  waits a millisecond for a database hides most of the difference.
+- **JSON.** The Python column is a function generated once per declaration. The
+  Rust column is today's hug-core, except the 590 µs, which is pydantic-core's.
+  pydantic does not refuse duplicate names, so it is compared with Python code
+  that does not either. Most of the time goes to creating Python objects.
+- **Source code.** Both columns do only this job and give the same answer. Hug's
+  own commands do more, and are far from that floor: `hug inspect --discovery`
+  takes 2.5 s on these files and `hug check --readability` 3.2 s. Python parses
+  them all in 0.77 s, so that time is spent in our code. The cause is not found.
+- **Help without Python.** The prototype is a 727 KB program, uncompressed. An
+  application would have to ship one for each platform and find its own Python.
+  That is untested, and is the stop condition in Stage 4. Its wording of
+  mistakes is not finished.
+
+What this changes:
+
+| Part | Language | Why |
+| --- | --- | --- |
+| Commands, hug.local, plan, rules | Python | No gain from Rust, and it works everywhere |
+| Static tools, in hug-dev | Rust, as today | 9x or more. Find the slow part of discovery |
+| HTTP server add-on | Rust | Passes the Stage 4 test of a clear gain. hug-http stays usable on any Python server |
+| Launcher that answers help | Rust, optional | Saves 11 ms. Worth it only if installing it is reliable |
 
 ## One corpus for every interface
 
@@ -213,6 +271,25 @@ python measure_isort.py ../../target/isort
 python check_layout.py ../../target/layout $OLD
 python check_types.py ../../target/layout $TOOLS
 python -I measure_local.py   # where full Hug is installed
+```
+
+For the wider comparison, `FULL` is an environment with the full package and
+pydantic, and `SERVE` one with hug-http, uvicorn, httptools, uvloop and
+gunicorn. `TREE` is any folder of valid UTF-8 Python. These figures used part of
+the standard library of CPython 3.12. Run from the repository root.
+
+```sh
+S=research/shared-core
+CARGO_PROFILE_RELEASE_OPT_LEVEL=3 cargo build --release --locked \
+  --manifest-path $S/native/Cargo.toml --target-dir target/proto3
+cargo build --release --locked --manifest-path $S/launcher/Cargo.toml --target-dir target/launcher
+cargo build --release --locked --manifest-path $S/source/Cargo.toml --target-dir target/source
+rustc -O -o target/load $S/load/main.rs
+$FULL/bin/python -I $S/measure_binding.py target/proto3/release/lib_core.so
+python $S/measure_http.py $FULL/bin/hug $SERVE/bin/python target/load
+python $S/measure_http.py $FULL/bin/hug $SERVE/bin/python target/load --cpus 2
+python $S/measure_source.py target/source/release/hug-source-prototype $FULL/bin/hug $TREE
+python $S/measure_launcher.py target/launcher/release/hug-launcher-prototype target/isort
 ```
 
 `check_layout.py` needs pip in the Python that runs it.

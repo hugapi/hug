@@ -6,7 +6,8 @@ Linux x86-64. `tests/corpus` holds every interface to one set of declarations
 and lists each difference. Integers and `--no-name` switches follow one rule in
 both parsers. The native command parser and the package layout are prototypes in
 `research/shared-core` and ship nowhere. A Python launcher with the same saved
-plan started as fast as the native one, so Stage 1 waits for a decision.
+plan started as fast as the native one. Rust does gain in serving HTTP, reading
+source and answering help without Python. Stage 1 waits for a decision.
 
 **Standalone runtimes (HOPE 306, 309, 321, 336).** The [local runtime
 guide](docs/standalone-runtimes.md) describes five Python distributions
