@@ -216,7 +216,47 @@ def present(
     return projection(hint, choices)(value)
 
 
+def human_projection(function, hint, groups=()):
+    """Use MCP's checked structured result unless a text view applies."""
+    base = formats(function, "structured", "mcp", groups)
+    text = formats(function, "text", "mcp", groups)
+    labels = {k: v for k, v in text.items() if base.get(k) != v}
+    if not labels or not applies(hint, labels, False):
+        return None
+    structured = formats(function, "json", "mcp", groups)
+    # Keep the structured projection for siblings without a human view.
+    choices = structured | labels
+    show = projection(hint, choices)
+    if hint not in (typing.Any, inspect.Signature.empty, list, tuple, set, dict, Page):
+        return show
+
+    def has_label(value, seen, depth=0):
+        if depth > 64 or id(value) in seen:
+            return False  # Structured projection rejects cycles and excess depth.
+        seen.add(id(value))
+        for kind in type(value).__mro__:
+            if kind in choices:
+                return kind in labels
+        if type(value) in (list, tuple, set):
+            return any(has_label(item, seen, depth + 1) for item in value)
+        if type(value) is dict:
+            return any(
+                has_label(item, seen, depth + 1)
+                for key, item in value.items()
+                if type(key) is str and not key.startswith("_")
+            )
+        if type(value) is Page:
+            return has_label(value.items, seen, depth + 1)
+        return applies(type(value), labels, False)
+
+    return lambda value: show(value) if has_label(value, set()) else None
+
+
 def applies(hint, choices, semantic, parents=()):
+    if type(hint).__name__ == "TypeAliasType":
+        if hint in parents:
+            return False
+        return applies(hint.__value__, choices, semantic, (*parents, hint))
     if hint in (typing.Any, inspect.Signature.empty, list, tuple, set, dict, Page):
         return bool(choices)
     if isinstance(hint, type):

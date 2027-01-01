@@ -618,7 +618,9 @@ def compile_response(
                 if not semantic and dict not in allowed:
                     return 406, [], "bytes", b""
         if human and mcp and (sink := mcp_text.get()) is not None:
-            sink.append(human(value))
+            label = human(value)
+            if label is not None:
+                sink.append(label)
         if (
             human
             and not mcp

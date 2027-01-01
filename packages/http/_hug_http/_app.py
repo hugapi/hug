@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl, unquote_to_bytes
 import hug
 from hug._errors import public_correction
 from hug._meaning import _Content
+from hug._public import planning
 from hug._wire import examine, flatten, issue_of
 
 from ._routes import AGREED, BODY, EMPTY, UNSAFE, operations
@@ -135,6 +136,7 @@ def _holds(value):
 class App:
     """The routes of a group, ready to answer."""
 
+    @planning()
     def __init__(self, group, prefix=""):
         self.operations, self.prefix = operations(group), prefix
         self.tree = {}

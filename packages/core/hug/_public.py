@@ -382,6 +382,9 @@ def _record(kind, records, wire):
 
 def dictionary_fields(kind):
     """Resolve presence markers after evaluating postponed annotations."""
+    cache = _resolved.get()
+    if cache is not None and kind in cache:
+        return cache[kind]
     required = set(kind.__required_keys__)
     shows = {}
     for name, hint in kind.__annotations__.items():
@@ -404,7 +407,10 @@ def dictionary_fields(kind):
         if marks:
             hint = typing.Annotated[hint, *marks]
         shows[name] = hint
-    return shows, required.intersection(shows)
+    resolved = shows, required.intersection(shows)
+    if cache is not None:
+        cache[kind] = resolved
+    return resolved
 
 
 def _dictionary(kind, records, wire):

@@ -9,6 +9,7 @@ import hug
 from hug._check import _own
 from hug._formats import formats, projection, runtime_text
 from hug._group import _checks
+from hug._public import planning
 from hug._sensitive import _sensitive
 
 F = typing.TypeVar("F", bound=Callable[..., typing.Any])
@@ -157,6 +158,7 @@ group_head = _method("head")
 group_options = _method("options")
 
 
+@planning()
 def group_openapi(group: hug.Group) -> dict[str, typing.Any]:
     """The description of every route, for programs that call this API."""
     from ._openapi import document
