@@ -372,6 +372,20 @@ impl Reader<'_> {
             } else if let Some((Input::Marker(kind, call), _)) = decorator {
                 let annotation = annotation?;
                 let body = &self.files[path];
+                let (annotation, shared) = match annotation {
+                    Expr::Subscript(sub)
+                        if name(&sub.value) == Some("Annotated")
+                            && imported(body, "typing", "Annotated") =>
+                    {
+                        match sub.slice.as_tuple_expr().map(|t| t.elts.as_slice()) {
+                            Some([base, Expr::StringLiteral(s)]) => {
+                                (base, super::prose::clean(s.value.to_str()))
+                            }
+                            _ => (annotation, None),
+                        }
+                    }
+                    _ => (annotation, None),
+                };
                 // Do not silently replace an Annotated alias with decorator metadata.
                 if name(annotation).is_some_and(|label| {
                     !direct_type(label, body) && stream_field(annotation, body).is_none()
@@ -379,7 +393,7 @@ impl Reader<'_> {
                 {
                     return Err(format!("{key}: use one command marker on a direct type."));
                 }
-                let (field, bounds) = if kind == "count" {
+                let (mut field, bounds) = if kind == "count" {
                     if name(annotation) != Some("int")
                         || !Names::module_bindings(body).unbound("int")
                     {
@@ -421,6 +435,9 @@ impl Reader<'_> {
                 } else {
                     marked_field(annotation, body, call, kind != "option", true)?
                 };
+                if let Some(text) = shared.filter(|_| field.get("help").is_none()) {
+                    field["shared_help"] = json!(text);
+                }
                 rule = bounds;
                 field
             } else if let Some((Input::Parser, _)) = decorator {
@@ -1172,27 +1189,35 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<(Value, Option<Bounds>)> {
     if name(&sub.value) != Some("Annotated") || !imported(body, "typing", "Annotated") {
         return Err("Expected Annotated metadata.".into());
     }
+    let (base, marks) = items
+        .elts
+        .split_first()
+        .ok_or("Expected command metadata.")?;
     let mut shared = None;
-    let (base, call, range) = match items.elts.as_slice() {
-        [base, Expr::StringLiteral(s)] => {
+    let mut calls = Vec::new();
+    for mark in marks {
+        match mark {
+            Expr::StringLiteral(s) if shared.is_none() => shared = Some(s.value.to_str()),
+            Expr::Call(call) => calls.push(call),
+            _ => return Err("Expected one Option or Argument.".into()),
+        }
+    }
+    let shared = shared.and_then(super::prose::clean);
+    let (call, range) = match calls.as_slice() {
+        [] if marks.len() == 1 => {
             let (base, nullable) = optional_base(base);
             let ty = name(base)
                 .filter(|t| direct_type(t, body))
                 .ok_or("Expected a direct command type.")?;
             let mut field = json!({"type":ty,"nullable":nullable});
-            if let Some(text) = super::prose::clean(s.value.to_str()) {
+            if let Some(text) = shared {
                 field["shared_help"] = json!(text);
             }
             return Ok((field, None));
         }
-        [base, Expr::Call(call), Expr::StringLiteral(s)]
-        | [base, Expr::StringLiteral(s), Expr::Call(call)] => {
-            shared = super::prose::clean(s.value.to_str());
-            (base, call, None)
-        }
-        [base, Expr::Call(call)] => (base, call, None),
-        [base, Expr::Call(a), Expr::Call(b)] if is_range(a) => (base, b, Some(a)),
-        [base, Expr::Call(a), Expr::Call(b)] if is_range(b) => (base, a, Some(b)),
+        [call] => (*call, None),
+        [a, b] if is_range(a) => (*b, Some(*a)),
+        [a, b] if is_range(b) => (*a, Some(*b)),
         _ => return Err("Expected one Option or Argument.".into()),
     };
     let qualified = || surfaces::hug_import(body, &mut None, false).is_some();

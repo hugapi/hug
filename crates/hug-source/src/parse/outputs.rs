@@ -173,9 +173,11 @@ pub(super) fn collect<'a>(
                         }
                         _ => continue,
                     },
-                    _ => (ret, ""),
+                    other => (other, ""),
                 };
-                let Expr::Name(n) = item else { continue };
+                let Expr::Name(n) = super::prose::bare(item, aliases) else {
+                    continue;
+                };
                 let name = n.id.as_str();
                 let Some(row) = rows.get(name) else {
                     continue;

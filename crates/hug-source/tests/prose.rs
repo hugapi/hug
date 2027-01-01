@@ -39,8 +39,7 @@ def quote(weight: Weight, tags: Annotated[list[str], "Labels"] | None = None,
 
 #[test]
 fn nested_inputs_and_outputs_share_only_public_descriptions() {
-    let s = inspect(
-        r#"
+    let source = r#"
 from dataclasses import dataclass
 from typing import Annotated
 Code = Annotated[str, "Postal code"]
@@ -51,13 +50,16 @@ class Address:
 class Package:
     address: Address
 def echo(package: Package) -> Annotated[list[Package], "Parcels"]: pass
-"#,
-    );
-    assert_eq!(s.fields[0].name, "package.address.code");
-    assert_eq!(s.fields[0].description.as_deref(), Some("Postal code"));
-    let outputs = s.output_fields.unwrap();
-    let child = &outputs[0].fields.as_ref().unwrap()[0];
-    assert_eq!(child.description.as_deref(), Some("Postal code"));
+"#;
+    for result in ["Package", "list[Package]"] {
+        let s = inspect(&source.replace("list[Package]", result));
+        assert_eq!(s.return_description.as_deref(), Some("Parcels"));
+        assert_eq!(s.fields[0].name, "package.address.code");
+        assert_eq!(s.fields[0].description.as_deref(), Some("Postal code"));
+        let outputs = s.output_fields.unwrap();
+        let child = &outputs[0].fields.as_ref().unwrap()[0];
+        assert_eq!(child.description.as_deref(), Some("Postal code"));
+    }
 }
 
 #[test]

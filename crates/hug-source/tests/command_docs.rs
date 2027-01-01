@@ -574,7 +574,8 @@ from typing import Annotated
 raise RuntimeError("do not import")
 app = hug.CLI()
 @app.cli()
-def quote(weight: Annotated[float, "Mass."], *, units: Annotated[int, "Count.", hug.Option(help="Pieces.")] = 1) -> Annotated[float, "Price."]:
+@hug.option("weight", help="Local.")
+def quote(weight: Annotated[float, "Mass."], *, units: Annotated[int, "Count.", hug.Range(gt=0), hug.Option(help="Pieces.")] = 1) -> Annotated[float, "Price."]:
     """Quote.
 
     Args:
@@ -586,7 +587,7 @@ def quote(weight: Annotated[float, "Mass."], *, units: Annotated[int, "Count.", 
     fs::write(dir.path().join(file), source).unwrap();
     let report = command_docs(dir.path(), file).unwrap();
     let command = &report["commands"][0];
-    assert_eq!(command["parameters"][0]["help"], "Mass.");
+    assert_eq!(command["parameters"][0]["help"], "Local.");
     assert_eq!(command["parameters"][1]["help"], "Pieces.");
     assert_eq!(command["return_description"], "Price.");
 }
