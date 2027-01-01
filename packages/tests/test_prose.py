@@ -66,7 +66,9 @@ class Prose(unittest.TestCase):
 
         def ambiguous() -> Annotated[Price, "second"]: ...
 
-        for fn in (bad, ambiguous):
+        def bad_record(order: Annotated[Order, "first", "second"]): ...
+
+        for fn in (bad, ambiguous, bad_record):
             with self.assertRaisesRegex(TypeError, "declare help only once"):
                 hug.describe(fn)
 
@@ -270,6 +272,48 @@ class Prose(unittest.TestCase):
             for output in outputs:
                 self.assertIn(weight, output)
                 self.assertIn(price, output)
+
+    @unittest.skipIf(hug._dev is None, "needs repeated row plans")
+    def test_repeated_row_descriptions_keep_their_paths(self):
+        @dataclass
+        class Step:
+            label: Label
+
+        @dataclass
+        class Batch:
+            steps: list[Step]
+
+        app = hug.Group()
+
+        @app.post("/steps")
+        def save(steps: list[Step], batch: Batch, label: str) -> int:
+            raise AssertionError("Never invoke for inspection")
+
+        body = app.openapi()["paths"]["/steps"]["post"]["requestBody"]
+        fields = body["content"]["application/json"]["schema"]["properties"]
+        self.assertNotIn("description", fields["label"])
+        for parent in (fields, fields["batch"]["properties"]):
+            label = parent["steps"]["items"]["properties"]["label"]
+            self.assertEqual(label["description"], "Étiquette.")
+
+    @unittest.skipIf(hug._dev is None, "needs alternate HTTP statuses")
+    def test_alternate_response_keeps_selection(self):
+        @dataclass
+        class Stock:
+            count: int
+            editor: Annotated[str, "Excluded."]
+
+        app = hug.Group()
+
+        @app.put("/stock", include=["count"], status=201, responses={200: Stock})
+        def store() -> hug.Response[Annotated[Stock, "Stock."]]:
+            return hug.Response(Stock(3, "internal"), status=200)
+
+        document = json.dumps(app.openapi())
+        self.assertNotIn("editor", document)
+        self.assertNotIn("Excluded.", document)
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.put("/stock", json={}).json(), {"count": 3})
 
     @unittest.skipIf(hug._dev is None, "needs registered HTTP selection")
     def test_result_documentation_respects_selection(self):

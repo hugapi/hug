@@ -387,10 +387,12 @@ def response_include(annotation, alternate, include):
     if include is None:
         return None
 
+    from hug._prose import without_help
+
     def record(hint):
-        hint = body_annotation(hint)
+        hint = without_help(body_annotation(hint))
         if get_origin(hint) is list and len(get_args(hint)) == 1:
-            return get_args(hint)[0]
+            return without_help(get_args(hint)[0])
         return hint
 
     from dataclasses import is_dataclass

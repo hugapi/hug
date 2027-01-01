@@ -242,7 +242,14 @@ def _fields(
                     raise ValueError(f"{name}: make the list of records required")
 
                 rows = converters[name] = Rows(
-                    item, name, partial(_fields, codec_context=codec_context)
+                    item,
+                    name,
+                    partial(
+                        _fields,
+                        codec_context=codec_context,
+                        descriptions=descriptions,
+                        item_descriptions=item_descriptions,
+                    ),
                 )
                 yield (
                     name,
@@ -2189,6 +2196,13 @@ def _adapter(
         if (schema := getattr(converter, "__hug_schema__", None))
     }
     formats.update(filter_formats)
+    for row in repeated:
+        for name, *_ in row.fields:
+            path = f"{row.path}.{name}"
+            if path in descriptions:
+                formats.setdefault(path, {}).setdefault(
+                    "description", descriptions[path]
+                )
     # Commands parse Args in _argument_help, including explicit {default} opt-ins.
     argument_docs = {} if action == "command" else fallback
     descriptions = {
