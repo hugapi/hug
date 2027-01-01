@@ -249,7 +249,6 @@ def _mapping_result(fn, record):
     return render, {"type": "object", "properties": properties, "required": required}
 
 
-@_worker.planning()
 def _describe(fn, bridge, *, inputs=None, resource=False, prompt=False, dispatch=None):
     name = fn.__name__
     from ._registry import protected
