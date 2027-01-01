@@ -686,14 +686,14 @@ main = hug.Command(work.go, options=Quiet(x=hug.Option(choices={})), result="pri
             "import contextlib, io, hug, launch\n"
             "def work() -> None: print('outer')\n"
             "with contextlib.redirect_stdout(io.StringIO()):\n"
-            "    launch.launch(launch.PLAN, ['tea'], source='orders:main')\n"
+            "    launch.run_saved(launch.PLAN, ['tea'], source='orders:main')\n"
             "command = hug.Command(work)\nlazy = command._built is None\n"
         )
         code, _, err = self.python("-m", "hug", "save", "outer:command", "go.py")
         self.assertEqual(code, 0, err)
         (self.folder / "probe.py").write_text(
             "import go, outer_probe\n"
-            "go.launch(go.PLAN, [], source='outer:command')\n"
+            "go.run_saved(go.PLAN, [], source='outer:command')\n"
             "import outer; print(outer.lazy)\n"
             "import hug\n"
             "try: hug.Command(lambda x: x)\n"
@@ -824,9 +824,9 @@ main = hug.Command(work.go, options=Quiet(x=hug.Option(choices={})), result="pri
 import sys
 before = set(sys.modules)
 import launch
-try: launch.launch(launch.PLAN, ["--help"], source="orders:main")
+try: launch.run_saved(launch.PLAN, ["--help"], source="orders:main")
 except SystemExit: pass
-launch.launch(launch.PLAN, ["admin", "old", "purge"], source="orders:main")
+launch.run_saved(launch.PLAN, ["admin", "old", "purge"], source="orders:main")
 slow = {"typing", "inspect", "re", "dataclasses", "json", "datetime", "textwrap", "enum"}
 print("slow:", *(slow & (set(sys.modules) - before)))
 """

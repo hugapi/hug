@@ -1022,7 +1022,7 @@ impl Scope<'_> {
                                     if !function.decorator_list.iter().all(|d| {
                                         matches!(
                                             d.expression.as_call_expr().and_then(checks::member),
-                                            Some("inject" | "local")
+                                            Some("inject" | "managed")
                                         )
                                     }) {
                                         return None;

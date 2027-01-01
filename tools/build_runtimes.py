@@ -1,4 +1,4 @@
-"""Stage standalone source projects from the same files as the platform wheel."""
+"""Stage the small HTTP, MCP and terminal packages that Stage 3 replaces."""
 
 import argparse
 import shutil
@@ -8,11 +8,10 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "python/_hug_dev"
+SOURCE = {"core": ROOT / "packages/core/hug", "tui": ROOT / "python/_hug_dev"}
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
 MODULES = {
     "core": ("_errors", "_sensitive"),
-    "cli": ("_command", "_argument", "_unset", "console"),
     "tui": (
         "_ui",
         "_ui_session",
@@ -38,8 +37,11 @@ def stage(name, folder):
             ROOT / "runtimes/tui/surface/__init__.py", package / "surface/__init__.py"
         )
     for module in MODULES[name]:
-        shutil.copyfile(SOURCE / f"{module}.py", package / f"{module}.py")
-    shutil.copyfile(SOURCE / "py.typed", package / "py.typed")
+        # hug-tui stands without the shared core until Stage 3, on errors of its own.
+        text = (SOURCE[name] / f"{module}.py").read_text("utf-8")
+        text = text.replace("from hug._errors import", "from ._errors import")
+        (package / f"{module}.py").write_text(text, "utf-8")
+    shutil.copyfile(SOURCE["core"] / "py.typed", package / "py.typed")
     shutil.copyfile(ROOT / "LICENSE", project / "LICENSE")
     init = package / "__init__.py"
     init.write_text(init.read_text().replace("@VERSION@", VERSION))

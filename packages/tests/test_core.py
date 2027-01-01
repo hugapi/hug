@@ -114,6 +114,10 @@ class Local(unittest.TestCase):
         with self.assertRaises(hug.RuleError):
             add(5)
 
+    def test_a_setting_of_hug_2_names_its_new_home(self):
+        with self.assertRaisesRegex(TypeError, "hug.managed"):
+            hug.local(version=2)
+
     def test_a_policy_of_another_interface_is_refused(self):
         def add(count: int) -> int:
             self.calls.append(count)

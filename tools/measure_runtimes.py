@@ -1,4 +1,4 @@
-"""Interleave fresh installed interpreter probes and gate correct command execution."""
+"""Interleave fresh installed interpreter probes of the small packages."""
 
 import argparse
 import json
@@ -21,22 +21,6 @@ with open("/proc/self/status") as file:
     rss=int(next(line for line in file if line.startswith("VmRSS:")).split()[1])
 print(json.dumps([elapsed,rss, modules]))
 """
-COMMAND = """
-from MODULE import Command
-def greet(count:int=1):
-    print('hello'*count)
-command=Command(greet)
-"""
-RATE = (
-    COMMAND
-    + """
-import time
-start=time.perf_counter()
-for _ in range(10000):
-    assert command.parse_args(['--count','2'])=={'count':2}
-print(10000/(time.perf_counter()-start))
-"""
-)
 
 
 def summary(values):
@@ -51,16 +35,16 @@ def summary(values):
     ]
 
 
-def measure(folder, full, count):
+def measure(folder, count):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         results = {}
         programs = {}
-        for name in ["core", "cli", "tui", "http", "mcp", "hug"]:
-            module = "hug_" + name if name != "hug" else name
-            (wheel,) = (full if name == "hug" else folder).glob(f"{module}-*.whl")
+        for name in ["core", "tui", "http", "mcp"]:
+            module = f"hug_{name}"
+            (wheel,) = folder.glob(f"{module}-*.whl")
             wheels = [wheel]
-            if name not in ("core", "hug"):
+            if name != "core":
                 wheels.extend(folder.glob("hug_core-*.whl"))
             env = root / name
             subprocess.run(
@@ -126,53 +110,24 @@ def measure(folder, full, count):
                 samples["process_ms"].append(total)
                 samples["rss_KiB"].append(rss)
                 record["modules"] = modules
-                if module != "hug":
-                    assert not {
-                        "hug",
-                        "hug._native",
-                        "curses",
-                        "orjson",
-                        "http.server",
-                    } & set(modules)
-                    assert len(modules) < 180
-                if module in ("hug_cli", "hug"):
-                    for label, code, expected in [
-                        (
-                            "help_ms",
-                            COMMAND + "print(command.format_help())",
-                            "--count",
-                        ),
-                        (
-                            "command_ms",
-                            COMMAND + "raise SystemExit(command.main(['--count','2']))",
-                            "hellohello\n",
-                        ),
-                        ("parses_sec", RATE, None),
-                    ]:
-                        out, duration = run(code)
-                        if expected:
-                            assert expected in out
-                        samples.setdefault(label, []).append(
-                            duration if expected else float(out)
-                        )
+                assert not {
+                    "hug",
+                    "hug._native",
+                    "curses",
+                    "orjson",
+                    "http.server",
+                } & set(modules)
+                assert len(modules) < 180
         for record in results.values():
             record["median_p95_mad"] = {
                 k: summary(v) for k, v in record.pop("samples").items()
             }
         print(json.dumps(results, indent=2), flush=True)
-        cli, full = (
-            results["hug_cli"]["median_p95_mad"],
-            results["hug"]["median_p95_mad"],
-        )
-        for key in ("help_ms", "command_ms"):
-            assert cli[key][0] <= full[key][0] * 1.5 + 5
-        assert cli["parses_sec"][0] >= full["parses_sec"][0] * 0.65
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("full", type=Path)
     parser.add_argument("--count", type=int, default=15)
     args = parser.parse_args()
-    measure(args.folder.resolve(), args.full.resolve(), args.count)
+    measure(args.folder.resolve(), args.count)

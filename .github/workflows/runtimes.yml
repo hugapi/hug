@@ -42,7 +42,7 @@ jobs:
       - name: Compare the small packages through the shared corpus
         run: |
           python -m venv target/small-corpus
-          target/small-corpus/bin/python -m pip install --no-index --find-links target/runtimes --pre hug-cli hug-http hug-mcp
+          target/small-corpus/bin/python -m pip install --no-index --find-links target/runtimes --pre hug-http hug-mcp
           target/small-corpus/bin/python -I tests/corpus/run.py --rounds 150
       - name: Test the shared core and hug-cli on it
         run: |
@@ -70,11 +70,11 @@ jobs:
           python tools/build_hug.py target/platform --no-isolation
           python -m pip download --only-binary=:all: -d target/fast 'orjson>=3.10,<4'
           python tools/check_runtimes.py target/runtimes --full target/platform --fast target/fast
-          python tools/measure_runtimes.py target/runtimes target/platform
+          python tools/measure_runtimes.py target/runtimes
       - name: Compare every interface through the shared corpus
         if: matrix.python == '3.12'
         run: |
           python -m venv target/full-corpus
           target/full-corpus/bin/python -m pip install --only-binary=:all: --find-links target/platform --pre "hug[mcp]"
-          target/full-corpus/bin/python -m pip install --no-index --find-links target/runtimes --pre hug-cli hug-http hug-mcp
+          target/full-corpus/bin/python -m pip install --no-index --find-links target/runtimes --pre hug-http hug-mcp
           target/full-corpus/bin/python -I tests/corpus/run.py --rounds 150

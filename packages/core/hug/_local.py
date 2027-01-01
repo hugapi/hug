@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     ) -> Callable[[_F], _F]: ...
 
 
-def local(function=None, /, *, text=False):  # type: ignore[no-untyped-def]
+def local(function=None, /, *, text=False, **others):  # type: ignore[no-untyped-def]
     """Check inputs, rules and the result of an ordinary Python call.
 
     Use it as @hug.local or as hug.local(function). Bad input raises
@@ -26,6 +26,11 @@ def local(function=None, /, *, text=False):  # type: ignore[no-untyped-def]
     text=True, which reads text such as "10" the way a command does. The
     function without this decorator stays an ordinary function.
     """
+    if others:
+        raise TypeError(
+            f"hug.local takes only text, not {', '.join(others)}. The call with "
+            "Hug 2 settings is hug.managed, which hug-dev provides."
+        )
     if function is None:
         return lambda function: local(function, text=text)
     if type(function) is not _FUNCTION:

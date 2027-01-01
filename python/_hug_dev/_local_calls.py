@@ -134,7 +134,9 @@ def validate_call(function: Callable, /, *args, **kwargs) -> None:
     fn = raw(function)
     sig = signature(fn)
     mapping, directives = (
-        function.__hug_local_binding__ if fn is not function else ({}, True)
+        getattr(function, "__hug_local_binding__", ({}, False))
+        if fn is not function
+        else ({}, True)
     )
     if hasattr(sig, "plan"):
         if mapping:
@@ -385,7 +387,7 @@ def _invocation(
             _supply(delete, outcome, context)
 
 
-def local(
+def managed(
     *,
     skip_directives=None,
     directives=True,
@@ -399,6 +401,11 @@ def local(
     raise_on_invalid=False,
     map_params=None,
 ):
+    """Check a Python call the way Hug 2 did, with directives and hooks.
+
+    Text becomes the annotated type, and bad input returns an errors mapping.
+    hug.local is the plain choice: it raises and converts nothing unasked.
+    """
     options = locals().copy()
     if not all(callable(check) for check in hooks(requires)):
         raise TypeError("Use callable requirements.")
@@ -409,12 +416,12 @@ def local(
     def decorate(fn):
         if isinstance(fn, partial):
             raise TypeError(
-                "Apply @hug.local() before functools.partial, or use hug.call on the partial."
+                "Apply @hug.managed() before functools.partial, or use hug.call on the partial."
             )
         if type(fn) in (classmethod, staticmethod):
             return type(fn)(decorate(fn.__func__))
         if raw(fn) is not fn:
-            raise TypeError("Use one @hug.local() per function.")
+            raise TypeError("Use one @hug.managed() per function.")
         mapping = options["map_params"]
         if mapping:
             parameters = signature(fn).parameters
@@ -539,7 +546,9 @@ def call(fn, /, *args, **kwargs):
         # Let Python combine prefilled values, overrides and placeholders.
         # Bind and check the full signature once, on the original operation.
         return partial(call, fn.func, *fn.args, **fn.keywords)(*args, **kwargs)
-    return (local()(fn) if raw(fn) is fn else fn)(*args, **kwargs)
+    if not hasattr(fn, "__hug_local_binding__"):
+        fn = managed()(raw(fn))
+    return fn(*args, **kwargs)
 
 
 class Request:

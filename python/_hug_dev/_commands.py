@@ -24,18 +24,21 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from types import UnionType
 from typing import Annotated, Any, Literal, Never, Union, get_args, get_origin
 
+from hug._check import _integer as parse_integer
 from hug._rules import Range
 
 from . import _help_layout, _native, console
 from ._argument import (
     _PYDANTIC_DATETIME,
     Argument,
+    ArgumentPlan,
     Option,
+    OptionPlan,
     _Count,
     _env_names,
     _Parser,
     _suggestion_inputs,
-    parse_integer,
+    settled,
 )
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
@@ -56,7 +59,7 @@ def _clamp(value, limits):
 
 
 @dataclass(frozen=True, slots=True)
-class _Positional(Option):
+class _Positional(OptionPlan):
     suggest_files: bool = False
     sources: tuple[str, ...] = ()
     passthrough: bool = False
@@ -106,9 +109,9 @@ def _conflict(parameter, code, message, *markers):
     # The public error is never raised. Keep the plan and private defaults
     # out of the traceback returned to the caller.
     kinds = tuple(
-        Argument if isinstance(marker, Argument) else Option
+        Argument if isinstance(marker, (Argument, ArgumentPlan)) else Option
         for marker in markers
-        if isinstance(marker, (Argument, Option))
+        if isinstance(marker, (Argument, Option, ArgumentPlan, OptionPlan))
     )
     failure = _Usage(f"{parameter}: {message}")
     failure.detail = ParameterConflict(parameter, code, kinds, str(failure))
@@ -193,7 +196,7 @@ def _binding_hints(fields, options, entry, conversions):
             choices = conversion.choices
         elif isinstance(conversion, _Collection) and conversion.members:
             choices = conversion.members.words
-        if choices and _public_hint(key, option or Option()):
+        if choices and _public_hint(key, option or OptionPlan()):
             choice_hints[key] = tuple(choices)
     return {"env_hints": env_hints or None, "choice_hints": choice_hints or None}
 
@@ -443,7 +446,7 @@ def _empty_false(word):
 
 
 def _scalar(param, hint, *, public=False):
-    if isinstance(hint, Argument) and hint.empty_is_false:
+    if isinstance(hint, ArgumentPlan) and hint.empty_is_false:
         if (
             param.annotation is not bool
             or hint.formats
@@ -1019,7 +1022,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 param.kind == param.POSITIONAL_OR_KEYWORD
                 and param.default is param.empty
             )
-            marker = (Argument if positional else Option)(parser=marker.parser)
+            marker = (ArgumentPlan if positional else OptionPlan)(parser=marker.parser)
         hints[key] = marker
     paths = set()
     conversions = {}
@@ -1063,14 +1066,14 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         others = []
         if get_origin(base) is Annotated:
             base, *metadata = get_args(base)
-            for item in metadata:
+            for item in map(settled, metadata):
                 if isinstance(item, _Mode):
                     if not entry or param.name in files or param.name.startswith("_"):
                         raise _Usage(
                             f"{param.name}: use one file mode on a public command input."
                         )
                     files[param.name] = item.mode
-                elif isinstance(item, (Option, Argument)):
+                elif isinstance(item, (OptionPlan, ArgumentPlan)):
                     if param.name in hints:
                         raise _conflict(
                             param.name,
@@ -1086,7 +1089,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 annotation=Annotated[base, *others] if others else base
             )
         hint = hints.get(param.name)
-        if isinstance(hint, Argument) and hint._has_default:
+        if isinstance(hint, ArgumentPlan) and hint._has_default:
             raise _conflict(
                 param.name,
                 "argument_default",
@@ -1097,13 +1100,13 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         # callback to determine the boundary during discovery.
         if (
             entry is None
-            and isinstance(hint, Argument)
+            and isinstance(hint, ArgumentPlan)
             and (
                 param.annotation != (str | None)
                 or param.default is not None
                 or any(
                     getattr(hint, field.name) is not field.default
-                    for field in dataclass_fields(Argument)
+                    for field in dataclass_fields(ArgumentPlan)
                 )
             )
         ):
@@ -1126,7 +1129,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 param.default,
             )
         if (
-            isinstance(hint, Argument)
+            isinstance(hint, ArgumentPlan)
             and hint.passthrough
             and (
                 entry is None
@@ -1143,7 +1146,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             raise _Usage(
                 f"{param.name}: passthrough needs a plain list[str] without defaults."
             )
-        if isinstance(hint, Option):
+        if isinstance(hint, OptionPlan):
             hint.check_group(param.name)
         if hint and (hint.default_factory is not None or hint.parser is not None):
             if not entry or param.name in files or getattr(hint, "format", None):
@@ -1211,7 +1214,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             param = param.replace(annotation=str)
         if hint and hint.formats and (entry is None or getattr(hint, "format", None)):
             raise _Usage(f"{param.name}: formats requires a datetime command input.")
-        if isinstance(hint, Option) and hint.format == "json":
+        if isinstance(hint, OptionPlan) and hint.format == "json":
             if param.annotation != base:
                 raise _Usage(
                     f"{param.name}: do not combine JSON with other converters."
@@ -1239,7 +1242,9 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 or getattr(hint, "default", UNSET) is not UNSET
             ):
                 raise _Usage(f"{param.name}: declare the typed default in Python.")
-            if isinstance(hint, Option) and (hint.path or hint.exists or hint.format):
+            if isinstance(hint, OptionPlan) and (
+                hint.path or hint.exists or hint.format
+            ):
                 raise _Usage(
                     f"{param.name}: do not mix path or JSON conversion with scalar validators."
                 )
@@ -1251,7 +1256,9 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             else:
                 param = param.replace(annotation=str | None, default=None)
         elif entry and (collection := _collection(param, hint)):
-            if isinstance(hint, Option) and (hint.path or hint.exists or hint.prompt):
+            if isinstance(hint, OptionPlan) and (
+                hint.path or hint.exists or hint.prompt
+            ):
                 raise _Usage(
                     f"{param.name}: use a scalar for path checks or prompt input."
                 )
@@ -1261,7 +1268,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             ):
                 raise _Usage(f"{param.name}: declare the collection default in Python.")
             if collection.rows and not (
-                isinstance(hint, Option) or param.kind == param.KEYWORD_ONLY
+                isinstance(hint, OptionPlan) or param.kind == param.KEYWORD_ONLY
             ):
                 raise _Usage(f"{param.name}: declare repeated tuples as an option.")
             conversions[param.name] = collection
@@ -1284,7 +1291,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     option_defaults = {
         key: hint.default
         for key, hint in hints.items()
-        if isinstance(hint, Option) and hint.default is not UNSET
+        if isinstance(hint, OptionPlan) and hint.default is not UNSET
     }
     if option_defaults:
         if entry is None:
@@ -1346,8 +1353,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         hint = hints.get(key)
         keyword = (
             keyword
-            or isinstance(hint, Option)
-            or (entry is None and not isinstance(hint, Argument))
+            or isinstance(hint, OptionPlan)
+            or (entry is None and not isinstance(hint, ArgumentPlan))
         )
         positional = sig.parameters.get(key)
         before_slash = (
@@ -1360,14 +1367,14 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         positional_collection = fixed or (
             repeated and entry and entry.command_positional_collections
         )
-        if isinstance(hint, Argument) or (
+        if isinstance(hint, ArgumentPlan) or (
             (before_slash or (required and positional_collection))
             and not keyword
             and hint is None
         ):
             if keyword or kind == "records":
                 raise _Usage(f"{key}: use Argument on a positional parameter.")
-            marker = hint or Argument()
+            marker = hint or ArgumentPlan()
             sources = _env_names(marker.env)
             if marker.passthrough:
                 required = False
@@ -1406,7 +1413,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             and key not in files
             and (hint is None or (hint.env is None and not hint.prompt))
         ):
-            hint = replace(hint or Option(), env=f"{env_prefix}_{key.upper()}")
+            hint = replace(hint or OptionPlan(), env=f"{env_prefix}_{key.upper()}")
         show_extra = entry and entry.command_show_extra
         if key in public_choices and hint and hint.show_in_errors:
             raise _Usage(f"{key}: declare show_in_errors only once.")
@@ -1516,7 +1523,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 )
             variadic |= repeated
         if key in paths and not (hint and hint.path):
-            hint = replace(hint or Option(), path=True)
+            hint = replace(hint or OptionPlan(), path=True)
         if key in files:
             direction = "stdin" if files[key].startswith("r") else "stdout"
             guidance = (
@@ -1628,7 +1635,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 raise _Usage(
                     f"{key}: negative requires an optional boolean flag or paired boolean collection."
                 )
-            if isinstance(hint, Option) and hint.prompt:
+            if isinstance(hint, OptionPlan) and hint.prompt:
                 _check_prompt(hint, positional, kind, choices, entry, conversions)
             options[key] = hint
             flag = "--" + key.replace("_", "-")
@@ -1681,7 +1688,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             if isinstance(option, _Positional) and option.passthrough:
                 continue
             if not (
-                isinstance(hints.get(key), Option)
+                isinstance(hints.get(key), OptionPlan)
                 and kind == "bool"
                 and isinstance(default, bool)
                 and not nullable
@@ -1742,15 +1749,15 @@ def _command_help(entry, bridge, sig, prog, standalone):
                 and get_args(param.annotation)[0] is not str
                 and any(
                     (
-                        (isinstance(marker, Option) and marker.default is UNSET)
+                        (isinstance(marker, OptionPlan) and marker.default is UNSET)
                         or (
-                            isinstance(marker, Argument)
+                            isinstance(marker, ArgumentPlan)
                             and param.kind
                             in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD)
                         )
                     )
                     and marker.default_factory is None
-                    for marker in get_args(param.annotation)[1:]
+                    for marker in map(settled, get_args(param.annotation)[1:])
                 )
             ):
                 param = param.replace(default=param.empty)
@@ -1934,7 +1941,7 @@ def _labels(
     positionals = []
     flags = []
     for key, kind, choices, default, keyword, nullable, required in fields:
-        option = options.get(key, Option())
+        option = options.get(key, OptionPlan())
         flag = key.replace("_", "-")
         named = _named(kind, keyword, nullable, required, option)
         if option.hidden:
@@ -2350,9 +2357,9 @@ def _counters(options):
 
 def _switch(kind, required, option):
     if kind == "booleans":
-        return isinstance(option, Option) and bool(option.negative_names)
+        return isinstance(option, OptionPlan) and bool(option.negative_names)
     return kind == "bool" and (
-        not required or (isinstance(option, Option) and bool(option.prompt))
+        not required or (isinstance(option, OptionPlan) and bool(option.prompt))
     )
 
 
@@ -2769,7 +2776,7 @@ def _completion(paths, prog, shell, *, query=False, installing=False, default=No
             flags = {"--version": None} if entry.command_version is not None else {}
             positional = []
             for key, kind, values, _, keyword, nullable, required in plan[3]:
-                option = options.get(key, Option())
+                option = options.get(key, OptionPlan())
                 choices = []
                 if option.hidden:
                     if not _named(kind, keyword, nullable, required, option):
@@ -2915,7 +2922,7 @@ def _split_root(args, plan, aliases, options, paths, folded):
     argument = None
     for key, kind, _, _, _, nullable, required in plan[3]:
         name = key.replace("_", "-")
-        marker = options.get(key, Option())
+        marker = options.get(key, OptionPlan())
         if isinstance(marker, _Positional):
             if argument is not None:
                 raise _Usage(
@@ -3745,7 +3752,7 @@ def _dispatch(
             if any(_root_options(callback)) or (
                 (inspect.isfunction(callback) or inspect.ismethod(callback))
                 and any(
-                    isinstance(marker, Argument)
+                    isinstance(marker, ArgumentPlan)
                     for _, marker in _input_markers(callback)
                 )
             ):

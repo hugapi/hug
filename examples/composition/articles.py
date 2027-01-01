@@ -14,7 +14,7 @@ def load_article(article_id: int) -> Article:
     return Article(article_id)
 
 
-@hug.local()
+@hug.managed()
 @hug.inject(article=load_article)
 def comments(article: Article) -> str:
     """Show public comments for one article."""

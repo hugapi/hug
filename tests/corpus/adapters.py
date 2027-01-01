@@ -139,7 +139,7 @@ class Adapter:
 
 
 class Command(Adapter):
-    """The Python parser, shared by full Hug and hug-cli."""
+    """hug.Command, which full Hug and hug-cli share."""
 
     name = "command"
     typed_words = True
@@ -151,6 +151,9 @@ class Command(Adapter):
         with redirect_stderr(io.StringIO()) as errors:
             try:
                 return Outcome("ok", plain(bound.invoke(self.argv(function, case))))
+            except self.hug.GuaranteeError as error:
+                self.public = str(error)
+                return Outcome("withheld", message=str(error))
             except SystemExit as exit:
                 assert exit.code == 2, exit.code
         message = errors.getvalue().rsplit("error: ", 1)[-1].strip()
@@ -165,11 +168,7 @@ class Command(Adapter):
         if not found:
             return None
         first = found[1].split("/")[0]
-        return bound.flags[first].name if first in bound.flags else first
-
-
-class SmallCommand(Command):
-    name = "hug-cli"
+        return bound.flags.get(first, first)
 
 
 class Native(Adapter):
@@ -280,13 +279,13 @@ class Mcp(Adapter):
         self.loop.close()
 
 
-class Local(Adapter):
-    """hug.local, meant to become the one path the others use."""
+class Managed(Adapter):
+    """hug.managed, the Python call with the conveniences of Hug 2."""
 
-    name = "local"
+    name = "managed"
 
     def bind(self, function):
-        return self.hug.local()(function)
+        return self.hug.managed()(function)
 
     def call(self, bound, function, case):
         try:
@@ -419,33 +418,10 @@ class CoreJson(Core):
         return bound.call(case.inputs, "json")
 
 
-class CoreCommand(Command):
-    """hug-cli on the shared core."""
-
-    name = "core-cli"
-
-    def bind(self, function):
-        return self.hug.Command(function)
-
-    def call(self, bound, function, case):
-        try:
-            return super().call(bound, function, case)
-        except self.hug.GuaranteeError as error:
-            self.public = str(error)
-            return Outcome("withheld", message=str(error))
-
-    @staticmethod
-    def field(bound, found):
-        if not found:
-            return None
-        first = found[1].split("/")[0]
-        return bound.flags.get(first, first)
-
-
-class SavedCommand(CoreCommand):
+class SavedCommand(Command):
     """The same command from a plan that went through a saved file."""
 
-    name = "core-saved"
+    name = "command-saved"
 
     def bind(self, function):
         from _hug_cli import _launch, _save
@@ -462,35 +438,24 @@ class SavedCommand(CoreCommand):
         return command
 
 
-FULL = (Command, Native, Http, Mcp, Local)
-SMALL = (SmallCommand, SmallHttp, SmallMcp)
-CORE = (Core, CoreJson, CoreCommand, SavedCommand)
-ADAPTERS = {item.name: item for item in (*FULL, *SMALL, *CORE)}
+FULL = (Native, Http, Mcp, Managed)
+SMALL = (SmallHttp, SmallMcp)
+SHARED = (Core, CoreJson, Command, SavedCommand)
+ADAPTERS = {item.name: item for item in (*FULL, *SMALL, *SHARED)}
 FIXED = ("hug-http", "hug-mcp")  # Closed scalar contracts, too narrow to fuzz.
 
 
 def implementation(adapter):
-    """Load the names an adapter needs, preferring full Hug when it is installed."""
+    """Load the names an adapter needs."""
     import importlib
 
-    if adapter in FULL or adapter in CORE:
-        return importlib.import_module("hug")
-    if adapter is SmallCommand:
-        small = importlib.import_module("hug_cli")
     try:
-        full = importlib.import_module("hug")
+        return importlib.import_module("hug")
     except ModuleNotFoundError as error:
-        if error.name != "hug":
+        if error.name != "hug" or adapter not in SMALL:
             raise
-        # These packages have no Option of their own, so borrow inert markers.
-        return small if adapter is SmallCommand else markers()
-    if adapter is not SmallCommand:
-        return full
-    # Declare with full Hug and run with the sibling, as a mixed install does.
-    mixed = types.ModuleType("hug")
-    mixed.__getattr__ = lambda name: getattr(full, name)
-    mixed.Command = small.Command
-    return mixed
+    # These packages have no Option of their own, so borrow inert markers.
+    return markers()
 
 
 def markers():

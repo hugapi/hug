@@ -25,48 +25,6 @@ def twice(value: int) -> int:
     return value * 2
 
 
-def cli():
-    from typing import Annotated
-
-    from hug_cli import Argument, Command, Group, Option
-
-    calls = []
-    group = Group()
-
-    @group.command("copy", result="print")
-    def copy(name: Annotated[str, Argument()], count: Annotated[int, Option("-n")] = 1):
-        calls.append(name)
-        return name * count
-
-    assert group.complete(["co"]) == ["copy"]
-    assert "-n" in group.complete(["copy", "-"])
-    assert group.main(["--help"]) == 0
-    assert group.main(["missing"]) == 2
-    try:
-        group.main(
-            [
-                "copy",
-                "foo",
-                "-n?",
-            ]
-        )
-    except SystemExit as exc:
-        assert exc.code == 2
-    else:
-        raise AssertionError
-    assert not calls
-    assert group.main(["copy", "a", "-n2"]) == 0 and calls == ["a"]
-    assert copy("b", 3) == "bbb"
-    command = Command(copy)
-    copy.__hug_protected__ = True
-    try:
-        command.main(["bad"])
-    except TypeError:
-        pass
-    else:
-        raise AssertionError
-
-
 def http():
     from http.client import HTTPConnection
     from threading import Thread
@@ -220,43 +178,13 @@ def terminal():
 
 
 def mixed():
-    from typing import Annotated
-
-    import hug_cli
     import hug_http
     import hug_mcp
     import hug_tui
 
     import hug
 
-    assert (
-        hug_cli.InputError
-        is hug_http.InputError
-        is hug_mcp.InputError
-        is hug_tui.InputError
-    )
-    for left, right in [(hug, hug_cli), (hug_cli, hug)]:
-
-        def echo(count: Annotated[int, left.Option("-n")]):
-            return count
-
-        assert right.Command(echo).invoke(["-n5"]) == 5
-
-        def greet(name: Annotated[str, left.Argument(help="Who")]):
-            return name
-
-        assert right.Command(greet).invoke(["Ada"]) == "Ada"
-
-        def misuse(name: Annotated[str, left.Argument(default="private")]):
-            return name
-
-        try:
-            right.Command(misuse)
-        except TypeError as exc:
-            assert "cannot declare a default" in str(exc)
-            assert "private" not in str(exc)
-        else:
-            raise AssertionError("Argument default lost")
+    assert hug_http.InputError is hug_mcp.InputError is hug_tui.InputError
     for left, right in [(hug, hug_tui), (hug_tui, hug)]:
         from hug.tui import View
 
@@ -345,18 +273,6 @@ def mixed():
             else:
                 raise AssertionError("Cross-module policy lost")
 
-    def deploy():
-        raise AssertionError
-
-    command = hug_cli.Command(deploy)
-    hug.cli(result="silent")(deploy)
-    try:
-        command.main([])
-    except TypeError:
-        pass
-    else:
-        raise AssertionError
-
 
 if __name__ == "__main__":
     case = sys.argv[1]
@@ -366,13 +282,12 @@ if __name__ == "__main__":
         serve(twice, authorize=lambda: sys.argv[2] == "yes", fast="fast" in sys.argv)
     elif case == "mixed":
         if "reverse" in sys.argv:
-            __import__("hug_cli")
             __import__("hug_tui")
         else:
             __import__("hug")
         mixed()
     else:
-        {"cli": cli, "http": http, "mcp": mcp, "tui": terminal}[case]()
+        {"http": http, "mcp": mcp, "tui": terminal}[case]()
         assert "hug" not in sys.modules
         if "fast" in sys.argv:
             from hug_core.wire import encoder

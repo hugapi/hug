@@ -342,9 +342,9 @@ def scan(path, *, tree=None, imported=None):
         if qualified == "hug.effect":
             blocked[name] = "managed operation"
             continue
-        if qualified == "hug.inject" or qualified == "hug.local" and name in reviews:
+        if qualified == "hug.inject" or qualified == "hug.managed" and name in reviews:
             continue
-        if qualified == "hug.local":
+        if qualified in ("hug.local", "hug.managed"):
             blocked[name] = "managed local call"
             continue
         if kind in (

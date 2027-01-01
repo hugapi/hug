@@ -1,8 +1,9 @@
 """Numeric CLI limits on positional arguments and named options."""
 
-import inspect
 import unittest
 from typing import Annotated
+
+from hug._argument import settled
 
 import hug
 
@@ -10,11 +11,8 @@ import hug
 class NumericLimits(unittest.TestCase):
     def test_conflicts_fail_when_declared(self):
         for marker in (hug.Argument, hug.Option):
-            for key in ("minimum", "maximum", "ge", "gt", "le", "lt"):
-                self.assertIs(
-                    inspect.signature(marker).parameters[key].kind,
-                    inspect.Parameter.KEYWORD_ONLY,
-                )
+            with self.assertRaisesRegex(TypeError, "minimun"):
+                marker(minimun=1)
         for declare in (hug.Argument, hug.Option, hug.argument, hug.option):
             for settings in (
                 {"minimum": 1, "ge": 0},
@@ -73,9 +71,12 @@ class NumericLimits(unittest.TestCase):
 
     def test_one_sided_limits_share_existing_conversion_rules(self):
         for marker in (hug.Option, hug.Argument):
-            self.assertEqual(marker(minimum=0, clamp=False), marker(ge=0))
-            self.assertEqual(marker(maximum=1, clamp=True), marker(clamp=(None, 1)))
-            self.assertEqual(marker(ge=1, clamp=True), marker(clamp=(1, None)))
+            for one, other in (
+                (marker(minimum=0, clamp=False), marker(ge=0)),
+                (marker(maximum=1, clamp=True), marker(clamp=(None, 1))),
+                (marker(ge=1, clamp=True), marker(clamp=(1, None))),
+            ):
+                self.assertEqual(settled(one), settled(other))
             with self.assertRaises(TypeError):
                 marker(clamp=1)
 

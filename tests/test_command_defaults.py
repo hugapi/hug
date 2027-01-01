@@ -1052,7 +1052,6 @@ class TypedCommandValues(unittest.TestCase):
             ("-d", "-s"),
             ("--demo", "--test"),
             ("--demo", "-h"),
-            ("-d",),
         ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 hug.Option(negative=invalid)

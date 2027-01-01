@@ -948,7 +948,7 @@ def count_items(items: list[int] | None = None) -> Optional[int]: ...
         calls = []
 
         @app.post("/reverse")
-        @hug.local()
+        @hug.managed()
         def reverse(values: tuple[int, ...]) -> tuple[int, ...]:
             self.assertIs(type(values), tuple)
             calls.append(values)

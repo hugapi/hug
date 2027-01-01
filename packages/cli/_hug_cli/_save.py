@@ -23,13 +23,13 @@ MODULE = '''"""Saved from {source} by python -m hug save. Do not edit."""
 
 import sys
 
-from hug import launch
+from hug import run_saved
 
 PLAN = {plan}
 
 
 def main():
-    return launch(PLAN, source={source!r})
+    return run_saved(PLAN, source={source!r})
 
 
 if __name__ == "__main__":

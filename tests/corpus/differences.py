@@ -4,8 +4,8 @@ DELIBERATE differences follow from the medium and stay. The others name the
 stage of SHARED_CORE_GOAL.md that removes them. The runner fails when a listed
 difference stops happening, so fixing one means deleting it here.
 
-The shared core and hug-cli on top of it have no entry. What is listed belongs
-to today's full package and the older small ones.
+The shared core and hug.Command on top of it have no entry. What is listed
+belongs to the other interfaces of full Hug and to the older small packages.
 """
 
 from dataclasses import dataclass
@@ -44,7 +44,6 @@ class Difference:
         )
 
 
-COMMANDS = ("command", "hug-cli")
 SMALL = ("hug-http", "hug-mcp")
 POLICIES = ("double", "sampled", "span", "wrap", "timer")
 LIMITS = ("bounded", "floor", "label", "contact", "note")
@@ -55,16 +54,6 @@ def returned(field, message=""):
 
 
 DIFFERENCES = [
-    # A whole function the interface will not accept. Refusing is the safe
-    # answer while an interface cannot enforce what the function declares.
-    Difference(
-        COMMANDS,
-        "rules",
-        (*POLICIES, *LIMITS),
-        REFUSED,
-        FULL,
-        "hug.Command and hug-cli cannot enforce rules or carry examples.",
-    ),
     Difference(
         SMALL,
         "rules",
@@ -89,16 +78,6 @@ DIFFERENCES = [
         INTERFACES,
         "HTTP and MCP accept text choices but not integer choices.",
     ),
-    # Command spelling. hug-cli on the shared core accepts both.
-    Difference(
-        COMMANDS,
-        "plain",
-        ("scale",),
-        rejected("count"),
-        FULL,
-        "hug.Command takes a plain required parameter by name, never by position.",
-        (("2", "--loud"),),
-    ),
     Difference(
         ("cli",),
         "plain",
@@ -107,24 +86,6 @@ DIFFERENCES = [
         FULL,
         "hug.CLI takes a plain required parameter by position, never by name.",
         (("--count=2", "--loud"),),
-    ),
-    Difference(
-        COMMANDS,
-        "plain",
-        ("confirm",),
-        rejected("sure"),
-        FULL,
-        "hug.Command cannot pass False to a required switch.",
-        (("--sure=true",), ("--sure=no",)),
-    ),
-    Difference(
-        COMMANDS,
-        "plain",
-        ("confirm",),
-        ok("True"),
-        FULL,
-        "hug.Command reads a bare required switch as True. hug.CLI wants a value.",
-        (("--sure",),),
     ),
     Difference(
         ("cli",),
@@ -292,15 +253,15 @@ DIFFERENCES = [
             ({"count": 2, "loud": 1}, 6),
         )
     ),
-    # hug.local.
+    # hug.managed.
     *(
         Difference(
-            ("local",),
+            ("managed",),
             module,
             (function,),
             returned(field),
-            FULL,
-            "hug.local returns {'errors': ...} for a bad input instead of raising.",
+            DELIBERATE,
+            "hug.managed returns {'errors': ...} for a bad input instead of raising.",
             given,
         )
         for module, function, field, given in (
@@ -320,16 +281,18 @@ DIFFERENCES = [
             ("rules", "floor", "count", ({"count": -BIG},)),
             ("rules", "label", "text", ({"text": "a"}, {"text": "abcdef"})),
             ("rules", "span", "start", ({"start": "2027-02-30", "end": "2027-03-01"},)),
+            ("rules", "contact", "email", ({"email": "nobody"},)),
+            ("rules", "note", "text", ({"text": "  "},)),
         )
     ),
     *(
         Difference(
-            ("local",),
+            ("managed",),
             "plain",
             (function,),
             ok(value),
-            FULL,
-            "hug.local converts a value of the wrong type. It should refuse.",
+            DELIBERATE,
+            "hug.managed converts a value of another type, as Hug 2 did.",
             (inputs,),
         )
         for function, inputs, value in (
@@ -342,21 +305,6 @@ DIFFERENCES = [
             ("greet", {"name": 3}, "Dear 3"),
             ("greet", {"name": None}, "Dear None"),
             ("collect", {"tag": ["a", 1]}, "a|1"),
-        )
-    ),
-    *(
-        Difference(
-            ("local",),
-            "rules",
-            (function,),
-            ok(value),
-            FULL,
-            "hug.local skips the ready-made Email and NonEmpty rules.",
-            ({name: value},),
-        )
-        for function, name, value in (
-            ("contact", "email", "nobody"),
-            ("note", "text", "  "),
         )
     ),
 ]

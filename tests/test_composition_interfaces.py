@@ -91,7 +91,7 @@ class Interfaces(unittest.TestCase):
     def test_discovery_and_wire(self):
         for decorators in ("", REGISTRATIONS):
             self.app.write_text(
-                ARTICLE.replace("@hug.local()", decorators + "@hug.local()")
+                ARTICLE.replace("@hug.managed()", decorators + "@hug.managed()")
             )
             discovery = json.loads(self.cli("inspect", ".", "--discovery", "--json"))
             for surface in discovery["modules"][0]["interfaces"].values():
@@ -159,7 +159,7 @@ class Interfaces(unittest.TestCase):
 
         asyncio.run(exercise("app.py", "comments"))
         self.app.write_text(
-            ARTICLE.replace("@hug.local()", REGISTRATIONS + "@hug.local()")
+            ARTICLE.replace("@hug.managed()", REGISTRATIONS + "@hug.managed()")
         )
         asyncio.run(exercise(".", "app_comments"))
 
@@ -260,7 +260,7 @@ def show(item: str) -> str:
     def test_editor_contract(self):
         shutil.copy(EXAMPLES / "catalog.pyi", self.root)
         shutil.copy(EXAMPLES / "inventory.py", self.root)
-        self.app.write_text(ARTICLE.replace("@hug.local()", ""))
+        self.app.write_text(ARTICLE.replace("@hug.managed()", ""))
         client = self.root / "client.py"
         client.write_text(
             "from app import Article, comments\nimport catalog\nmessage: str = comments(Article(42))\ncount: int = catalog.get_product(42)\n"

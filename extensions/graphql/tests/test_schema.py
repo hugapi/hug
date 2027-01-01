@@ -98,7 +98,7 @@ def place(city:str)->str:return city+"!"
 def trip(origin:str)->str:return origin
 @hug.get("/echo")
 @query()
-@hug.local()
+@hug.managed()
 def echo(text:str)->str:return text
 """)
         built = schema(module)
@@ -262,7 +262,7 @@ from hug_graphql import ID
 class Secret:
     _label:str="not for clients"
 @query()
-@hug.local()
+@hug.managed()
 def broken()->str:return Secret()
 @query()
 def ids()->list[ID]:return [Secret()]

@@ -46,4 +46,4 @@ add(itm="a")  # type: ignore[call-arg]
 hug.Command(double, nonsense=1)  # type: ignore[call-arg]
 print(hug.Commnd)  # type: ignore[attr-defined]
 hug.describe(double)["inputs"]
-hug.launch({"a": 1}, source="app:main")
+hug.run_saved({"a": 1}, source="app:main")

@@ -37,7 +37,7 @@ class Composition(unittest.TestCase):
         self.assertEqual(comments(article), ["42"])
         with self.assertRaises(TypeError):
             comments(article_id=42)
-        managed = hug.local()(comments)
+        managed = hug.managed()(comments)
         self.assertEqual(managed(article), ["42"])
         self.assertEqual(managed(article=article), ["42"])
         with self.assertRaises(TypeError):
@@ -63,7 +63,7 @@ class Composition(unittest.TestCase):
             origin=hug.bind(location, prefix="from_"),
             destination=hug.bind(location, prefix="to_"),
         )
-        @hug.local()
+        @hug.managed()
         def journey(origin: str, destination: str) -> str:
             return origin + destination
 
@@ -87,7 +87,7 @@ def load(article_id: int, *, _actor) -> str:
     return str(article_id)
 @hug.post("/comments", provide={"_actor": identify})
 @hug.inject(article=load)
-@hug.local()
+@hug.managed()
 def comments(article: str) -> str:
     return article
 """,
@@ -122,7 +122,7 @@ def comments(article: str) -> str:
             mod = ModuleType("stack")
             with patch.dict(sys.modules, stack=mod):
                 decorators = [
-                    "@hug.local()",
+                    "@hug.managed()",
                     "@hug.cli()",
                     '@hug.post("/read")',
                     "@hug.inject(article=load)",
@@ -164,7 +164,7 @@ def read(article: str) -> str:
             self.assertEqual(identity(-2), -2)
             self.assertEqual(identity.__defaults__, (1,))
 
-        @hug.local(requires=lambda: False)
+        @hug.managed(requires=lambda: False)
         @hug.inject(article=article_lookup)
         def denied(article: Article):
             return article
@@ -251,7 +251,7 @@ def read(article: str) -> str:
             finally:
                 events.append("closed")
 
-        @hug.local()
+        @hug.managed()
         @hug.inject(item=load)
         async def use(item: str):
             events.append("handler")

@@ -92,7 +92,7 @@ def _runtime_signature(fn, *, command_help=False) -> inspect.Signature:
                     raise ValueError(
                         f"{name}: use Annotated[str, hug.Argument(help=...)] for command help."
                     )
-                from ._commands import Argument
+                from _hug_cli import Argument
 
                 replacements[name] = typing.Annotated[
                     str, Argument(help=param.annotation)

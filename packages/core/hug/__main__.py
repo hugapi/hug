@@ -10,7 +10,7 @@ if __name__ == "__main__":
 
         main()
     try:
-        _load("launch")  # Says what to install when hug-cli is missing.
+        _load("run_saved")  # Says what to install when hug-cli is missing.
     except ImportError as error:
         sys.exit(f"hug: {error}")
     from _hug_cli._save import main

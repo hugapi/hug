@@ -14,11 +14,6 @@ __path__ = []
 # core or to its interface, and then leaves this list.
 REPLACES = frozenset(
     [
-        "Argument",
-        "Command",
         "Group",
-        "Option",
-        "launch",
-        "local",
     ]
 )

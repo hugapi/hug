@@ -266,7 +266,7 @@ class Jobs(unittest.TestCase):
         calls = []
 
         @hug.task()
-        @hug.local(requires=lambda: "private denial")
+        @hug.managed(requires=lambda: "private denial")
         def denied():
             calls.append(1)
 
@@ -423,7 +423,7 @@ class Jobs(unittest.TestCase):
         def read() -> int: ...
         @hug.task()
         @hug.effects(read)
-        @hug.local(requires=lambda: "denied")
+        @hug.managed(requires=lambda: "denied")
         def denied():
             calls.append("body")
 

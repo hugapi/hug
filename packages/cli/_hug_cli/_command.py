@@ -14,7 +14,7 @@ from hug._group import _word
 from hug._rules import raw
 
 from . import _launch
-from ._options import Argument, Option
+from ._options import CLAIMED, Argument, Option
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -74,6 +74,8 @@ def _marker(name, found, given):
     marker = markers[0] if markers else None
     if marker is not None and not isinstance(marker, (Option, Argument)):
         raise TypeError(f"{name}: expected Option or Argument.")
+    if marker is not None:
+        marker.unsupported(name)
     return marker
 
 
@@ -85,6 +87,18 @@ def _builtin(name, flags, help, section):
         "flags": flags,
         "help": help,
     }
+
+
+def _unclaimed(handler):
+    """A command of its own would leave out what hug-dev was told about it."""
+    function = raw(handler)
+    if any(claimed.get(id(function)) is function for claimed in CLAIMED):
+        raise TypeError("Command cannot preserve a declared CLI policy. Use Group.")
+    if "__hug_cli_inputs__" in getattr(function, "__dict__", ()):
+        raise TypeError(
+            "Command does not read @hug.option/@hug.argument decorators. "
+            "Use hug.run or hug.CLI, or pass options= to hug.Command."
+        )
 
 
 class Command:
@@ -161,6 +175,7 @@ class Command:
         from hug import prepare
 
         handler = self.handler
+        _unclaimed(handler)
         if repeat not in ("last", "error"):
             raise ValueError("Use repeat='last' or repeat='error'.")
         if result not in ("status", "print", "silent"):
@@ -366,6 +381,7 @@ class Command:
     def invoke(self, argv: Sequence[str] | None = None) -> Any:
         """Parse, check and call. Return the function's own result."""
         prog = _launch.program()
+        _unclaimed(self.handler)
         values = self.parse_args(argv, prog=prog)
         token = self._supplied.set(values)
         try:
@@ -383,6 +399,7 @@ class Command:
 
     def _run(self, plan, prepared, values, prog, permit=None):
         """The one way to run, for a live or saved plan."""
+        _unclaimed(self.handler)
         if permit is not None and not _launch.permitted(permit, prog):
             return 1
         token = self._supplied.set(values)

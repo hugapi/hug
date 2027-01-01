@@ -223,11 +223,11 @@ def spelling():
     for name, parameters in read.items():
         live = module.hug.Command(getattr(module, name))
         found = {flag: item["name"] for item in parameters for flag in item["names"]}
-        expected = {
-            flag: item.name for flag, item in live.flags.items() if item.name != "help"
-        }
+        expected = {flag: item for flag, item in live.flags.items() if item != "help"}
         needed = {item["name"] for item in parameters if item["required"]}
-        if found != expected or needed != {item.name for item in live.required}:
+        if found != expected or needed != {
+            item["name"] for item in live.plan["items"] if item.get("required")
+        }:
             problems.append(f"static {name}: {found} {needed}, live: {expected}")
     return problems
 

@@ -360,7 +360,8 @@ assert not {"hug._worker", "hug._registry", "hug._native", "hug._components", "h
 
         command = hug.Command(run, section_starts={"jobs": "Execution"})
         self.assertEqual(
-            [f.name for f in command.groups["Execution"]], ["jobs", "debug"]
+            [i["name"] for i in command.plan["items"] if i["section"] == "Execution"],
+            ["jobs", "debug"],
         )
         for description in ("Source file", "Workers", "Verbose logging"):
             self.assertIn(description, command.format_help())

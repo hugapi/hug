@@ -31,7 +31,7 @@ class SharedCorpus(unittest.TestCase):
 
     def test_every_installed_interface(self):
         output = self.corpus("--rounds", "60")
-        for name in ("command", "cli", "http", "local", "static spelling"):
+        for name in ("command", "cli", "http", "managed", "static spelling"):
             self.assertIn(f"{name}: ", output)
         self.assertEqual("\nmcp: " in output, bool(importlib.util.find_spec("mcp")))
 
@@ -40,8 +40,8 @@ class SharedCorpus(unittest.TestCase):
         script = f"""
 import runpy, sys
 sys.argv = ["run", "command"]
-import hug._command
-hug._command.parse_integer = int
+import _hug_cli._launch
+_hug_cli._launch.read_text = lambda kind, text, **_: int(text) if kind == "int" else text
 runpy.run_path({str(RUN)!r}, run_name="__main__")
 """
         result = subprocess.run(

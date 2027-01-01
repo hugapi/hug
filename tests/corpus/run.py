@@ -23,28 +23,21 @@ from cases import CASES, TYPES
 from differences import DIFFERENCES
 
 NEEDS = {
-    "hug-cli": "hug_cli",
     "hug-http": "hug_http",
     "hug-mcp": "hug_mcp",
     "core": "hug._describe",
     "core-json": "hug._describe",
-    "core-cli": "_hug_cli",
-    "core-saved": "_hug_cli",
+    "command": "_hug_cli",
+    "command-saved": "_hug_cli",
 }
 
 
 def installed():
-    """Full Hug supplies five adapters. MCP also needs its optional SDK.
-
-    Until hug-dev uses the shared classes itself, its own ones hide them.
-    """
+    """Full Hug supplies four adapters. MCP also needs its optional SDK."""
     found = []
-    replaced = find_spec("_hug_dev") and __import__("_hug_dev").REPLACES
     for name in ADAPTERS:
         module = NEEDS.get(name, "hug._native")
         if "hug." in module and not find_spec("hug"):
-            continue
-        if name.startswith("core") and replaced:
             continue
         if find_spec(module) and (name != "mcp" or find_spec("mcp")):
             found.append(name)

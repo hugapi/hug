@@ -16,20 +16,18 @@ from runtime_pty import exercise, interact
 
 BUDGET = {
     "core": 50000,
-    "cli": 100000,
     "tui": 500000,
     "http": 12000,
     "mcp": 12000,
-    "hug": 16500000,
 }
 
 
-def audit(folder, full, root):
+def audit(folder, root):
     owned = set()
     wheels = {}
-    for name in [*MODULES, *(["hug"] if full else [])]:
-        module = "hug" if name == "hug" else f"hug_{name}"
-        (wheel,) = (full if name == "hug" else folder).glob(f"{module}-*.whl")
+    for name in MODULES:
+        module = f"hug_{name}"
+        (wheel,) = folder.glob(f"{module}-*.whl")
         wheels[name] = wheel
         assert wheel.stat().st_size < BUDGET[name], wheel
         with zipfile.ZipFile(wheel) as archive:
@@ -43,8 +41,6 @@ def audit(folder, full, root):
             }
             assert files == set(archive.namelist()) and not files & owned
             owned.update(files)
-            if name == "hug":
-                continue
             assert wheel.name.endswith("py3-none-any.whl")
             info = record.removesuffix("RECORD")
             metadata = email.message_from_bytes(archive.read(info + "METADATA"))
@@ -66,13 +62,12 @@ def audit(folder, full, root):
             assert {
                 path: archive.read(path) for path in files if not path.startswith(info)
             } == expected
-    assert sum(wheels[k].stat().st_size for k in ("cli", "core")) <= 30000
     return wheels
 
 
 def check(args, root):
     folder = args.folder.resolve()
-    wheels = audit(folder, args.full.resolve() if args.full else None, root)
+    wheels = audit(folder, root)
     cases = root / "cases.py"
     shutil.copyfile(ROOT / "tools/runtime_cases.py", cases)
 
@@ -124,7 +119,7 @@ def check(args, root):
     prior = []
     editable = root / "editable"
     editable.mkdir()
-    for name in ("core", "cli"):
+    for name in ("core", "http"):
         project = stage(name, root / "prior")
         for path in (project / "pyproject.toml", project / f"hug_{name}/__init__.py"):
             path.write_text(path.read_text().replace(VERSION, "3.0.0a1"))
@@ -139,16 +134,18 @@ def check(args, root):
             editable,
         )
     install(*prior)
-    case("cli")
-    install(wheels["core"], wheels["cli"])
-    case("cli")
+    case("http")
+    install(wheels["core"], wheels["http"])
+    case("http")
     install(*prior)
-    case("cli")
-    remove("hug-cli", "hug-core")
+    case("http")
+    remove("hug-http", "hug-core")
     install(*editable.glob("*.whl"))
-    case("cli")
-    run(python, "-I", "-c", "import hug_cli; assert '/live/cli/' in hug_cli.__file__")
-    remove("hug-cli", "hug-core")
+    case("http")
+    run(
+        python, "-I", "-c", "import hug_http; assert '/live/http/' in hug_http.__file__"
+    )
+    remove("hug-http", "hug-core")
 
     for name in MODULES:
         python = env(name)
@@ -164,71 +161,35 @@ def check(args, root):
                 "import hug_core; hug_core.require('wrong')",
                 fail=True,
             )
-            install(wheels["cli"], "hug-core==0", fail=True)
+            install(wheels["http"], "hug-core==0", fail=True)
         else:
             case(name)
-        if name == "cli":
-            # Exercise the original standalone suite, excluding full registry/worker cases.
-            source = (ROOT / "tests/test_standalone_command.py").read_text()
-            parity = root / "standalone.py"
-            parity.write_text(
-                source.replace("import hug\n", "import hug_cli as hug\n", 1)
-            )
-            run(
-                python,
-                "-I",
-                "-c",
-                """
-import runpy,sys,unittest
-case=runpy.run_path(sys.argv[1])["StandaloneCommand"]
-names=unittest.defaultTestLoader.getTestCaseNames(case)
-suite=unittest.TestSuite(case(name) for name in names if not any(
-    word in name for word in ("group", "decorated_policy", "worker")))
-assert suite.countTestCases()>=14 and unittest.TextTestRunner().run(suite).wasSuccessful()
-""",
-                parity,
-            )
         if name == "tui":
             exercise(python, root)
         print("isolated", name, flush=True)
     python = env("both")
-    apps = []
-    for name in ("counter", "display"):
-        project = root / ("app-" + name)
-        shutil.copytree(ROOT / "packaging/runtimes" / name, project)
-        run(sys.executable, "-m", "build", "--no-isolation", "--wheel", project)
-        apps.extend((project / "dist").glob("*.whl"))
-    install(*apps)
-    counter = python.with_name("counter")
-    assert run(counter, "--value", "21") == "42\n" and "--value" in run(
-        counter, "--help"
-    )
+    project = root / "app-display"
+    shutil.copytree(ROOT / "packaging/runtimes/display", project)
+    run(sys.executable, "-m", "build", "--no-isolation", "--wheel", project)
+    install(*(project / "dist").glob("*.whl"))
     interact([python.with_name("display")], root, b"Empty", b"\n", b"Added 1")
-    workflow = """from counter import count
-from hug_cli import Command
-from hug_tui import form
-def launch():
-    return form(count)
-raise SystemExit(Command(launch).main())
+    workflow = """from hug_tui import form
+def count(value: int = 3) -> int:
+    return value * 2
+raise SystemExit(form(count))
 """
     interact(
         [python, "-I", "-c", workflow], root, b"Submit", b"\n\x151234\n\t\n", b"2468"
     )
-    remove("counter", "hug-cli")
+    remove("display")
     case("tui")
-    install(wheels["cli"])
-    remove("display", "hug-tui")
-    case("cli")
     install(wheels["tui"], wheels["mcp"], wheels["http"])
     if args.full:
-        install(wheels["hug"])
+        full = args.full.resolve()
+        pip("install", "--no-index", "--find-links", full, *full.glob("*.whl"))
         case("mixed")
         case("mixed", "reverse")
-        remove("hug-cli", "hug-tui")
-        run(python, "-I", "-c", "import hug; print(hug.Command, hug.ui)")
-        install(wheels["cli"], wheels["tui"])
-        remove("hug")
-        case("cli")
+        remove("hug-dev", "hug-cli", "hug")
         case("tui")
     if args.fast:
         install(*args.fast.resolve().glob("orjson-*.whl"))

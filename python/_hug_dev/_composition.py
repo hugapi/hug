@@ -31,7 +31,7 @@ def bind(
 ) -> Binding:
     """Give a loader an independent prefix and internal-to-public leaf names."""
     if not inspect.isfunction(loader) or raw(loader) is not loader:
-        raise TypeError("Bind a plain loader function without @hug.local().")
+        raise TypeError("Bind a plain loader function without @hug.managed().")
     if prefix and (not prefix.isidentifier() or prefix.startswith("_")):
         raise ValueError("Choose a public identifier prefix.")
     return Binding(loader, prefix, MappingProxyType(dict(aliases or {})))

@@ -502,6 +502,18 @@ def _local_hint(hint):
     return hint
 
 
+def _check_format(metadata, value):
+    from hug._check import _rule, requirement
+    from hug._rules import Email, NonEmpty
+
+    for mark, name in ((Email, "email"), (NonEmpty, "nonempty")):
+        item = {"format": name}
+        if any(isinstance(hint, mark) for hint in metadata) and not (
+            type(value) is str and _rule(item)(value)
+        ):
+            raise ValueError(requirement(item))
+
+
 def _convert(hint, value, context, cache, *, local=False):
     from ._schema import as_input, is_schema
 
@@ -519,6 +531,7 @@ def _convert(hint, value, context, cache, *, local=False):
         rule = bounds(args[0], args[1:], "value")
         if rule and not rule[0].accepts(result):
             raise ValueError(rule[2][1])
+        _check_format(args[1:], result)
         return result
     if origin in (UnionType, Union) and len(args) == 2 and type(None) in args:
         return (

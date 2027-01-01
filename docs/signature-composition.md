@@ -48,7 +48,7 @@ assert comments(article) == ["Comment on 42"]
 assert hug.call(comments, article_id="42") == comments(article)
 ```
 
-Python rejects `comments(article_id=42)`. Add `@hug.local()` above or below
+Python rejects `comments(article_id=42)`. Add `@hug.managed()` above or below
 `@hug.inject` to accept it in Python. Passing `article` by position or by name
 then skips the lookup. Passing both forms is an error. Removing local only
 changes Python invocation. Keep `@hug.require` and `@hug.ensure` for managed

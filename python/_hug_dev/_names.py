@@ -96,6 +96,7 @@ PUBLIC = [
     "lifespan",
     "link",
     "local",
+    "managed",
     "markdown",
     "mcp",
     "middleware_class",
@@ -162,15 +163,12 @@ OWNERS = {
             "BinaryInput",
         )
     },
-    "Command": ("_command", "Command"),
-    "Option": ("_argument", "Option"),
     "argument": ("_argument", "argument"),
     "bounds": ("_argument", "bounds"),
     "count": ("_argument", "count"),
     "option": ("_argument", "option"),
     "prompts": ("_argument", "prompts"),
     "parse": ("_argument", "parse"),
-    "Argument": ("_argument", "Argument"),
     "PydanticDatetime": ("_argument", "PydanticDatetime"),
     **{
         name: ("_components", name)
@@ -205,7 +203,7 @@ OWNERS = {
     **{name: ("_lifespan", name) for name in ("lifespan", "startup")},
     **{
         name: ("_local_calls", name)
-        for name in ("call", "context_factory", "delete_context", "local")
+        for name in ("call", "context_factory", "delete_context", "managed")
     },
     **{name: ("_references", name) for name in ("Reference",)},
     **{

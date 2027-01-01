@@ -2311,9 +2311,10 @@ The group owns output and status handling. Deliberate capability boundaries:
 
 - **Shared between `hug.Command` and `hug.run` / `hug.CLI` / `hug.Group`**:
   `Option` settings `names`, `short`, `aliases`, `negative`, `positive`,
-  `help`, `panel`; `Argument` settings `help`, `panel`; plus `Literal` choices.
+  `help`, `panel` (or `group`, the same thing); `Argument` settings `help`,
+  `panel`; plus `Literal` choices.
 - **Standalone `hug.Command` only** (zero native/worker imports):
-  `Option` settings `group`, `exclusive`, `implicit`, `choices`, plus
+  `Option` settings `exclusive`, `implicit`, `choices`, plus
   `Unpack[TypedDict]`, `parse_args`, `parse_as` and `supplied()`.
 - **`hug.run` / `hug.CLI` / `hug.Group` only**:
   `@hug.option`/`@hug.argument` decorators, prompts, environment lookup,

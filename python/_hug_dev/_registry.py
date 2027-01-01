@@ -19,7 +19,14 @@ from typing import (
 )
 from weakref import WeakValueDictionary, ref
 
-from ._argument import Argument, Option, _declared_cli, _grouped_cli
+from ._argument import (
+    Argument,
+    Option,
+    OptionPlan,
+    _declared_cli,
+    _grouped_cli,
+    settled,
+)
 from ._unset import UNSET
 
 _F = TypeVar("_F", bound=Callable)
@@ -748,7 +755,9 @@ def _register(
         )
     ):
         raise TypeError("Map CLI parameter names to Option or Argument.")
-    command_options = MappingProxyType(dict(command_options or {}))
+    command_options = MappingProxyType(
+        {key: settled(option) for key, option in (command_options or {}).items()}
+    )
 
     from ._local_calls import hooks, raw
 
@@ -1610,15 +1619,15 @@ class Group:
                 from ._signatures import forward_signature, shape
 
                 for key, option in entry.command_options.items():
-                    if isinstance(option, Option):
+                    if isinstance(option, OptionPlan):
                         option.check_group(key)
                 # Built-ins may not expose a Python signature. Resolved
                 # annotations are checked again when the group builds its plan.
                 if inspect.isfunction(entry.function):
                     for param in forward_signature(entry.function).parameters.values():
                         if get_origin(param.annotation) is Annotated:
-                            for marker in get_args(param.annotation)[1:]:
-                                if isinstance(marker, Option):
+                            for marker in map(settled, get_args(param.annotation)[1:]):
+                                if isinstance(marker, OptionPlan):
                                     marker.check_group(param.name)
                 if (
                     entry.command_result is None

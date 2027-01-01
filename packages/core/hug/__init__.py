@@ -38,7 +38,7 @@ _INTERFACES = {
     "Argument": "_hug_cli",
     "Command": "_hug_cli",
     "Option": "_hug_cli",
-    "launch": "_hug_cli",
+    "run_saved": "_hug_cli",
 }
 
 # What hug-dev adds. It keeps the table of owners and gives the values. These are
@@ -53,7 +53,7 @@ authentication bind bounds call cli collection column commands component config_
 confirm console context_factory count debug default_input_format
 default_output_format delete delete_context directive directives docs echo effect
 effect_policy effect_worker effects exception extend_api extensions form get handle
-head heading html image inject input_format library lifespan link markdown mcp
+head heading html image inject input_format launch library lifespan link managed markdown mcp
 middleware middleware_class mount not_found openapi openapi_for_python_client option
 options output_format page parse patch post preview preview_image preview_table
 progress progressbar prompt prompts provider put pwa redirect refresh
@@ -66,7 +66,7 @@ if TYPE_CHECKING:
     from _hug_cli import Argument as Argument
     from _hug_cli import Command as Command
     from _hug_cli import Option as Option
-    from _hug_cli import launch as launch
+    from _hug_cli import run_saved as run_saved
 
     from ._check import GuaranteeError as GuaranteeError
     from ._check import Prepared as Prepared

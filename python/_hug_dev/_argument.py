@@ -4,24 +4,18 @@ import inspect
 import math
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import InitVar, dataclass, field, replace
-from dataclasses import fields as dataclass_fields
+from dataclasses import InitVar, dataclass, field
 from datetime import datetime
 from typing import Annotated, Literal, Never, TypeVar, overload
 from weakref import WeakValueDictionary
+
+from _hug_cli._options import CLAIMED, Argument, Option
 
 from ._unset import UNSET
 
 _PYDANTIC_DATETIME = object()
 PydanticDatetime = Annotated[datetime, _PYDANTIC_DATETIME]
 _SLASH_FLAG = re.compile(r"/[A-Za-z][A-Za-z0-9-]*")
-
-
-def parse_integer(text: str) -> int:
-    """Read an optional sign and ASCII digits, exactly as the native parser does."""
-    if not re.fullmatch("[+-]?[0-9]+", text):
-        raise ValueError("Use whole digits for an integer.")
-    return int(text)
 
 
 # Detect declarations made outside the defining module without retaining
@@ -31,67 +25,31 @@ _declared_cli = WeakValueDictionary()
 # Group settings belong to their registration. Keep these separate from
 # module declarations so ordinary group inclusions can still resolve them.
 _grouped_cli = WeakValueDictionary()
+# hug.Command refuses these functions, whose settings it would leave out.
+CLAIMED.extend((_declared_cli, _grouped_cli))
 
 
 _Limits = tuple[int | float | None, int | float | None]
 
-# Shared capability boundaries between standalone hug.Command and Group/hug.run.
-SHARED_OPTION_FIELDS = frozenset(
-    {"names", "short", "aliases", "negative", "positive", "help", "panel"}
-)
-STANDALONE_ONLY_OPTION_FIELDS = frozenset({"group", "exclusive", "implicit", "choices"})
-STANDALONE_OPTION_FIELDS = SHARED_OPTION_FIELDS | STANDALONE_ONLY_OPTION_FIELDS
-SHARED_ARGUMENT_FIELDS = frozenset({"help", "panel"})
+# What the commands of hug-cli have and the parser for groups here has not.
+STANDALONE_ONLY = ("exclusive", "implicit", "choices")
 
 
-def _check_standalone_fields(marker, key, supported):
-    for setting in dataclass_fields(type(marker)):
-        if (
-            setting.name not in supported
-            and getattr(marker, setting.name) != setting.default
-        ):
-            raise TypeError(
-                f"{key}: {setting.name} requires hug.run or hug.CLI/hug.Group "
-                "(not supported by standalone hug.Command)."
-            )
+def plan(marker, more):
+    """A public hug.Option or hug.Argument, checked as commands here read it."""
+    given = {"help": marker.help, "panel": marker.group or None, **more}
+    if isinstance(marker, Argument):
+        return ArgumentPlan(**given)
+    for name in ("short", "names", "aliases", "negative", "positive", *STANDALONE_ONLY):
+        given[name] = getattr(marker, name)
+    return OptionPlan(**given)
 
 
-def resolve_option_names(
-    name: str,
-    marker: "Option",
-    *,
-    is_bool: bool,
-    required: bool,
-    default_true: bool,
-) -> "Option":
-    """Validate and expand option spellings consistently for standalone commands."""
-    names = marker.names or tuple(
-        filter(None, (marker.short, "--" + name.replace("_", "-"), *marker.aliases))
-    )
-    if is_bool and (marker.choices or marker.implicit is not None):
-        raise ValueError(f"{name}: boolean switches take no values.")
-    if marker.negative is not None and (not is_bool or required):
-        raise ValueError(f"{name}: negative requires an optional boolean.")
-    if (
-        is_bool
-        and not required
-        and marker.negative is None
-        and (default_true or not marker.names)
-    ):
-        # Explicit names on a switch that starts off are its whole spelling.
-        marker = replace(marker, negative="--no-" + name.replace("_", "-"))
-    names = (
-        (*names, *marker.negative_names) if marker.positive else marker.negative_names
-    )
-    if not marker.names or marker.negative_names:
-        marker = replace(
-            marker,
-            names=names,
-            positive=True,  # names now contains every accepted spelling
-            short=None,
-            aliases=(),
-        )
-    return marker
+def settled(marker):
+    """Read a public marker. Leave anything else as it is."""
+    if not isinstance(marker, (Option, Argument)):
+        return marker
+    return marker.more[1] if marker.more else plan(marker, {})
 
 
 def _env_names(env):
@@ -301,8 +259,8 @@ class _Endpoints:
 
 
 @dataclass(frozen=True, slots=True)
-class Option(_Endpoints):
-    """Make a parameter a named option. Set names to replace the generated spelling."""
+class OptionPlan(_Endpoints):
+    """hug.Option with every setting that hug-dev adds."""
 
     short: str | None = None
     help: str = ""
@@ -334,7 +292,6 @@ class Option(_Endpoints):
     panel: str | None = None
 
     names: Sequence[str] = ()
-    group: str = ""
     exclusive: str = ""
     implicit: str | int | None = None
     choices: Sequence[str | int] = ()
@@ -360,7 +317,7 @@ class Option(_Endpoints):
         return (self.negative,)
 
     def check_group(self, key):
-        for setting in STANDALONE_ONLY_OPTION_FIELDS:
+        for setting in STANDALONE_ONLY:
             value = getattr(self, setting)
             if (setting == "implicit" and value is not None) or (
                 setting != "implicit" and value
@@ -368,9 +325,6 @@ class Option(_Endpoints):
                 raise ValueError(
                     f"{key}: standalone option settings cannot be used in a group. Use short, aliases or Literal."
                 )
-
-    def check_standalone(self, key):
-        _check_standalone_fields(self, key, STANDALONE_OPTION_FIELDS)
 
     def __post_init__(self, minimum, maximum):
         if type(self.check_before_version) is not bool:
@@ -468,8 +422,8 @@ class Option(_Endpoints):
 
 
 @dataclass(frozen=True, slots=True)
-class Argument(_Endpoints):
-    """Describe a positional parameter and optional environment fallbacks."""
+class ArgumentPlan(_Endpoints):
+    """hug.Argument with every setting that hug-dev adds."""
 
     help: str = ""
     env: str | tuple[str, ...] | None = None
@@ -503,11 +457,6 @@ class Argument(_Endpoints):
     # Annotated's cache nor a public error should retain the supplied value.
     default: InitVar[Never] = field(default=UNSET, kw_only=True)
     _has_default: bool = field(default=False, init=False, repr=False)
-
-    def check_standalone(self, key):
-        if self._has_default:
-            raise TypeError(f"{key}: Argument cannot declare a default.")
-        _check_standalone_fields(self, key, SHARED_ARGUMENT_FIELDS)
 
     def __post_init__(self, minimum, maximum, default):
         object.__setattr__(self, "_has_default", default is not UNSET)
@@ -619,7 +568,7 @@ def option(
             settings["negative"] = flags[0] if len(flags) == 1 else flags
         else:
             settings["names"] = flags
-    return _input_decorator({name: Option(**settings)})
+    return _input_decorator({name: settled(Option(**settings))})
 
 
 @overload
@@ -653,7 +602,10 @@ def prompts(*args, **labels) -> Callable[[_Function], _Function]:
         if type(label) is not str or not label.strip() or not label.isprintable():
             raise ValueError(f"{name}: use a printable, single-line prompt label.")
     return _input_decorator(
-        {name: Option(prompt=label, **settings) for name, label in labels.items()}
+        {
+            name: settled(Option(prompt=label, **settings))
+            for name, label in labels.items()
+        }
     )
 
 
@@ -673,12 +625,12 @@ def argument(
     """Describe a positional CLI input without changing the Python signature."""
     if inspect.isfunction(name) and not settings:
         return argument()(name)
-    return _input_decorator({name: Argument(**settings)})
+    return _input_decorator({name: settled(Argument(**settings))})
 
 
 @dataclass(frozen=True, slots=True)
 class _Count:
-    option: Option
+    option: OptionPlan
     minimum: int
     maximum: int | None
 
@@ -708,7 +660,7 @@ def count(
     ):
         raise ValueError("Use nonnegative integer limits for count.")
     _validate_limits((minimum, maximum), "count")
-    marker = Option(short, count=True, help=help, env=env)
+    marker = settled(Option(short, count=True, help=help, env=env))
     return _input_decorator({name: _Count(marker, minimum, maximum)})
 
 

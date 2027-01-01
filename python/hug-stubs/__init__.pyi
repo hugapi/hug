@@ -5,6 +5,10 @@ help(hug.store) for local dataclass collections. Use hug docs --manual
 at the terminal for the offline guide.
 """
 
+from _hug_cli import Argument as Argument
+from _hug_cli import Command as Command
+from _hug_cli import Option as Option
+from _hug_cli import run_saved as run_saved
 from _hug_dev import authentication as authentication
 from _hug_dev import console as console
 from _hug_dev import directives as directives
@@ -20,8 +24,6 @@ from _hug_dev import surface as surface
 from _hug_dev import test as test
 from _hug_dev import types as types
 from _hug_dev import use as use
-from _hug_dev._argument import Argument as Argument
-from _hug_dev._argument import Option as Option
 from _hug_dev._argument import PydanticDatetime as PydanticDatetime
 from _hug_dev._argument import argument as argument
 from _hug_dev._argument import bounds as bounds
@@ -30,7 +32,6 @@ from _hug_dev._argument import option as option
 from _hug_dev._argument import parse as parse
 from _hug_dev._argument import prompts as prompts
 from _hug_dev._client import TestClient as TestClient
-from _hug_dev._command import Command as Command
 from _hug_dev._command_files import BinaryInput as BinaryInput
 from _hug_dev._command_files import BinaryOutput as BinaryOutput
 from _hug_dev._command_files import TextAppend as TextAppend
@@ -85,7 +86,7 @@ from _hug_dev._lifespan import startup as startup
 from _hug_dev._local_calls import call as call
 from _hug_dev._local_calls import context_factory as context_factory
 from _hug_dev._local_calls import delete_context as delete_context
-from _hug_dev._local_calls import local as local
+from _hug_dev._local_calls import managed as managed
 from _hug_dev._mcp_app import MCP as MCP
 from _hug_dev._mcp_app import MCPClient as MCPClient
 from _hug_dev._openapi import openapi as openapi
@@ -149,6 +150,7 @@ from hug._errors import Busy as Busy
 from hug._errors import InputError as InputError
 from hug._examples import example as example
 from hug._group import Entry as Entry
+from hug._local import local as local
 from hug._rules import Duration as Duration
 from hug._rules import Email as Email
 from hug._rules import Length as Length

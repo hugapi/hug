@@ -394,7 +394,7 @@ fn select_body(
                     && hug_import.is_some_and(|start| start < function.start())
                     && matches!(
                         d.expression.as_call_expr().and_then(checks::member),
-                        Some("inject" | "local")
+                        Some("inject" | "managed")
                     )
             })
             .count();
