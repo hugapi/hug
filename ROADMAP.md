@@ -11,6 +11,12 @@ and rollback on identified artifacts. Treat Linux CPython 3.12 as the
 reference trial. Other platforms require their own evidence. Earlier
 priorities below describe individual workstreams.
 
+## Proposed · one shared core
+
+[Stage 0](research/shared-core.md) measured a small native core that every
+interface would depend on. The [goal](SHARED_CORE_GOAL.md) lists the stages and
+their gates. Start Stage 1 only after its review. HOPE 321 changes with it.
+
 ## Draft · Level Zero
 
 Verify [explicitly named scripts](docs/level-zero.md) across local hosts before considering a change to discovery policy. Keep directory and package discovery limited to existing declarations.

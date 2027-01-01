@@ -1,0 +1,27 @@
+# A Stage 0 prototype. Its own workspace keeps it out of the shipped builds.
+[workspace]
+
+[package]
+name = "hug-core-prototype"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+hug-core = { path = "../../../crates/hug-core" }
+pyo3 = { version = "0.29", features = ["abi3-py311", "extension-module"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.release]
+# Startup dominates, so prefer size. "3" gave 387 KB compressed, "z" 310 KB.
+opt-level = "z"
+strip = "symbols"
+lto = "fat"
+codegen-units = 1
