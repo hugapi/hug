@@ -356,7 +356,23 @@ field rules and required keys. Text projection now resolves postponed
 Required and NotRequired annotations and retains Annotated checks, including
 in nested dictionaries. Typed images use their alternative text.
 
+## End-to-end sign-off
+
+A fresh Astra reviewer signed off on Stage 3 at `30be647b`. On Linux x86-64
+with CPython 3.12 the reviewer ran 178 tests per host, with 8 standalone
+and 19 full-host skips, and 17 task parity tests per host, with 2 full-host
+skips. Separate probes verified nested postponed required fields, bounds,
+undeclared fields and typed CLI image output.
+
+The implementation run passed 469 Python test files, 17 task test files
+and the core-only task parity suite. The standalone package suites passed
+on Python 3.11, 3.12 and 3.14. The local wheel check and extension boundary
+checks passed. The CI size check was tested locally at and above the limit.
+
 ## Still open
+
+- Explicitly typed images in MCP and terminal forms still expose path and
+  alternative text. The plain-text fallback covers undeclared results.
 
 - Case-insensitive `hug.Unique` records the Unicode version of Python. After an
   upgrade of Python, such as 3.12 to 3.14, the collection does not open and asks for

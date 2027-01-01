@@ -52,7 +52,8 @@ The JSON adapter also checks Python type aliases for records and file uploads.
 A fresh Astra reviewer signed off on the alias and generic record fixes at
 `43e96a04`. The subsequent end-to-end review found additional issues in consent,
 permission, public output and validation. The [Stage 3 evidence](research/shared-core-stage-3.md)
-records the fixes and remaining limitations.
+records the fixes and remaining limitations. A fresh Astra reviewer signed off
+on Stage 3 at `30be647b`.
 
 **31 December 2026 · [Terminal composition](docs/terminal-composition.md).**
 The curses host renders portable sessions with optional Textual embedding,
