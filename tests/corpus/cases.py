@@ -88,6 +88,7 @@ CASES = [
         (f"--count=-{BIG}", ok(f"-{BIG} False True")),
         ("--count=" + "9" * 4300, ok("9" * 4300 + " False True")),
         ("--count=" + "9" * 4301, rejected("count")),
+        ("--count=" + "0" * 4301, rejected("count")),
         ("--count=1_000", rejected("count")),
         ("--count=\N{ARABIC-INDIC DIGIT THREE}", rejected("count")),
         ("--count=\N{FULLWIDTH DIGIT TWO}", rejected("count")),
@@ -129,6 +130,13 @@ CASES = [
         ("--verbose", ok("True True False")),
         ("--no-verbose", rejected()),
         ("--no-force", rejected()),
+    ),
+    *cases(
+        "plain",
+        "unlock",
+        ({}, ok("True")),
+        ("--secret", ok("True")),
+        ("--no-secret", ok("False")),
     ),
     *cases(
         "plain",

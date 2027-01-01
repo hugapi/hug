@@ -84,14 +84,23 @@ fn scalar(value: &Bound<'_, PyAny>) -> PyResult<Value> {
     }
 }
 
-// The binder keeps an integer beyond 64 bits as exact decimal text.
-fn command_scalar(value: &Bound<'_, PyAny>) -> PyResult<Value> {
-    match scalar(value) {
-        Err(_) if value.is_exact_instance_of::<PyInt>() => {
-            Ok(Value::String(value.str()?.extract()?))
-        }
-        result => result,
+/// An int whose value needs more than 64 bits. A bool is not one.
+fn big(value: &Bound<'_, PyAny>) -> bool {
+    value.is_instance_of::<PyInt>() && value.extract::<i64>().is_err()
+}
+
+/// The binder keeps an integer beyond 64 bits as exact decimal text. Write one
+/// only for an integer field. Any other field would take it for a string.
+fn command_default(value: &Bound<'_, PyAny>, kind: Option<&Kind>) -> PyResult<Value> {
+    if big(value) && matches!(kind.map(Kind::base), Some(Kind::Integer)) {
+        // A subclass may print itself differently.
+        let text = value
+            .py()
+            .get_type::<PyInt>()
+            .call_method1("__repr__", (value,))?;
+        return Ok(Value::String(text.extract()?));
     }
+    scalar(value)
 }
 
 // Only accept the builtin data tree produced by the worker's public projection.
@@ -129,10 +138,19 @@ impl ScalarRule {
     }
 
     fn accepts(&self, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+        if big(value) {
+            return Ok(match self.0.scalar {
+                "int" => self.0.accepts_beyond(value.lt(0)?),
+                "float" => value
+                    .extract::<f64>()
+                    .is_ok_and(|n| self.0.accepts(&n.into())),
+                _ => false,
+            });
+        }
         if self.0.scalar == "int" && !value.is_instance_of::<PyInt>() {
             return Ok(false);
         }
-        Ok(self.0.accepts(&command_scalar(value)?))
+        Ok(self.0.accepts(&scalar(value)?))
     }
 
     fn requirement(&self) -> String {
@@ -1119,14 +1137,20 @@ fn command_result(
         for (key, value) in extra.cast::<PyDict>()?.iter() {
             let key = key.extract::<String>()?;
             if let std::collections::btree_map::Entry::Vacant(slot) = raw.entry(key) {
+                let field = app.plan.fields.iter().find(|f| f.name == *slot.key());
+                let kind = field.map(|f| &f.kind);
                 let data = if let Ok(items) = value.cast::<PyList>() {
+                    let item = match kind {
+                        Some(Kind::ScalarList(item)) => Some(item.as_ref()),
+                        _ => None,
+                    };
                     items
                         .iter()
-                        .map(|v| command_scalar(&v))
+                        .map(|v| command_default(&v, item))
                         .collect::<PyResult<Vec<_>>>()
                         .map(Value::Array)
                 } else {
-                    command_scalar(&value)
+                    command_default(&value, kind)
                 };
                 let Ok(data) = data else {
                     return Ok((

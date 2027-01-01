@@ -79,8 +79,15 @@ impl Bounds {
         }
     }
 
+    /// Text is never an integer here. Only the binder writes one as text.
     pub fn accepts(&self, value: &Value) -> bool {
-        self.violation(value).is_none()
+        !(self.scalar == "int" && value.is_string()) && self.violation(value).is_none()
+    }
+
+    /// An integer below or above everything 64 bits can hold.
+    pub fn accepts_beyond(&self, negative: bool) -> bool {
+        let text = if negative { "-" } else { "" };
+        self.scalar == "int" && self.violation(&text.into()).is_none()
     }
 
     pub(crate) fn violation(&self, value: &Value) -> Option<&str> {
@@ -92,7 +99,7 @@ impl Bounds {
                     .filter(|n| n.is_finite())
                     .and_then(|v| v.partial_cmp(&bound.as_f64()?)),
                 "int" => match value {
-                    // Decimal text is an integer beyond every 64-bit bound.
+                    // The binder keeps an integer beyond every 64-bit bound as text.
                     Value::String(big) if big.starts_with('-') => Some(Ordering::Less),
                     Value::String(_) => Some(Ordering::Greater),
                     _ => value.as_i64().map(|v| v.cmp(&bound.as_i64().unwrap())),

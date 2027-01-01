@@ -72,6 +72,12 @@ def workers(
     return str(jobs)
 
 
+def unlock(*, secret: Annotated[bool, hug.Option(names=("--secret",))] = True) -> str:
+    """Keep the generated spelling of a switch whose default is hidden."""
+    CALLS.append("unlock")
+    return str(secret)
+
+
 def confirm(*, sure: bool) -> str:
     """Ask for an explicit answer. There is no default to fall back on."""
     CALLS.append("confirm")

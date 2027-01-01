@@ -419,6 +419,10 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
             variadic = field["type"] == "list";
         }
         field["name"] = json!(k);
+        // Decide this before a sensitive name hides its default.
+        let starts_on = param
+            .default
+            .is_some_and(|default| default_value(default) == true);
         if let Some(default) = param.default {
             field["default"] = if super::super::hide_default(k) {
                 json!({"hidden":true})
@@ -465,7 +469,7 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
             let renamed = field["names"].as_array().is_some_and(|v| !v.is_empty());
             if field["type"] == "bool"
                 && !param.required
-                && (field["default"] == true || !renamed)
+                && (starts_on || !renamed)
                 && field.get("negative").is_none()
             {
                 field["negative"] = json!(format!("--no-{}", k.replace('_', "-")));

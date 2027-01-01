@@ -129,14 +129,15 @@ const MAX_INTEGER_DIGITS: usize = 4300;
 /// most 64 bits, so a larger integer keeps its exact decimal spelling as text.
 /// Only a command may receive one. Forms and queries share the JSON range.
 fn integer(text: &str, source: Source) -> Option<Value> {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    if !(1..=MAX_INTEGER_DIGITS).contains(&digits.len()) {
+        return None;
+    }
     if let Ok(number) = text.parse::<i64>() {
         return Some(number.into());
     }
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    (source == Source::Command
-        && (1..=MAX_INTEGER_DIGITS).contains(&digits.len())
-        && digits.bytes().all(|b| b.is_ascii_digit()))
-    .then(|| Value::String(text.trim_start_matches('+').to_owned()))
+    (source == Source::Command && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| Value::String(text.trim_start_matches('+').to_owned()))
 }
 
 /// A pragmatic address syntax check. No mailbox or DNS lookup.
@@ -945,6 +946,11 @@ mod tests {
                 );
             }
         }
+        let padded = "0".repeat(MAX_INTEGER_DIGITS + 1);
+        assert!(field.parse(&json!(padded), Source::Command).is_err());
+        let rule = Bounds::new("int", serde_json::from_value(json!({"ge": 0})).unwrap()).unwrap();
+        assert!(rule.accepts(&json!(0)) && rule.accepts_beyond(false));
+        assert!(!rule.accepts(&json!("hello")) && !rule.accepts_beyond(true));
         let long = "9".repeat(MAX_INTEGER_DIGITS);
         for (word, expected) in [
             ("9223372036854775808", "9223372036854775808"),

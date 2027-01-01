@@ -1,4 +1,4 @@
-"""Seeded random comparison of the parsers and binders.
+"""Seeded random comparison of the parsers and binders with an oracle.
 
 Each round invents a function, then argv for the command parsers and values for
 the JSON and local callers. A failure prints the seed, the function and the
@@ -38,6 +38,7 @@ KINDS = {
     "choice": ("Literal['red', 'blue']", "'red'"),
     "many": ("list[str]", None),
 }
+WRONG = object()
 NAMES = ("count", "name", "deep_dive", "color", "items", "limit")
 
 
@@ -66,30 +67,56 @@ def declare(rng):
 
 
 def argv(rng, fields):
-    """Mostly plausible words, with enough mistakes to reach every rejection."""
-    line = []
+    """Mostly plausible words, with enough mistakes to reach every rejection.
+
+    Return what each part was meant to be as well, so the oracle never parses.
+    """
+    parts = []
     for name, kind in fields.items():
         flag = "--" + name.replace("_", "-")
         for _ in range(rng.choice((0, 1, 1, 1, 1, 2)) if kind != "many" else 2):
             if kind in ("bool", "on"):
-                line.append([rng.choice((flag, "--no-" + flag[2:]))])
+                on = rng.random() < 0.5
+                word = flag if on else "--no-" + flag[2:]
                 if rng.random() < 0.05:
-                    line[-1][0] += "=" + rng.choice(("true", "", "0"))
+                    word += "=" + rng.choice(("true", "", "0"))
+                    on = WRONG
+                parts.append((name, on, [word]))
                 continue
             pool = {
                 "int": INTEGERS * 3 + NOT_INTEGERS,
                 "choice": ["red", "blue", "red", "Red", "", "green"],
             }.get(kind, WORDS)
             value = rng.choice(pool)
-            line.append(
-                [f"{flag}={value}"]
-                if rng.random() < 0.5 or value.startswith("--")
-                else [flag, value]
-            )
-    rng.shuffle(line)
+            meant = value
+            if kind == "int":
+                meant = WRONG if value in NOT_INTEGERS else int(value)
+            if rng.random() < 0.5 or value.startswith("--"):
+                parts.append((name, meant, [f"{flag}={value}"]))
+            else:
+                # Alone, this word is an option and not a value.
+                meant = WRONG if value == "-x" else meant
+                parts.append((name, meant, [flag, value]))
+    rng.shuffle(parts)
     if rng.random() < 0.1:
-        line.append([rng.choice(("--other", "--other=1", "--no-other", "--Count=1"))])
-    return tuple(word for part in line for word in part)
+        word = rng.choice(("--other", "--other=1", "--no-other", "--Count=1"))
+        parts.append(("other", WRONG, [word]))
+    return tuple(word for *_, words in parts for word in words), parts
+
+
+def meaning(fields, parts):
+    """The inputs those parts spell, with WRONG for each that cannot be read."""
+    inputs = {}
+    for name, value, _ in parts:
+        if fields.get(name) == "many":
+            inputs.setdefault(name, [])
+            if value is WRONG or inputs[name] is WRONG:
+                inputs[name] = WRONG
+            else:
+                inputs[name].append(value)
+        else:
+            inputs[name] = WRONG if name in inputs else value
+    return inputs
 
 
 def values(rng, fields):
@@ -113,26 +140,29 @@ def values(rng, fields):
 
 def oracle(fields, needed, inputs):
     """What valid means, computed here without any Hug code."""
-    if inputs.keys() - fields.keys() or needed - inputs.keys():
-        return Outcome("rejected")
+    wrong = (inputs.keys() - fields.keys()) | (needed - inputs.keys())
     row = []
     for name, kind in fields.items():
-        value = inputs.get(name, UNSET)
-        if value is UNSET:
-            value = eval(KINDS[kind][1])  # A literal from the table above.
-        elif kind == "choice" and value not in ("red", "blue"):
-            return Outcome("rejected")
+        # The defaults are literals from the table above.
+        value = inputs[name] if name in inputs else eval(KINDS[kind][1] or "None")
+        if value is WRONG or kind == "choice" and value not in ("red", "blue"):
+            wrong.add(name)
         row.append(value)
+    if wrong:
+        return Outcome("rejected", frozenset(wrong))
     return Outcome("ok", json.dumps(row))
 
 
-UNSET = object()
 REJECTIONS = ("rejected", "unnamed", "returned_errors")
 
 
-def summary(outcome):
-    kind = "rejected" if outcome.kind in REJECTIONS else outcome.kind
-    return kind, outcome.detail if kind == "ok" else None
+def agrees(outcome, expected):
+    """A rejection may name any one of the wrong fields, and no other."""
+    if expected.kind == "ok":
+        return outcome.kind == "ok" and outcome.detail == expected.detail
+    return outcome.kind in REJECTIONS and (
+        outcome.detail is None or outcome.detail.replace("-", "_") in expected.detail
+    )
 
 
 def compare(names, *, seed, rounds, each):
@@ -149,27 +179,31 @@ def compare(names, *, seed, rounds, each):
             active.append(adapter)
         try:
             for _ in range(each):
-                line = argv(rng, fields)
+                line, parts = argv(rng, fields)
                 typed = values(rng, fields)
-                for case, group in (
-                    (Case("fuzz", "probe", None, None, line), True),
-                    (Case("fuzz", "probe", None, typed), False),
+                for case, group, inputs in (
+                    (
+                        Case("fuzz", "probe", None, None, line),
+                        True,
+                        meaning(fields, parts),
+                    ),
+                    (Case("fuzz", "probe", None, typed), False, typed),
                 ):
-                    seen = {}
+                    expected = oracle(fields, needed, inputs)
                     for adapter in active:
-                        if adapter.typed_words is group:
-                            outcome, ran = adapter.observe(case)
-                            seen[adapter.name] = summary(outcome)
-                            count += 1
-                            if ran != (outcome.kind == "ok"):
-                                problems.append(f"{adapter.name} ran early: {case.id}")
-                    if not group and seen:
-                        seen["oracle"] = summary(oracle(fields, needed, typed))
-                    if len(set(seen.values())) > 1:
-                        problems.append(
-                            f"seed {seed}/{index}: {case.id}\n    {source.splitlines()[3]}"
-                            + "".join(f"\n    {k}: {v}" for k, v in seen.items())
-                        )
+                        if adapter.typed_words is not group:
+                            continue
+                        outcome, ran = adapter.observe(case)
+                        count += 1
+                        if ran != (outcome.kind == "ok"):
+                            problems.append(f"{adapter.name} ran early: {case.id}")
+                        if not agrees(outcome, expected):
+                            problems.append(
+                                f"seed {seed}/{index}: {case.id}\n"
+                                f"    {source.splitlines()[3]}\n"
+                                f"    {adapter.name}: {outcome}\n"
+                                f"    expected: {expected}"
+                            )
         finally:
             for adapter in active:
                 adapter.close()

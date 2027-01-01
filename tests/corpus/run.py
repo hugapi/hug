@@ -84,6 +84,11 @@ def check(name, rows=None):
                     f"{name}: {case.id}: expected "
                     f"{(known.observed if known else case.expect)!r}, got {outcome!r}"
                 )
+            if case.expect.kind == "withheld":
+                # A direct call has no rules, so this is the value to keep back.
+                value = vars(adapter.modules[case.module])[case.function]
+                if str(value(**case.python)) in adapter.public:
+                    problems.append(f"{name}: {case.id}: showed the withheld result")
             if ran and outcome.kind in (
                 "rejected",
                 "unnamed",
@@ -93,6 +98,14 @@ def check(name, rows=None):
                 problems.append(f"{name}: {case.id}: ran before rejecting")
     finally:
         adapter.close()
+    if rows is None:
+        problems += [
+            f"{name}: nothing matches a listed difference: {item.reason}"
+            for item in DIFFERENCES
+            if name in item.interfaces
+            and item not in seen
+            and not (alone and item.module != "plain")
+        ]
     return problems, seen, count
 
 

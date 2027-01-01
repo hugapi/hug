@@ -62,3 +62,25 @@ def write(note: Annotated[str, hug.Length(min=1, max=1)] | None): ...
         1
     );
 }
+
+#[test]
+fn text_is_never_an_integer_default() {
+    for (rule, default, reported) in [
+        ("ge=0", "'hello'", true),
+        ("le=0", "'-hello'", true),
+        ("ge=0", "'99'", true),
+        ("ge=0", "99", false),
+        ("ge=0", "1180591620717411303424", false),
+    ] {
+        let source = format!(
+            "from typing import Annotated\nimport hug\n@hug.get('/a')\n\
+             def a(count: Annotated[int, hug.Range({rule})] = {default}) -> int:\n    return 1\n"
+        );
+        let found = hug_source::check_text(Path::new("file.py"), &source);
+        assert_eq!(
+            found.iter().any(|item| item.code == "HUG-BOUNDS-002"),
+            reported,
+            "{default}"
+        );
+    }
+}

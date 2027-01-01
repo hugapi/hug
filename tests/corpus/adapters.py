@@ -114,6 +114,7 @@ class Adapter:
 
     def observe(self, case):
         """Return the outcome and whether the function ran."""
+        self.public = ""  # Everything the caller could read.
         function = self.function(case.module, case.function)
         key = (case.module, case.function)
         if key not in self.bound:
@@ -185,6 +186,7 @@ class Native(Adapter):
 
     def call(self, bound, function, case):
         result = bound.invoke(["corpus", *self.argv(function, case)])
+        self.public = result.stdout + result.stderr
         if result.exit_code == 0:
             return Outcome("ok", json.loads(result.stdout))
         if result.exit_code == 2:
@@ -214,11 +216,13 @@ class Http(Adapter):
             redirect_stderr(io.StringIO()) as errors,
         ):
             response = bound.post("/corpus", json=case.inputs)
+        self.public = str(response.data)
         if response.status_code == 200:
             return Outcome("ok", response.data)
         if response.status_code == 400:
             error = response.data["errors"][0]
             return Outcome("rejected", error["field"], error["message"])
+        assert response.status_code == 500, response.status_code
         return Outcome("failed", message=errors.getvalue())
 
     def close(self):
@@ -255,11 +259,14 @@ class Mcp(Adapter):
                     bound, lambda c: c.call_tool(case.function, case.inputs)
                 )
             except (app.Error, app.InvalidArguments) as error:
-                message = str(error)
+                message = self.public = str(error)
                 if "Check the outcome" in message:
                     return Outcome("failed", message=errors.getvalue())
+                if "Unexpected argument" in message:
+                    return Outcome("rejected", None, message)
                 found = re.match(
-                    r"(?:Invalid |Input validation failed\. )(\w+)", message
+                    r"(?:Invalid |Input validation failed\. )(\w+)",
+                    message,
                 )
                 if not found and isinstance(error, app.Error):
                     return Outcome("unnamed", None, message)
@@ -289,6 +296,7 @@ class Local(Adapter):
         except TypeError as error:
             return Outcome("rejected", None, str(error))
         except Exception as error:  # noqa: BLE001 - any failure is an outcome
+            self.public = str(error)
             return Outcome("failed", message=str(error))
         if type(value) is dict and value.keys() == {"errors"}:
             field, message = next(iter(value["errors"].items()))
@@ -364,15 +372,14 @@ class SmallMcp(Adapter):
             check=True,
             timeout=30,
         )
+        # The other process reports what really ran. An error may come after.
+        self.modules[case.module].CALLS.extend(json.loads(result.stderr))
         return [json.loads(line)["result"] for line in result.stdout.splitlines()][1:]
 
     def call(self, bound, function, case):
         request = {"name": case.function, "arguments": case.inputs}
         (result,) = self.exchange(case, ("tools/call", request))
         text = result["content"][0]["text"]
-        self.modules[case.module].CALLS.extend(
-            [case.function] * (not result["isError"])
-        )
         if not result["isError"]:
             return Outcome("ok", text if bound.output is str else json.loads(text))
         field = text.partition(":")[0] if ":" in text else None
@@ -418,5 +425,9 @@ def markers():
 if __name__ == "__main__":
     from hug_mcp import serve
 
-    function = getattr(load(sys.argv[1], implementation(SmallMcp)), sys.argv[2])
-    serve(function, authorize=lambda: True)
+    module = load(sys.argv[1], implementation(SmallMcp))
+    errors = sys.stderr
+    try:
+        serve(getattr(module, sys.argv[2]), authorize=lambda: True)
+    finally:
+        print(json.dumps(module.CALLS), file=errors)

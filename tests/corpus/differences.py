@@ -150,6 +150,23 @@ DIFFERENCES = [
         "sees one in any dashed word that is not a number.",
         (("--name", "-\N{ARABIC-INDIC DIGIT TWO}"),),
     ),
+    Difference(
+        ("cli",),
+        "plain",
+        ("unlock",),
+        rejected(None, "No such option: --no-secret"),
+        CORE,
+        "hug.CLI adds no negative beside names=, even to a switch that starts on.",
+        (("--no-secret",),),
+    ),
+    Difference(
+        ("http", "mcp", *SMALL),
+        "plain",
+        ("unlock",),
+        REFUSED,
+        DELIBERATE,
+        "HTTP and MCP refuse a secret as an ordinary input.",
+    ),
     # Integers.
     Difference(
         ("http", "mcp"),
