@@ -162,10 +162,17 @@ class Formats(unittest.TestCase):
     def test_constrained_scalar_schema(self):
         from typing import Annotated
 
+        for nullable in (False, True):
+            with self.subTest(nullable=nullable):
+                positive = Annotated[int | None if nullable else int, hug.Range(gt=0)]
+                expected = {"type": "string"}
+                if nullable:
+                    expected = {"anyOf": [expected, {"type": "null"}]}
+                self._check_count(positive, expected, nullable)
+
+    def _check_count(self, positive, expected, nullable):
         from hug._formats import formats
         from hug._json_schema import result
-
-        positive = Annotated[int, hug.Range(gt=0)]
 
         def count() -> positive:
             return 3
@@ -174,10 +181,10 @@ class Formats(unittest.TestCase):
         def words(value) -> str:
             return "three"
 
-        self.assertEqual(
-            result(positive, converters=formats(count, "json")), {"type": "string"}
-        )
+        self.assertEqual(result(positive, converters=formats(count, "json")), expected)
         self.assertEqual(hug.present(count, 3), "three")
+        if nullable:
+            self.assertIsNone(hug.present(count, None))
         with self.assertRaises(hug.GuaranteeError):
             hug.present(count, 0)
 
@@ -187,7 +194,7 @@ class Formats(unittest.TestCase):
             media = app.openapi()["paths"]["/count"]["get"]["responses"]["200"][
                 "content"
             ]
-            self.assertEqual(media["application/json"]["schema"], {"type": "string"})
+            self.assertEqual(media["application/json"]["schema"], expected)
             with hug.TestClient(app) as client:
                 self.assertEqual(client.get("/count").json(), "three")
 
@@ -199,7 +206,7 @@ class Formats(unittest.TestCase):
                 async with hug.MCPClient(server) as client:
                     (tool,) = await client.list_tools()
                     self.assertEqual(
-                        tool.outputSchema["properties"]["result"], {"type": "string"}
+                        tool.outputSchema["properties"]["result"], expected
                     )
                     reply = await client.call_tool("count", {})
                     self.assertEqual(reply.structured_content, {"result": "three"})

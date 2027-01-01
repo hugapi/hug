@@ -125,12 +125,15 @@ def _result(hint, around, converters, semantic):
         from hug._describe import _read_type
 
         inner = typing.get_args(hint)[0]
-        if isinstance(inner, type) and inner in converters:
-            return result(inner, around)
         if any(type(mark) is not str for mark in hint.__metadata__):
-            item, _ = _read_type("result", hint)
-            return entry(item)
-        return result(typing.get_args(hint)[0], around)
+            from ._formats import applies
+
+            # Rules check the original value. Converted branches, including
+            # those in nullable types, describe the representation on the wire.
+            if not applies(inner, converters, semantic):
+                item, _ = _read_type("result", hint)
+                return entry(item)
+        return result(inner, around)
     if hint is typing.Any:
         return {}
     if hint in (None, type(None)):
