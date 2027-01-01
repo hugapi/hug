@@ -531,6 +531,105 @@ for mark in (MultipleOf(), Strict()):
             self.assertTrue(item["computed"])
 
 
+class Groups(unittest.TestCase):
+    """Without any interface: a group is only what was declared."""
+
+    def setUp(self):
+        self.asked = []
+
+    def check(self, name, answer=True):
+        def ask():
+            self.asked.append(name)
+            return answer
+
+        return ask
+
+    def test_what_an_interface_reads(self):
+        def work(): ...
+
+        first, second, third = map(self.check, "abc")
+        app = hug.Group(tags=("all",), requires=first)
+        admin = hug.Group("admin", tags=("staff", "all"), requires=[second, first])
+        flat = hug.Group(requires=third)
+        admin.include(flat)
+        app.include(admin)
+        # Everything added later belongs to it too.
+        flat.add("mine", "go", work, {"a": 1}, requires=third, tags=("x",))
+        app.add("other", "go", work)
+        (entry,) = app.entries("mine")
+        self.assertEqual((entry.path, entry.groups), (("admin",), (admin,)))
+        self.assertEqual((entry.name, entry.settings), ("go", {"a": 1}))
+        self.assertIs(entry.function, work)
+        self.assertEqual(entry.tags, ("all", "staff", "x"))
+        self.assertEqual(entry.requires, (first, second, third))
+        self.assertEqual(len(app.entries()), 2)
+        entry.permit()
+        self.assertEqual(self.asked, ["a", "b", "c"])
+        # Reading it twice adds nothing, and a group on its own keeps its checks.
+        self.assertEqual(app.entries("mine")[0].requires, entry.requires)
+        self.assertEqual(flat.entries()[0].requires, (third,))
+
+    def test_only_true_permits(self):
+        def work(): ...
+        def refuse():
+            raise PermissionError("private")
+
+        def broken():
+            raise LookupError("private")
+
+        for answer in (False, None, 1, "yes", [True]):
+            app = hug.Group(requires=self.check("a", answer))
+            app.add("mine", "go", work, requires=self.check("never"))
+            with self.assertRaisesRegex(PermissionError, "Permission denied"):
+                app.entries()[0].permit()
+        self.assertNotIn("never", self.asked)
+        for check in (refuse, broken):
+            app = hug.Group()
+            app.add("mine", "go", work, requires=check)
+            with self.assertRaises(PermissionError) as caught:
+                app.entries()[0].permit()
+            self.assertNotIn("private", str(caught.exception))
+            self.assertTrue(caught.exception.__suppress_context__)
+
+    def test_mistakes(self):
+        async def later():
+            return True
+
+        def endless():
+            yield True
+
+        class Later:
+            async def __call__(self):
+                return True
+
+        for check in (later, endless, Later(), "admin", 1, [True]):
+            with self.subTest(check), self.assertRaises(TypeError):
+                hug.Group(requires=check)
+        for name in ("two words", "-x", "_x", "a/b", 1):
+            with self.subTest(name), self.assertRaises(ValueError):
+                hug.Group(name)
+        for settings in ({"tags": "a"}, {"description": 1}, {"version": 2}):
+            with self.assertRaises(TypeError):
+                hug.Group(**settings)
+        first, second, third = hug.Group("a"), hug.Group("b"), hug.Group("c")
+        first.include(second)
+        second.include(third)
+        for outer, inner in ((first, first), (third, first), (second, first)):
+            with self.assertRaisesRegex(ValueError, "inside itself"):
+                outer.include(inner)
+        with self.assertRaisesRegex(ValueError, "already"):
+            first.include(hug.Group("b"))
+        with self.assertRaises(AttributeError):
+            first.requires = ()
+        with self.assertRaises(AttributeError):
+            first.typo()
+        first.add("mine", "go", self.check("a"))
+        with self.assertRaises(ValueError):
+            first.add("mine", "go", self.check("a"))
+        with self.assertRaises(TypeError):
+            first.add("mine", "other", print)
+
+
 class Import(unittest.TestCase):
     def test_importing_rules_stays_light(self):
         """Each of these would cost more than the rest of a small command."""
@@ -539,7 +638,7 @@ class Import(unittest.TestCase):
 import sys
 before = set(sys.modules)
 import hug
-hug.Range, hug.require, hug.example, hug.local, hug.InputError, hug.GuaranteeError
+hug.Range, hug.require, hug.example, hug.local, hug.Group(), hug.InputError, hug.GuaranteeError
 print(*(set({heavy}) & (set(sys.modules) - before)))
 """
         self.assertEqual(fresh(source), (0, "\n", ""))
@@ -551,6 +650,11 @@ print(*(set({heavy}) & (set(sys.modules) - before)))
         self.assertNotIn("Command", hug.__all__)
         with self.assertRaisesRegex(ImportError, r"hug\[cli\]"):
             hug.Command  # noqa: B018
+        with self.assertRaisesRegex(
+            ImportError, r"Group\.cli needs hug-cli.*hug\[cli\]"
+        ):
+            hug.Group().cli  # noqa: B018
+        self.assertNotIn("cli", dir(hug.Group()))
         result = subprocess.run(
             [sys.executable, "-I", "-m", "hug", "save", "a:b", "c.py"],
             capture_output=True,

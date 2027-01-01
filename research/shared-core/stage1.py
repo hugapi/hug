@@ -139,14 +139,22 @@ def greet(*, name: str = "you") -> None:
 
 """
 # A command made in the function's own module is built on every import.
-COMMANDS_OF = """
+APP_COMMANDS = """
 import app
+import hug
+
+greeting = hug.Command(app.greet)
+checked = hug.Command(app.ruled)
+"""
+LIGHT_COMMANDS = """
 import hug
 import light
 
-light_greeting = hug.Command(light.greet)
-app_greeting = hug.Command(app.greet)
-app_checked = hug.Command(app.ruled)
+greeting = hug.Command(light.greet)
+staff = hug.Group("staff", requires=lambda: True)
+staff.cli(light.greet)
+group = hug.Group()
+group.include(staff)
 """
 
 
@@ -164,9 +172,11 @@ def measure(args):
         (root / "app.py").write_text(GREET)
         (root / "light.py").write_text(LIGHT)
         os.chdir(folder)
-        (root / "commands.py").write_text(COMMANDS_OF)
-        for name in ("light_greeting", "app_greeting", "app_checked"):
-            run(python, "-m", "hug", "save", f"commands:{name}", f"{name}.py")
+        (root / "app_commands.py").write_text(APP_COMMANDS)
+        (root / "light_commands.py").write_text(LIGHT_COMMANDS)
+        for name in ("light:greeting", "light:group", "app:greeting", "app:checked"):
+            source = name.replace(":", "_commands:")
+            run(python, "-m", "hug", "save", source, f"{name.replace(':', '_')}.py")
         (root / "greet.py").write_text(
             'def greet(*, name: str = "you") -> None:\n    print("Hello", name)\n'
         )
@@ -176,6 +186,12 @@ def measure(args):
             ("today", "run greet"): [old / "env/bin/python", "today.py"],
             ("core", "run greet"): [python, "live.py"],
             ("saved", "run greet"): [python, "light_greeting.py"],
+            ("saved", "same, guarded group"): [
+                python,
+                "light_group.py",
+                "staff",
+                "greet",
+            ],
             ("saved", "same, app uses typing"): [python, "app_greeting.py"],
             ("saved", "same, and has 3 rules"): [
                 python,

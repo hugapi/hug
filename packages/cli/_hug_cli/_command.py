@@ -1,25 +1,64 @@
-"""Turn a described function into a command plan, and run it live."""
+"""Turn a described function into a command plan, and run it live.
+
+A saved command imports this too, to compare itself with the live one. Only
+building a plan may import typing or read the annotations.
+"""
+
+from __future__ import annotations
 
 import sys
-from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
-from typing import (
-    Any,
-    Literal,
-    TypeVar,
-    get_args,
-    get_type_hints,
-)
 
-from hug import Prepared, prepare
 from hug._check import fingerprint
+from hug._group import _word
+from hug._rules import raw
 
 from . import _launch
 from ._options import Argument, Option
 
-_Schema = TypeVar("_Schema")
-_Handler = TypeVar("_Handler", bound=Callable[..., Any])
-_Policy = Literal["status", "print", "silent"]
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+    from typing import Any, Literal, TypedDict, TypeVar, Unpack, overload
+
+    from hug import Group, Prepared
+    from hug._group import Entry
+
+    _Schema = TypeVar("_Schema")
+    _Handler = TypeVar("_Handler", bound=Callable[..., Any])
+    _Policy = Literal["status", "print", "silent"]
+
+    class _Settings(TypedDict, total=False):
+        options: Mapping[str, Option | Argument] | None
+        help: Mapping[str, Mapping[str, str]] | None
+        section_starts: Mapping[str, str] | None
+        version: str | None
+        usage: str | Sequence[str] | None
+        description: str | None
+        group: str
+        positional_group: str
+        version_help: str
+        abbreviate: bool
+        repeat: Literal["error", "last"]
+        error_format: str
+        result: _Policy
+
+
+_DEFAULTS = {
+    "options": None,
+    "help": None,
+    "section_starts": None,
+    "version": None,
+    "usage": None,
+    "description": None,
+    "group": "options",
+    "positional_group": "positional arguments",
+    "version_help": "Show the application version.",
+    "abbreviate": False,
+    "repeat": "error",
+    "error_format": "{prog}: error: {message}",
+    "result": "status",
+}
 
 
 def _marker(name, found, given):
@@ -59,21 +98,69 @@ class Command:
     def __init__(
         self,
         handler: Callable[..., Any],
-        *,
-        options: Mapping[str, Option | Argument] | None = None,
-        help: Mapping[str, Mapping[str, str]] | None = None,
-        section_starts: Mapping[str, str] | None = None,
-        version: str | None = None,
-        usage: str | Sequence[str] | None = None,
-        description: str | None = None,
-        group: str = "options",
-        positional_group: str = "positional arguments",
-        version_help: str = "Show the application version.",
-        abbreviate: bool = False,
-        repeat: Literal["error", "last"] = "error",
-        error_format: str = "{prog}: error: {message}",
-        result: _Policy = "status",
+        **settings: Unpack[_Settings],
     ) -> None:
+        _known(settings)
+        self.handler = handler
+        self._settings = settings
+        self._supplied: ContextVar[dict[str, Any] | None] = ContextVar(
+            "supplied", default=None
+        )
+        self._built: tuple[Prepared, dict[str, Any]] | None = None
+        if not _launch.starting:  # A mistake shows where it was made.
+            self._build(**{**_DEFAULTS, **settings})  # type: ignore[arg-type]
+
+    @property
+    def prepared(self) -> Prepared:
+        """The function with its checks."""
+        return self._ready()[0]
+
+    @property
+    def plan(self) -> dict[str, Any]:
+        """Everything a saved command needs, as plain data."""
+        return self._ready()[1]
+
+    def _ready(self):
+        if self._built is None:
+            self._build(**{**_DEFAULTS, **self._settings})
+        return self._built
+
+    def stamp(self) -> list[Any]:
+        """Everything that parsing, checks and results depend on, read cheaply."""
+        from zlib import crc32
+
+        given = {
+            key: self._settings[key]  # type: ignore[literal-required]
+            for key in _DEFAULTS
+            if key in self._settings
+        }
+        function = raw(self.handler)
+        return [
+            f"{function.__module__}:{function.__qualname__}",
+            crc32(repr(given).encode("utf-8", "backslashreplace")),
+            fingerprint(self.handler),
+        ]
+
+    def _build(
+        self,
+        *,
+        options,
+        help,
+        section_starts,
+        version,
+        usage,
+        description,
+        group,
+        positional_group,
+        version_help,
+        abbreviate,
+        repeat,
+        error_format,
+        result,
+    ):
+        from hug import prepare
+
+        handler = self.handler
         if repeat not in ("last", "error"):
             raise ValueError("Use repeat='last' or repeat='error'.")
         if result not in ("status", "print", "silent"):
@@ -82,13 +169,11 @@ class Command:
             error_format.format(prog="", message="")
         except (KeyError, IndexError):
             raise ValueError("Use {prog} and {message} in error_format.") from None
-        self.handler = handler
-        self.prepared: Prepared = prepare(handler)
-        described = self.prepared.description
-        if "return" in self.prepared.markers:
-            other = type(self.prepared.markers["return"][0]).__name__
+        prepared = prepare(handler)
+        described = prepared.description
+        if "return" in prepared.markers:
+            other = type(prepared.markers["return"][0]).__name__
             raise TypeError(f"return: a command cannot use {other}.")
-        self._supplied = ContextVar(handler.__name__, default=None)
         help_text, sections = self._sections(help, section_starts)
         given = dict(options or {})
         items = [
@@ -107,7 +192,7 @@ class Command:
             name = field["name"]
             section = sections.pop(name, section)
             marker = _marker(
-                name, self.prepared.markers.get(name, ()), given.pop(name, None)
+                name, prepared.markers.get(name, ()), given.pop(name, None)
             )
             title, text = help_text.pop(name, (None, None))
             own = getattr(marker, "help", "")
@@ -133,7 +218,7 @@ class Command:
                 item["section"] = item["section"] or positional_group
             else:
                 # A hidden default still decides how a switch is turned off.
-                on = self.prepared.defaults.get(name) is True
+                on = prepared.defaults.get(name) is True
                 self._name(item, field, marker or Option(), taken, on)
                 item["section"] = item["section"] or group
             items.append(item)
@@ -143,9 +228,8 @@ class Command:
         if given:
             raise TypeError(f"Unknown parameters: {', '.join(given)}")
         first = described["inputs"][0]["name"] if described["inputs"] else None
-        self.plan = {
+        plan = {
             "plan": _launch.PLAN,
-            "handler": described["function"],
             "description": described["text"] if description is None else description,
             "usage": usage if usage is None or isinstance(usage, str) else list(usage),
             "version": version,
@@ -156,12 +240,15 @@ class Command:
             "leading": first,
             "items": items,
             "describes": described,
-            "fingerprint": fingerprint(handler),
+            "stamp": self.stamp(),
         }
+        self._built = prepared, plan
 
     @staticmethod
     def _sections(help, section_starts):
         """Help grouped by section title, or titles that start at an input."""
+        from collections.abc import Mapping
+
         texts = {}
         for title, fields in (help or {}).items():
             if (
@@ -258,6 +345,8 @@ class Command:
         self, schema: type[_Schema], argv: Sequence[str] | None = None
     ) -> _Schema:
         """Parse without calling the handler, typed as its own Unpack schema."""
+        from typing import get_args, get_type_hints
+
         hints = get_type_hints(self.handler, include_extras=True)
         known = [get_args(hint) for name, hint in hints.items() if name != "return"]
         if (schema,) not in known or not hasattr(schema, "__required_keys__"):
@@ -267,9 +356,6 @@ class Command:
     def supplied(self) -> dict[str, Any] | None:
         """Return what the command line gave, or None outside this command."""
         values = self._supplied.get()
-        if values is None:
-            saved, given = _launch.SAVED.get()
-            values = given if saved == self.plan["handler"] else None
         return None if values is None else values.copy()
 
     def invoke(self, argv: Sequence[str] | None = None) -> Any:
@@ -288,55 +374,152 @@ class Command:
         """Run the command and return its exit status."""
         prog = prog or _launch.program()
         values = self.parse_args(argv, prog=prog)
+        return self._run(self.plan, self.prepared, values, prog)
+
+    def _run(self, plan, prepared, values, prog, permit=None):
+        """The one way to run, for a live or saved plan."""
+        if permit is not None and not _launch.permitted(permit, prog):
+            return 1
         token = self._supplied.set(values)
         try:
-            return _launch.run(self.plan, self.prepared, values, prog)
+            return _launch.run(plan, prepared, values, prog)
         finally:
             self._supplied.reset(token)
 
 
-class Group:
-    """Several commands behind one name, such as `orders add` and `orders list`."""
+def _known(settings):
+    for name in settings:
+        if name not in _DEFAULTS:
+            raise TypeError(f"A command has no setting {name!r}.")
 
-    def __init__(self) -> None:
-        self.commands: dict[str, Command] = {}
 
-    @property
-    def plan(self) -> dict[str, Any]:
-        commands = {name: command.plan for name, command in self.commands.items()}
-        return {"plan": _launch.PLAN, "commands": commands}
+def _command(entry):
+    """One function of a group as a command."""
+    for check in entry.requires:
+        code = getattr(check, "__code__", None)
+        if code is not None:
+            from inspect import Parameter, signature
 
-    def command(self, name: str, **settings: Any) -> Callable[[_Handler], _Handler]:
-        """Add a function. It takes the same settings as Command."""
+            needed = [
+                name
+                for name, parameter in signature(check).parameters.items()
+                if parameter.default is Parameter.empty
+                and parameter.kind
+                not in (Parameter.VAR_POSITIONAL, Parameter.VAR_KEYWORD)
+            ]
+            if needed:
+                raise TypeError(
+                    f"{entry.name}: a command cannot give {needed[0]} to the check "
+                    f"{check.__qualname__}. Use one without arguments."
+                )
+    return Command(entry.function, **entry.settings)
 
-        def register(handler: _Handler) -> _Handler:
-            if (
-                not name.replace("-", "_").isidentifier()
-                or name.startswith("-")
-                or name in self.commands
-            ):
-                raise ValueError("Use a new command name, such as add or list-open.")
-            self.commands[name] = Command(handler, **settings)
-            return handler
 
-        return register
+def _node(group):
+    return {
+        "plan": _launch.PLAN,
+        "description": group.description,
+        "version": group.version,
+        "commands": {},
+    }
 
-    def complete(self, words: Sequence[str]) -> list[str]:
-        """Complete the last word, which is empty after a space."""
-        *path, prefix = words or [""]
-        if not path:
-            choices = list(self.commands)
-        elif path[0] in self.commands and "--" not in path:
-            choices = list(self.commands[path[0]].flags)
-        else:
+
+def _tree(group):
+    """The plan of every command in a group, and each command by its path."""
+    root, known, commands = _node(group), {}, {}
+    for entry in group.entries("cli"):
+        node, path = root, ()
+        for name, child in zip(entry.path, entry.groups, strict=True):
+            path = (*path, name)
+            if known.setdefault(path, child) is not child:
+                raise ValueError(f"{' '.join(path)}: two of these have the same name.")
+            node = node["commands"].setdefault(name, _node(child))
+        path = (*path, entry.name)
+        if path in known:
+            raise ValueError(f"{' '.join(path)}: two of these have the same name.")
+        command = known[path] = _command(entry)
+        node["commands"][entry.name] = command.plan
+        commands[path] = entry, command
+    return root, commands
+
+
+def find(source: Any, path: tuple[str, ...]) -> tuple[Entry | None, Command] | None:
+    """The live command behind a saved one, without building a plan."""
+    if isinstance(source, Command):
+        return None if path else (None, source)
+    found = [e for e in source.entries("cli") if (*e.path, e.name) == path]
+    if len(found) != 1:
+        return None
+    return found[0], Command(found[0].function, **found[0].settings)
+
+
+def plan(source: Command | Group) -> dict[str, Any]:
+    """The plan of a command or of everything in a group."""
+    return source.plan if isinstance(source, Command) else _tree(source)[0]
+
+
+if TYPE_CHECKING:
+
+    @overload
+    def group_cli(group: Group, name: _Handler, /) -> _Handler: ...
+    @overload
+    def group_cli(
+        group: Group,
+        name: str | None = None,
+        /,
+        *,
+        requires: Callable[[], bool] | Sequence[Callable[[], bool]] | None = None,
+        **settings: Unpack[_Settings],
+    ) -> Callable[[_Handler], _Handler]: ...
+
+
+def group_cli(group, name=None, /, *, requires=None, **settings):  # type: ignore[no-untyped-def]
+    """Offer a function of this group as a command.
+
+    Use it as @group.cli, @group.cli() or @group.cli("name"). It takes the same
+    settings as hug.Command, and requires= for a check of its own. A mistake in
+    the function shows when the group starts, is saved or completes a word.
+    """
+    if callable(name):
+        group_cli(group)(name)
+        return name
+    _known(settings)
+    if name is not None:
+        _word(name)
+
+    def register(function):
+        given = name or _word(function.__name__)
+        group.add("cli", given, function, settings, requires=requires)
+        return function
+
+    return register
+
+
+def group_complete(group: Group, words: Sequence[str]) -> list[str]:
+    """Complete the last word, which is empty after a space."""
+    *path, prefix = words or [""]
+    node, _ = _tree(group)
+    for at, word in enumerate(path):
+        node = node["commands"].get(word, {})
+        if "items" in node:
+            if "--" in path[at:]:
+                return []
+            flags = (flag for i in node["items"] for flag in i.get("flags", ()))
+            return [flag for flag in flags if flag.startswith(prefix)]
+        if not node:
             return []
-        return [choice for choice in choices if choice.startswith(prefix)]
+    return [name for name in node["commands"] if name.startswith(prefix)]
 
-    def main(self, argv: Sequence[str] | None = None) -> int:
-        """Run one command and return its exit status."""
-        words = list(sys.argv[1:] if argv is None else argv)
-        name = _launch.choose(self.plan, words)
-        if type(name) is int:
-            return name
-        prog = f"{_launch.program()} {name}"
-        return self.commands[name].main(words[1:], prog=prog)
+
+def group_main(group: Group, argv: Sequence[str] | None = None) -> int:
+    """Run one command of this group and return its exit status."""
+    words = list(sys.argv[1:] if argv is None else argv)
+    tree, commands = _tree(group)
+    found = _launch.choose(tree, words)
+    if type(found) is int:
+        return found
+    chosen, path, words = found
+    entry, command = commands[path]
+    prog = " ".join((_launch.program(), *path))
+    values = _launch.parse(chosen, words, prog)
+    return command._run(chosen, command.prepared, values, prog, entry.permit)

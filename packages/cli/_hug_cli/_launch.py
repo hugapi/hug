@@ -8,9 +8,8 @@ more than the whole run.
 
 import os
 import sys
-from contextvars import ContextVar
 
-from hug._check import GuaranteeError, Prepared, fingerprint, plain, read_text
+from hug._check import GuaranteeError, Prepared, read_text
 from hug._errors import InputError, _safe_message
 
 TYPE_CHECKING = False
@@ -18,10 +17,8 @@ if TYPE_CHECKING:
     from typing import Any
 
 PLAN = 1
-# The function that a saved command is running, and the words it was given.
-SAVED: "ContextVar[tuple[str, dict[str, Any] | None]]" = ContextVar(
-    "saved", default=("", None)
-)
+# True while a saved command imports the live one, which then builds no plan.
+starting = False
 DIGITS = frozenset("0123456789")
 
 
@@ -433,61 +430,47 @@ def summary(text):
 
 
 def choose(plan, words):
-    """Pick one command of a group. Return its name, or the exit status."""
-    commands = plan["commands"]
-    if not words or words[0] in ("-h", "--help"):
-        for name, command in commands.items():
-            print(name, summary(command["description"]))
-        return 0
-    if words[0] not in commands:
-        print("Unknown command. Use --help to list commands.", file=sys.stderr)
-        return 2
-    return words[0]
+    """Follow the words to a command: its plan, its path and the words left.
+
+    Return the exit status instead where the words ask for help or are wrong.
+    """
+    path, words = (), list(words)
+    while "commands" in plan:
+        word = words.pop(0) if words else "--help"
+        if word in ("-h", "--help"):
+            if plan["description"]:
+                print(plan["description"], end="\n\n")
+            for name, part in plan["commands"].items():
+                print(name, summary(part["description"]))
+            return 0
+        if word == "--version" and plan["version"] is not None:
+            print(plan["version"])
+            return 0
+        if word not in plan["commands"]:
+            print("Unknown command. Use --help to list commands.", file=sys.stderr)
+            return 2
+        plan, path = plan["commands"][word], (*path, word)
+    return plan, path, words
+
+
+def permitted(permit, prog):
+    """Ask the checks of the group. Say so when one refuses."""
+    try:
+        permit()
+    except PermissionError as error:
+        print(f"{_diagnostic(prog)}: {error}", file=sys.stderr)
+        return False
+    return True
 
 
 def resolve(target):
-    """Import module:name."""
+    """Import module:name. An entry point such as command.main names its command."""
     module, _, path = target.partition(":")
     __import__(module)
     found = sys.modules[module]
     for name in path.split("."):
         found = getattr(found, name)
-    return found
-
-
-def handler(plan):
-    """Import the application, which only valid words reach.
-
-    Return nothing when the function no longer fits the plan. A saved command
-    must never skip a rule that the function gained since.
-    """
-    try:
-        function = resolve(plan["handler"])
-    except AttributeError:
-        return None
-    try:
-        same = fingerprint(plain(function)) == plan["fingerprint"]
-    except Exception:  # noqa: BLE001 - the live command says what is wrong
-        same = False
-    return Prepared(function, plan["describes"]) if same else None
-
-
-def loaded(source):
-    """The live command, where the application has already made it."""
-    module, _, path = source.partition(":")
-    found = sys.modules.get(module)
-    for name in path.split("."):
-        found = getattr(found, name, None)
     return getattr(found, "__self__", found)
-
-
-def _fits(plan, name, live):
-    """Whether the live command still says what was saved."""
-    found = getattr(live, "plan", {})
-    if name is not None:
-        found = found.get("commands", {}).get(name, {})
-    # A default may be computed at import. The fingerprint covers the rest.
-    return {**found, "describes": None} == {**plan, "describes": None}
 
 
 def launch(
@@ -498,38 +481,49 @@ def launch(
 ) -> int:
     """Run a command saved with python -m hug save. Return its exit status.
 
-    source names the live command. It takes over when importing the function
-    made it anyway, and when the plan is out of date.
+    source names the live command. Only words that are right import it. It then
+    supplies the function, its rules and the checks of its group, and it takes
+    over where the plan no longer fits.
     """
-    words, prog = list(sys.argv[1:] if argv is None else argv), program()
-    given = words
+    global starting
+    given, prog = list(sys.argv[1:] if argv is None else argv), program()
     if plan["plan"] != PLAN:  # Saved for another version of Hug.
-        return _live(source, given)
-    name = None
-    if "commands" in plan:
-        name = choose(plan, words)
-        if type(name) is int:
-            return name
-        plan, prog, words = plan["commands"][name], f"{prog} {name}", words[1:]
+        return _main(resolve(source), given)
+    found = choose(plan, given)
+    if type(found) is int:
+        return found
+    plan, path, words = found
+    prog = " ".join((prog, *path))
     values = parse(plan, words, prog)
-    prepared = handler(plan)
-    live = loaded(source)
-    if prepared is None or live is not None and not _fits(plan, name, live):
+    from ._command import find
+
+    starting = True
+    try:
+        live = resolve(source)
+        entry, command = find(live, path) or (None, None)
+        prepared = _fitted(plan, command)
+    finally:
+        starting = False
+    if prepared is None:
         print(
             f"{_diagnostic(prog)}: {source} changed after this command was saved. "
             f"Run: python -m hug save {source}",
             file=sys.stderr,
         )
-        live = live or resolve(source)
-    if live is not None:
-        return _live(source, given)
-    token = SAVED.set((plan["handler"], values))
+        return _main(live, given)
+    permit = entry.permit if entry is not None else None
+    return int(command._run(plan, prepared, values, prog, permit))
+
+
+def _fitted(plan, command):
+    """The live function with the saved description, or nothing if they differ."""
     try:
-        return run(plan, prepared, values, prog)
-    finally:
-        SAVED.reset(token)
+        if command is not None and command.stamp() == plan["stamp"]:
+            return Prepared(command.handler, plan["describes"])
+    except Exception:  # noqa: BLE001 - the live command says what is wrong
+        return None
+    return None
 
 
-def _live(source, words):
-    command = resolve(source)
-    return getattr(command, "__self__", command).main(words)
+def _main(command, words):
+    return int(command.main(words))

@@ -72,6 +72,22 @@ def plain(function):
     return function
 
 
+def permit(checks):
+    """Raise PermissionError unless each check returns True."""
+    for check in checks:
+        problem = ""
+        try:
+            allowed = check()
+        except PermissionError:
+            allowed = False
+        except Exception:  # noqa: BLE001 - its details may be private
+            allowed, problem = False, " A check failed."
+        if type(allowed) is not bool:
+            allowed, problem = False, " A check did not return True or False."
+        if not allowed:
+            raise PermissionError(f"Permission denied.{problem}") from None
+
+
 def _integer(text):
     digits = text[1:] if text[:1] in ("+", "-") else text
     if not digits or len(digits) > MAX_DIGITS or not _DIGITS.issuperset(digits):

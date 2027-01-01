@@ -26,10 +26,21 @@ assert_type(main(["2"]), int)
 group = hug.Group()
 
 
-@group.command("add", result="silent")
+@group.cli("add", result="silent")
 def add(*, item: Annotated[str, hug.Option("-i")]) -> None: ...
 
 
+@group.cli
+def one() -> int:
+    return 1
+
+
+assert_type(one(), int)
+assert_type(group.main([]), int)
+group.include(hug.Group("inner", requires=lambda: True))
+group.cli("x", resul="print")  # type: ignore[call-overload]
+group.cmd("x")  # type: ignore[attr-defined]
+hug.Group(requires=lambda request: True)  # type: ignore[arg-type,misc]
 add(item="a")
 add(itm="a")  # type: ignore[call-arg]
 hug.Command(double, nonsense=1)  # type: ignore[call-arg]

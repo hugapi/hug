@@ -42,7 +42,7 @@ main = hug.Command(quote, result="print").main
 
 Point an entry point at `orders:main`. A required input such as `item` can be
 given by position or as `--item`. Each rule appears in `--help`, and breaking one
-exits with status 2. `hug.Group` puts several commands behind one name.
+exits with status 2.
 
 Reading a live function takes about 25 ms. Save the command to avoid that:
 
@@ -55,18 +55,48 @@ Then point the entry point at `launch_orders:main`. Keep that module beside your
 package and not inside it, because importing anything in a package imports the
 package first. Help, the version and mistakes then never import the application.
 
-Run the `--check` line where you run tests. It fails when the file is out of
-date, and it is part of using a saved command:
+Before it runs anything, a saved command imports the live one and compares. If
+the function, its rules, the settings or the group changed, it warns and runs
+live instead. Keep `hug.Command` and `hug.Group` in a module of their own, with
+light imports, so that this stays fast.
 
-- **The function is always checked.** If its parameters, types, rules, options or
-  policy changed, the command warns and runs live instead.
-- **The `hug.Command` or `hug.Group` is checked only if it was made while the
-  function was imported.** If it is in a module of its own, which starts faster,
-  only `--check` sees that it has other settings, runs another function or is
-  gone.
-- **Help and the accepted words stay old** until you save again.
+Help and the accepted words stay old until you save again. Run the `--check` line
+where you run tests. It fails when the file is out of date.
 
 `hug save` replaces a file only if it wrote it.
+
+## Put functions in groups
+
+```python
+import hug
+from orders import purge, quote
+from people import is_operator
+
+admin = hug.Group("admin", description="Look after orders.", requires=is_operator)
+admin.cli(result="print")(purge)
+
+app = hug.Group(version="1.0")
+app.cli(quote)
+app.include(admin)
+main = app.main
+```
+
+`orders quote tea` and `orders admin purge` now work, and so does `--help` at each
+level. `cli` is also a decorator. It takes the settings of `hug.Command`.
+
+`requires` guards every function in the group and in the groups inside it, on
+every interface. A check takes no arguments and returns True to allow the call.
+Anything else refuses it, including an error or a forgotten `return`. Outer
+checks run first, after the words are read and before any rule or the function.
+Help asks nobody. `group.cli(requires=...)` adds a check for one command.
+
+The check belongs to the group's entry. The function stays an ordinary function,
+so calling it in Python, or offering it with `hug.Command`, does not ask.
+
+A group belongs to the core, and each interface brings its own methods. Without
+hug-cli, `group.cli` says what to install. Each interface reads only its own
+entries, so what one records never concerns another. A group checks names and
+settings at once, and the rest when it starts, is saved or completes a word.
 
 ## Write another interface
 
@@ -87,6 +117,11 @@ AttributeError, when hug-cli is missing, so look for a name in `hug.__all__` and
 not with `hasattr`. The complete example in
 `examples/outside_interface` uses public names only.
 
+To work with groups, record a function with `group.add("mine", name, function,
+settings)` and read `group.entries("mine")`. Each entry has its function, settings,
+path, tags and every check around it. Call `entry.permit()` before you read the
+inputs. It raises PermissionError.
+
 ## What belongs in the core
 
 Something enters when at least two interfaces need it, and when it says what is
@@ -99,10 +134,12 @@ a command needs has moved.
 | Rules, guarantees and examples | All | In the core |
 | InputError, Busy, withheld results | All | In the core |
 | Sensitive names | All | In the core |
+| Groups: names, groups inside groups, description, version, tags | CLI, HTTP, MCP | In the core |
+| Permission for a group or one entry, without knowing the caller | CLI, HTTP, MCP, terminal | In the core. Only True allows |
 | Records, lists of records, files, streams | HTTP, MCP, terminal, storage | Stage 3. An input or result of its own kind, with the same rules on its fields |
 | Headings, text, tables, images, links, pages of results | CLI, HTTP, MCP, terminal | Stage 3. Plain data with a fallback in text. No layout |
 | Whether a call reads, changes or deletes, and needs confirmation | CLI, HTTP, MCP, terminal | Stage 3. Stated once by the author and never guessed. Unstated stays unstated |
-| Permission | HTTP, MCP, terminal | Stage 3. One check before inputs are read, False or an error means no |
+| Permission that needs the request or the signed-in person | HTTP, MCP, terminal | Stage 3. hug-cli refuses a check that takes arguments |
 | Values the host supplies, such as the signed-in person | HTTP, MCP, terminal | Stage 3. Left out of the description of inputs |
 | Progress | CLI, MCP, terminal | Stage 3 |
 | Flags, sections, exit status | CLI only | Stays in hug-cli |

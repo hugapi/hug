@@ -15,6 +15,7 @@ _CORE = {
     "Busy": "_errors",
     "Duration": "_rules",
     "Email": "_rules",
+    "Group": "_group",
     "GuaranteeError": "_check",
     "InputError": "_errors",
     "Length": "_rules",
@@ -35,7 +36,6 @@ _CORE = {
 _INTERFACES = {
     "Argument": "_hug_cli",
     "Command": "_hug_cli",
-    "Group": "_hug_cli",
     "Option": "_hug_cli",
     "launch": "_hug_cli",
 }
@@ -43,7 +43,6 @@ _INTERFACES = {
 if TYPE_CHECKING:
     from _hug_cli import Argument as Argument
     from _hug_cli import Command as Command
-    from _hug_cli import Group as Group
     from _hug_cli import Option as Option
     from _hug_cli import launch as launch
 
@@ -55,6 +54,7 @@ if TYPE_CHECKING:
     from ._errors import Busy as Busy
     from ._errors import InputError as InputError
     from ._examples import example as example
+    from ._group import Group as Group
     from ._local import local as local
     from ._rules import Duration as Duration
     from ._rules import Email as Email
@@ -77,22 +77,27 @@ def _match(version):
         )
 
 
+def _owned(owner, name, shown):
+    """Something that belongs to an interface, or what to install for it."""
+    try:
+        return getattr(__import__(owner, fromlist=[name]), name)
+    except ModuleNotFoundError as error:
+        if error.name != owner:
+            raise
+        extra = owner.removeprefix("_hug_")
+        raise ImportError(
+            f"hug.{shown} needs hug-{extra}. "
+            f'Install it with: pip install "hug[{extra}]"',
+            name=owner,
+        ) from None
+
+
 def _load(name):
     if name in _CORE:
         module = __import__(f"{__name__}.{_CORE[name]}", fromlist=[name])
+        value = getattr(module, name)
     elif name in _INTERFACES:
-        owner = _INTERFACES[name]
-        try:
-            module = __import__(owner, fromlist=[name])
-        except ModuleNotFoundError as error:
-            if error.name != owner:
-                raise
-            extra = owner.removeprefix("_hug_")
-            raise ImportError(
-                f"hug.{name} needs hug-{extra}. "
-                f'Install it with: pip install "hug[{extra}]"',
-                name=owner,
-            ) from None
+        value = _owned(_INTERFACES[name], name, name)
     elif name == "__all__":
         from importlib.util import find_spec
 
@@ -100,7 +105,7 @@ def _load(name):
         return sorted([*_CORE, *present])
     else:
         raise AttributeError(f"module 'hug' has no attribute {name!r}")
-    value = globals()[name] = getattr(module, name)
+    globals()[name] = value
     return value
 
 

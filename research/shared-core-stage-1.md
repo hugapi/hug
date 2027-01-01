@@ -9,14 +9,14 @@ processors. [Stage 0](shared-core.md) explains why the core is Python. The
 
 | Gate | Result |
 | --- | --- |
-| Core at most 50 KB compressed | 23.1 KB. hug-cli adds 16.5 KB |
-| isort help, version and bad options at most 18 ms median | 15.9, 14.7 and 14.8 ms. A bad value takes 14.3 ms |
+| Core at most 50 KB compressed | 26.1 KB. hug-cli adds 17.9 KB |
+| isort help, version and bad options at most 18 ms median | 16.0, 14.3 and 14.6 ms. A bad value takes 14.0 ms |
 | hug.local at least 10x faster with one rule before and one after | 2.0 µs, from 183 to 185 µs today: about 90x |
-| Rules must not slow simple commands noticeably | Three rules add about 0.3 ms |
+| Rules must not slow simple commands noticeably | Three rules add about 1 ms |
 | An interface outside Hug with public names only | `examples/outside_interface`: a text form and a function wrapper |
 | Every interface applies the same rules | No difference between the four new interfaces in the corpus |
 
-Bare Python starts and exits in 10.6 ms on the same machine, so isort's help
+Bare Python starts and exits in 10.3 ms on the same machine, so isort's help
 costs about 5 ms more than that.
 
 ## Starting a command
@@ -25,23 +25,24 @@ Medians of 30 samples, in milliseconds. Each answer was compared with today's.
 
 | Case | Today | Shared core |
 | --- | --- | --- |
-| isort help | 95.4 | 15.9 |
-| isort version | 93.4 | 14.7 |
-| isort, unknown option | 94.1 | 14.8 |
-| isort, bad value | 94.2 | 14.3 |
-| isort, sort stdin | 99.2 | 94.2 |
-| isort, check a file | 101.3 | 94.9 |
-| Small command, read live from its function | 44.7 | 36.0 |
-| Small command, saved | | 13.3 |
-| The same, in an application that imports typing | | 22.7 |
-| The same, with three rules | | 23.0 |
+| isort help | 97.0 | 16.0 |
+| isort version | 93.5 | 14.3 |
+| isort, unknown option | 96.2 | 14.6 |
+| isort, bad value | 95.8 | 14.0 |
+| isort, sort stdin | 101.5 | 93.7 |
+| isort, check a file | 101.7 | 93.7 |
+| Small command, read live from its function | 43.5 | 36.3 |
+| Small command, saved | | 14.8 |
+| The same, in a guarded group | | 14.5 |
+| The same, in an application that imports typing | | 23.2 |
+| The same, with three rules | | 24.2 |
 
-**Real isort runs gain about 5 to 6 ms, not 80.** isort's own imports take the rest.
+**Real isort runs gain about 8 ms, not 80.** isort's own imports take the rest.
 Only answers that never reach the application are fast.
 
-**The Command belongs in a module of its own.** The saved rows above have it
-there. Made beside the function, it is built on every run, which then takes as
-long as a live one.
+**The Command belongs in a light module of its own.** The saved rows above have
+it there, with the function in another. A saved command imports that module before
+it runs, and so pays for everything the module imports.
 
 **A saved command must be saved.** Editable installs, and commands nobody saved,
 read the function live and take 36 ms.
@@ -64,12 +65,16 @@ read the function live and take 36 ms.
 
 ## Decisions
 
-- **A stale saved command falls back.** At start it compares a fingerprint of the
-  function: parameters and how they are given, required ones, annotations with
-  every alias and schema followed, markers and rules. If anything differs it
-  warns on stderr and runs the live command. It compares the settings of the
-  Command or Group too, if importing the function made that object. Otherwise
-  only `python -m hug save ... --check` sees them, so run that in CI.
+- **A saved command always asks the live one.** Before it runs, it imports the
+  Command or Group and compares the function, its annotations, its rules and the
+  settings. Hug builds no plan for that, which would take 19 ms, and it costs
+  about 1.5 ms. If anything differs it warns and runs live. Only help and the
+  accepted words can be old, which `python -m hug save ... --check` finds.
+- **hug.Group belongs to the core.** It holds names, groups inside groups and
+  permission. Interfaces add their methods to it. Settings for one interface
+  stay with that interface.
+- **Only True permits.** Full Hug also allows a check that returns nothing. In
+  Stage 2, checks that only raise PermissionError need `return True`.
 - **A decorator above hug.local is refused** by everything that would call the
   function without it.
 - **Saved commands survive a Hug upgrade.** They depend on a format number, not
@@ -88,7 +93,8 @@ from a cold disk.
 ## Review
 
 Gemini Neon reviewed the first version, commit 922897357, and advised against
-building Stage 2 on it. The fixes here have not been reviewed again.
+building Stage 2 on it. It later advised on the design of hug.Group. The fixes
+and the group have not been reviewed.
 
 - **Confirmed and fixed:** saved commands that missed eight kinds of change, policy
   set above hug.local, rules on a result that were dropped, `supplied()` in saved
@@ -102,8 +108,8 @@ building Stage 2 on it. The fixes here have not been reviewed again.
   such as 2**53 + 1, is rounded for a float input. A limit applies to the
   rounded value, which is the one the function gets. required_if treats four
   control characters as blank and NonEmpty does not.
-- **To decide before Stage 2:** full Hug has a `hug.Group` for every interface, and
-  hug-cli has one for commands only. One name needs one meaning.
+- **For Stage 2:** full Hug's group also has providers, callbacks and settings of
+  one interface. Its root name is part of a command's path, and here it is not.
 
 ## Reproduce
 

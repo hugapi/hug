@@ -13,7 +13,9 @@ where the project is tested.
 import sys
 from pathlib import Path
 
-from ._command import Command, Group
+from hug import Group
+
+from ._command import Command, plan
 from ._launch import resolve
 
 MARK = '"""Saved from ', ' by python -m hug save. Do not edit."""'
@@ -57,19 +59,9 @@ def saved(source: str) -> str:
     if not all(name.isidentifier() for name in (*module.split("."), *path.split("."))):
         raise ValueError("Name a command as module:name.")
     command = resolve(source)
-    # Accept the entry point itself, such as main = Command(add).main.
-    command = getattr(command, "__self__", command)
     if not isinstance(command, (Command, Group)):
         raise TypeError(f"{source} is not a hug.Command or hug.Group.")
-    plans = command.plan.get("commands", {"": command.plan}).values()
-    for plan in plans:
-        if "<" in plan["handler"]:
-            raise ValueError(
-                f"{plan['handler']} cannot be imported. Move it to the top of a module."
-            )
-        if plan["handler"].startswith("__main__:"):
-            raise ValueError("Save a command from a module that can be imported.")
-    return MODULE.format(source=source, plan=_literal(command.plan))
+    return MODULE.format(source=source, plan=_literal(plan(command)))
 
 
 def main(argv=None):

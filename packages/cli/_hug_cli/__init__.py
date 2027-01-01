@@ -10,14 +10,13 @@ from ._options import Argument, Option
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from ._command import Command as Command
-    from ._command import Group as Group
 
-__all__ = ["Argument", "Command", "Group", "Option", "launch"]
+__all__ = ["Argument", "Command", "Option", "launch"]
 
 
 def _load(name):
-    # A saved command never needs these, and they read live annotations.
-    if name not in ("Command", "Group"):
+    # Help and mistakes of a saved command never need these.
+    if name not in ("Command", "group_cli", "group_complete", "group_main"):
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     from . import _command
 

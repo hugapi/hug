@@ -36,8 +36,8 @@ COMMANDS = """
 quoting = hug.Command(quote, result="print", version="1.0")
 main = quoting.main
 group = hug.Group()
-group.command("quote", result="print")(quote)
-group.command("note")(note)
+group.cli("quote", result="print")(quote)
+group.cli("note")(note)
 """
 
 
@@ -238,6 +238,67 @@ class Live(unittest.TestCase):
                 make()
 
 
+class Groups(unittest.TestCase):
+    def test_every_way_to_add_a_command(self):
+        group = hug.Group()
+
+        @group.cli
+        def one() -> None: ...
+        @group.cli()
+        def two_words(*, count: int = 1) -> None: ...
+        @group.cli("list-all", options={"count": hug.Option("-c")})
+        def three(*, count: int = 1) -> None: ...
+
+        self.assertEqual(group.complete([""]), ["one", "two_words", "list-all"])
+        self.assertEqual(group.complete(["list-all", "-"])[2:4], ["-c", "--count"])
+        self.assertEqual(group.complete(["list-all", "--", "-"]), [])
+        self.assertEqual(group.complete(["none", ""]), [])
+        outer = hug.Group()
+        outer.include(group, name="in")
+        self.assertEqual(outer.complete(["in", "t"]), ["two_words"])
+        self.assertIsNone(one())
+        self.assertEqual(run(outer, "in", "list-all", "-c", "2")[0], 0)
+
+    def test_an_entry_of_another_interface_is_left_alone(self):
+        group, routes = hug.Group(), hug.Group("routes")
+
+        def quote() -> None: ...
+
+        group.cli(quote)
+        routes.add("http", "GET /", quote, {"anything": object()})
+        group.include(routes)
+        self.assertEqual(run(group), (0, "quote \n", ""))
+
+    def test_mistakes(self):
+        def work() -> None: ...
+
+        for make in (
+            lambda g: g.cli(nonsense=1),
+            lambda g: g.cli("two words"),
+            lambda g: g.cli("-x"),
+            lambda g: g.cli(requires="admin")(work),
+            lambda g: g.cli("work")(work) and g.cli("work")(work),
+        ):
+            with self.assertRaises((TypeError, ValueError)):
+                make(hug.Group())
+
+        def needs(request):
+            return True
+
+        guarded = hug.Group(requires=needs)
+        guarded.cli(work)
+        with self.assertRaisesRegex(TypeError, "cannot give request"):
+            guarded.main(["work"])
+        # A command and a group, or two groups, cannot share a name.
+        group, flat, inner = hug.Group(), hug.Group(), hug.Group("work")
+        inner.cli(work)
+        group.include(inner)
+        group.include(flat)
+        flat.cli(work)
+        with self.assertRaisesRegex(ValueError, "same name"):
+            group.main(["work"])
+
+
 class Saved(unittest.TestCase):
     """The launch module stands beside an application that changes under it."""
 
@@ -411,7 +472,134 @@ class Saved(unittest.TestCase):
                 status=status,
             )
         self.differ(one.format("int"), one.format("set[int]"), "--x=2", status=1)
-        self.differ("def go(): return 1\n", "def gone(): return 1\n", status=1)
+        # The live command cannot be made any more, and nothing else runs.
+        self.write(APP)
+        self.save()
+        self.write(APP.replace("def quote", "def quoted"))
+        code, out, _ = self.python("launch.py", "tea")
+        self.assertEqual(code, 1)
+        self.assertNotIn("called", out)
+
+    def test_changed_settings_in_another_module_are_noticed(self):
+        (self.folder / "work.py").write_text(
+            "def go(*, x: int = 1): return x\ndef other(*, x: int = 1): return -x\n"
+        )
+        make = "import hug, work\nmain = hug.Command({}).main\n"
+        for before, after, status, shown in (
+            ("work.go, result='print'", "work.other, result='print'", 0, "-2\n"),
+            (
+                "work.go, options={'x': hug.Option(choices=(1, 2))}, result='print'",
+                "work.go, options={'x': hug.Option(choices=(1,))}, result='print'",
+                2,
+                "",
+            ),
+            ("work.go, result='print'", "work.go, result='status'", 2, ""),
+        ):
+            (self.folder / "orders.py").write_text(make.format(before))
+            self.assertEqual(self.save()[0], 0)
+            self.assertEqual(self.python("launch.py", "--x=2"), (0, "2\n", ""))
+            (self.folder / "orders.py").write_text(make.format(after))
+            code, out, err = self.python("launch.py", "--x=2")
+            self.assertEqual((code, out), (status, shown), err)
+            self.assertIn("changed after", err)
+
+    def nested(self, **changes):
+        """A command two groups deep, with the function in its own module."""
+        given = {"outer": "None", "inner": "None", "own": "None", "add": "", **changes}
+        (self.folder / "work.py").write_text(
+            'print("imported")\n'
+            "def purge(*, days: int = 1) -> str:\n"
+            '    """Delete old orders."""\n'
+            '    print("purged")\n    return f"{days} days"\n'
+        )
+        (self.folder / "orders.py").write_text(
+            """
+import hug, work
+def yes(): print("asked"); return True
+def no(): print("asked no"); return False
+def nothing(): pass
+def word(): return "yes"
+def refuse(): raise PermissionError("s3cret")
+def broken(): raise RuntimeError("s3cret")
+old = hug.Group("old", requires={own})
+old.cli(result="print")(work.purge)
+admin = hug.Group("admin", description="Look after it.\\nMore.", requires={inner})
+admin.include(old)
+app = hug.Group(version="2.0", description="Orders.", requires={outer})
+app.include(admin)
+{add}
+main = app.main
+""".replace("{outer}", given["outer"])
+            .replace("{inner}", given["inner"])
+            .replace("{own}", given["own"])
+            .replace("{add}", given["add"])
+        )
+        (self.folder / "live.py").write_text(
+            "import sys, orders\nsys.exit(orders.main(sys.argv[1:]))\n"
+        )
+
+    def test_groups_inside_groups(self):
+        self.nested()
+        self.assertEqual(self.save()[0], 0)
+        for words, status, shown in (
+            ([], 0, "Orders.\n\nadmin Look after it.\n"),
+            (["--version"], 0, "2.0\n"),
+            (["admin"], 0, "Look after it.\nMore.\n\nold \n"),
+            (["admin", "old", "-h"], 0, "purge Delete old orders.\n"),
+            (["admin", "purge"], 2, ""),
+            (["admin", "--version"], 2, ""),
+            (["admin", "old", "purge", "--days=x"], 2, ""),
+        ):
+            with self.subTest(words):
+                saved = self.python("launch.py", *words)
+                self.assertEqual(saved[:2], (status, shown))  # Nothing is imported.
+                code, out, err = self.python("live.py", *words)
+                self.assertEqual((code, out), (status, "imported\n" + shown))
+                self.assertEqual(err.replace("live.py", "launch.py"), saved[2])
+        words = ["admin", "old", "purge", "--days=3"]
+        for file in ("launch.py", "live.py"):
+            self.assertEqual(
+                self.python(file, *words), (0, "imported\npurged\n3 days\n", "")
+            )
+
+    def test_permission_is_asked_however_the_command_starts(self):
+        """The plan is saved before any check exists, so each one is new to it."""
+        self.nested()
+        self.save()
+        words = ("admin", "old", "purge")
+        for given, status, shown, said in (
+            ({"outer": "yes", "inner": "yes", "own": "[yes]"}, 0, "asked\npurged", ""),
+            ({"outer": "no", "inner": "yes"}, 1, "asked no\n", "Permission denied.\n"),
+            ({"outer": "yes", "own": "no"}, 1, "asked\nasked no\n", "denied.\n"),
+            ({"inner": "refuse"}, 1, "", "Permission denied.\n"),
+            ({"own": "broken"}, 1, "", "A check failed."),
+            ({"own": "nothing"}, 1, "", "did not return True or False."),
+            ({"own": "word"}, 1, "", "did not return True or False."),
+        ):
+            with self.subTest(given):
+                self.nested(**given)
+                live = self.python("live.py", *words)
+                saved = self.python("launch.py", *words)
+                self.assertEqual(saved[:2], live[:2])
+                self.assertEqual(saved[2], live[2].replace("live.py", "launch.py"))
+                code, out, err = saved
+                self.assertEqual(code, status, err)
+                self.assertTrue(out.startswith("imported\n" + shown), out)
+                self.assertEqual("purged" in out, status == 0)
+                self.assertIn(said, err)
+                self.assertNotIn("s3cret", err)
+                # Help and mistakes ask nobody.
+                for more in ("--help", "--other"):
+                    self.assertNotIn("asked", self.python("live.py", *words, more)[1])
+
+    def test_a_command_that_left_its_group_does_not_run(self):
+        self.nested()
+        self.save()
+        path = self.folder / "orders.py"
+        path.write_text(path.read_text().replace("admin.include(old)", ""))
+        code, out, err = self.python("launch.py", "admin", "old", "purge")
+        self.assertEqual((code, out), (2, "imported\n"))
+        self.assertIn("Unknown command", err)
 
     def test_a_changed_schema_is_noticed(self):
         text = (
@@ -444,9 +632,7 @@ class Saved(unittest.TestCase):
             self.assertEqual(out.endswith("3\n"), old == new)
         self.write(APP)
         self.save("orders:group")
-        path.write_text(
-            path.read_text("utf-8").replace('group.command("note")(note)', "")
-        )
+        path.write_text(path.read_text("utf-8").replace('group.cli("note")(note)', ""))
         code, _, err = self.python("launch.py", "note", "--text=a")
         self.assertEqual(code, 2)
         self.assertIn("Unknown command", err)
@@ -519,9 +705,12 @@ class Saved(unittest.TestCase):
         self.write(APP + "\ndef outer():\n    def inner(): ...\n    return inner\n")
         text = (self.folder / "orders.py").read_text("utf-8")
         (self.folder / "orders.py").write_text(text + "local = hug.Command(outer())\n")
-        self.assertIn("top of a module", self.save("orders:local")[2])
+        self.assertEqual(self.save("orders:local")[0], 0)
+        self.assertEqual(self.python("launch.py")[0], 0)
 
     def test_it_starts_without_slow_modules(self):
+        """Not for help, and not to run a command of a group either."""
+        self.nested(outer="yes")
         self.save()
         source = """
 import sys
@@ -529,13 +718,14 @@ before = set(sys.modules)
 import launch
 try: launch.launch(launch.PLAN, ["--help"], source="orders:main")
 except SystemExit: pass
+launch.launch(launch.PLAN, ["admin", "old", "purge"], source="orders:main")
 slow = {"typing", "inspect", "re", "dataclasses", "json", "datetime", "textwrap", "enum"}
 print("slow:", *(slow & (set(sys.modules) - before)))
 """
         (self.folder / "probe.py").write_text(source)
         code, out, err = self.python("probe.py")
         self.assertEqual(code, 0, err)
-        self.assertTrue(out.endswith("slow:\n"), out)
+        self.assertTrue(out.endswith("1 days\nslow:\n"), out)
 
 
 if __name__ == "__main__":

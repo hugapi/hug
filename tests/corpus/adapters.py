@@ -454,9 +454,11 @@ class SavedCommand(CoreCommand):
         space = {}
         text = _save.MODULE.format(source="corpus", plan=_save._literal(command.plan))
         exec(text, space)  # noqa: S102 - written by the line above
-        command.plan = space["PLAN"]
-        # The corpus loads modules under names of its own, still importable.
-        command.prepared = _launch.handler(command.plan)
+        plan = space["PLAN"]
+        prepared = _launch._fitted(plan, command)
+        if prepared is None:
+            raise ValueError("The saved plan does not fit its own command.")
+        command._built = prepared, plan
         return command
 
 
