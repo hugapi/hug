@@ -12,7 +12,7 @@
 +++ b/all/HOPE-311--Semantic-Design-System.md
 @@ -119,3 +119,7 @@
  ## [First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)
- 
+
  Supply cell-aware spacing, focus, contrast and monochrome alternatives. Preserve meaning without relying on color or glyph width.
 +
 +## Proposed amendment for [typed outputs](../drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md)
@@ -22,7 +22,7 @@
 +++ b/all/HOPE-317--Public-Data-Contracts.md
 @@ -155,3 +155,7 @@
  ## [First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)
- 
+
  Authorize each related projection. A visible ID grants no disclosure of related fields.
 +
 +## Proposed amendment for [typed outputs](../drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md)
@@ -32,7 +32,7 @@
 +++ b/all/HOPE-320--Cross-Interface-Testing.md
 @@ -153,3 +153,7 @@
  ## [First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)
- 
+
  Drive installed applications through a pseudo-terminal. Check exact dispatch traces across keys, pointer input, resize, denial, interrupted saves and read retries.
 +
 +## Proposed amendment for [typed outputs](../drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md)
@@ -42,7 +42,7 @@
 +++ b/all/HOPE-321--Native-Packaging-and-Distribution.md
 @@ -58,3 +58,7 @@
  ## [First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)
- 
+
  Test terminal-only installation and compatibility independently of desktop binaries and display services.
 +
 +## Proposed amendment for [typed outputs](../drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md)
@@ -51,7 +51,7 @@
 --- a/all/HOPE-336--First-Class-Terminal-Applications.md
 +++ b/all/HOPE-336--First-Class-Terminal-Applications.md
 @@ -132,3 +132,7 @@
- 
+
  Track implementation and missing capabilities in the framework checklist.
  Acceptance of this contract does not certify any client or platform.
 +

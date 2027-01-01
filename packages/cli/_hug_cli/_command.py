@@ -287,17 +287,6 @@ class Command:
                 self._name(item, field, marker or Option(), taken, on)
                 item["section"] = item["section"] or group
             items.append(item)
-        if (
-            result == "print"
-            and "--json" not in taken
-            and (
-                getattr(handler, "__hug_formats__", None)
-                or prepared.function.__globals__.get("__hug_formats__")
-            )
-        ):
-            items.append(
-                _builtin("--json", ["--json"], "print the public result as JSON", group)
-            )
         for left, what in ((sections, "section start"), (help_text, "help parameter")):
             if left:
                 raise TypeError(f"Unknown {what}: {next(iter(left))}")
@@ -318,6 +307,10 @@ class Command:
             "describes": described,
             "stamp": self.stamp(),
         }
+        if getattr(
+            handler, "__hug_formats__", None
+        ) or prepared.function.__globals__.get("__hug_formats__"):
+            _offer_json(plan)
         _launch.check_defaults(plan, prepared.defaults)
         self._built = prepared, plan
 
@@ -537,6 +530,21 @@ def _without_arguments(checks):
                 )
 
 
+def _offer_json(plan):
+    items = plan["items"]
+    if plan["result"] == "print" and not any(
+        "--json" in item.get("flags", ()) for item in items
+    ):
+        items.append(
+            _builtin(
+                "--json",
+                ["--json"],
+                "print the public result as JSON",
+                items[0]["section"],
+            )
+        )
+
+
 def _command(entry):
     """One function of a group as a command."""
     _without_arguments(entry.requires)
@@ -570,6 +578,8 @@ def _tree(group):
         except (TypeError, ValueError) as error:
             kind = TypeError if isinstance(error, TypeError) else ValueError
             raise kind(f"{' '.join(path)}: {error}") from error
+        if group._formats or any(i.group._formats for i in entry.within):
+            _offer_json(command.plan)
         node["commands"][entry.name] = command.plan
         commands[path] = entry, command
     return root, commands

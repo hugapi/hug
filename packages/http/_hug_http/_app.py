@@ -250,7 +250,12 @@ class App:
             ):
                 text = True
                 return str(result)
-            if operation.human and choice == "text/plain" and not operation.output:
+            if (
+                operation.human
+                and choice == "text/plain"
+                and not operation.output
+                and (operation.hint is not Any or operation.runtime_text(result))
+            ):
                 text = True
                 human = operation.human(result)
                 if not operation.prepared.description["guarantees"]:

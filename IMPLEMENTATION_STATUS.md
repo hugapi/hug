@@ -4,7 +4,7 @@
 cover module and group converters, handler overrides, public contracts and
 independent transports. The HOPE patch in `docs/output-formats.patch` targets
 the separate proposals checkout at 30f647b. Typed image results use alternate
-text in MCP and terminal forms.
+text in MCP and terminal forms. See [verification](research/output-formats.md).
 
 **Optional NumPy output.** The [greenhouse example](extensions/numpy/README.md)
 uses explicit group and handler formats. Installed tests on Linux CPython 3.12

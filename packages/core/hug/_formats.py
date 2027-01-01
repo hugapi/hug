@@ -7,8 +7,8 @@ from dataclasses import is_dataclass
 from decimal import Decimal
 from types import SimpleNamespace
 
-from ._meaning import _Content
-from ._public import _any, _build, _wrong, dictionary_fields, fields
+from ._meaning import _Content, _Image
+from ._public import ConversionError, _any, _build, _wrong, dictionary_fields, fields
 
 _F = typing.TypeVar("_F", bound=Callable[..., typing.Any])
 
@@ -119,7 +119,7 @@ class Plan(dict):
             return self.dynamic
         if not isinstance(hint, type):
             return None
-        if issubclass(hint, _Content) and self.semantic:
+        if issubclass(hint, _Image) or self.semantic and issubclass(hint, _Content):
 
             def content(value, where, depth, wire):
                 if type(value) is not hint:
@@ -156,9 +156,11 @@ class Plan(dict):
             public = source(value, where, depth, wire)
             try:
                 shown = fn(public)
+                return target(shown, where, depth + 1, wire)
             except Exception:  # noqa: BLE001 - withhold application details
-                raise _wrong(where, f"{hint.__name__} conversion failed") from None
-            return target(shown, where, depth + 1, wire)
+                raise ConversionError(
+                    str(_wrong(where, f"{hint.__name__} conversion failed"))
+                ) from None
 
         return convert
 
@@ -168,7 +170,7 @@ class Plan(dict):
         for kind in type(value).__mro__:
             if kind in self.converters:
                 return self.select(kind, wire)(value, where, depth, wire)
-        if self.semantic and isinstance(value, _Content):
+        if isinstance(value, _Image) or self.semantic and isinstance(value, _Content):
             return str(value)
         if (
             is_dataclass(type(value))
@@ -181,6 +183,14 @@ class Plan(dict):
                 raise _wrong(where, "declare a supported public result type") from None
             return show(value, where, depth, wire)
         return _any(value, where, depth, wire, self.dynamic)
+
+
+def runtime_text(value, human, structured):
+    """Only a top-level, deliberate text converter offers another media type."""
+    for kind in type(value).__mro__:
+        if kind in human:
+            return human[kind] != structured.get(kind)
+    return False
 
 
 def projection(hint, converters, *, semantic=True, wire=True):
@@ -210,7 +220,12 @@ def applies(hint, choices, semantic, parents=()):
     if hint is typing.Any or hint is inspect.Signature.empty:
         return bool(choices)
     if isinstance(hint, type):
-        if hint in choices or semantic and issubclass(hint, _Content):
+        if (
+            hint in choices
+            or issubclass(hint, _Image)
+            or semantic
+            and issubclass(hint, _Content)
+        ):
             return True
         if hint in parents:
             return False

@@ -6,8 +6,11 @@ function declares is withheld, and the message says where and not what.
 """
 
 import dataclasses
+import sys
 import types
 import typing
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, time
 from enum import Enum
 from math import isfinite
@@ -15,12 +18,16 @@ from pathlib import Path
 
 from ._check import GuaranteeError, _reader
 from ._meaning import Page, _Content
-from ._record import _read
+from ._record import ProjectionError, _read
 
 _DEPTH = 64
 _PLAIN = {bool, int, float, str, date, time, datetime, Path}
 # What needs no declared type to be understood.
 _CLEAR = {bool, int, float, str}
+
+
+class ConversionError(GuaranteeError):
+    """A selected converter failed. Never try a broader union branch."""
 
 
 def _wrong(where, problem):
@@ -234,6 +241,8 @@ def _either(hints, shows):
         for one in shows:
             try:
                 return one(value, where, depth, wire)
+            except ConversionError:
+                raise
             except GuaranteeError:
                 continue
         raise _wrong(where, "expected a declared type")
@@ -281,14 +290,66 @@ def _fixed(items):
     return show
 
 
+_resolved = ContextVar("hug_record_hints", default=None)
+
+
+@contextmanager
+def planning():
+    """Reuse selected fields only while compiling the current application's plans."""
+    if _resolved.get() is not None:
+        yield
+        return
+    cache = {}
+    token = _resolved.set(cache)
+    try:
+        yield
+    finally:
+        cache.clear()
+        _resolved.reset(token)
+
+
 def fields(kind: type) -> "dict[str, typing.Any]":
     """The public fields of a record with their types, in order."""
-    hints = typing.get_type_hints(kind, include_extras=True)
-    return {
-        field.name: hints[field.name]
-        for field in dataclasses.fields(kind)
-        if field.name[0] != "_"
+    return dict(public_hints(kind, "result"))
+
+
+def public_hints(cls, path, selection=None):
+    cache = _resolved.get()
+    # get_type_hints(cls) would also evaluate private annotations, even
+    # ones that exist only for a type checker. Resolve only public fields
+    # using the module of their declaring class, including inherited ones.
+    owners = {
+        field: base
+        for base in cls.__mro__
+        if dataclasses.is_dataclass(base)
+        for field in dataclasses.fields(base)
     }
+    for field in dataclasses.fields(cls):
+        if field.name.startswith("_") or (
+            selection is not None and field.name not in selection
+        ):
+            continue
+        if cache is not None and field in cache:
+            yield field.name, cache[field]
+            continue
+        owner = owners[field]
+        hint = _resolve(owner, field.name, field.type, path)
+        if cache is not None:
+            cache[field] = hint
+        yield field.name, hint
+
+
+def _resolve(owner, name, hint, path):
+    annotation = types.SimpleNamespace(__annotations__={name: hint})
+    try:
+        return typing.get_type_hints(
+            annotation,
+            vars(sys.modules[owner.__module__]),
+            vars(owner),
+            include_extras=True,
+        )[name]
+    except (NameError, TypeError, KeyError, SyntaxError):
+        raise ProjectionError(f"{path}.{name}: cannot resolve annotation") from None
 
 
 def _record(kind, records, wire):
@@ -323,9 +384,10 @@ def dictionary_fields(kind):
     """Resolve presence markers after evaluating postponed annotations."""
     required = set(kind.__required_keys__)
     shows = {}
-    for name, hint in typing.get_type_hints(kind, include_extras=True).items():
+    for name, hint in kind.__annotations__.items():
         if name.startswith("_"):
             continue
+        hint = _resolve(kind, name, hint, "result")
         marks = []
         while (origin := typing.get_origin(hint)) in (
             typing.Required,
