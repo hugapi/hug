@@ -140,6 +140,16 @@ DIFFERENCES = [
         CORE,
         "The native parser has no implicit values, so groups refuse them.",
     ),
+    Difference(
+        ("cli",),
+        "plain",
+        ("greet",),
+        ok("Dear -\N{ARABIC-INDIC DIGIT TWO}"),
+        CORE,
+        "hug.CLI sees an option only in a dash and an ASCII letter. hug.Command "
+        "sees one in any dashed word that is not a number.",
+        (("--name", "-\N{ARABIC-INDIC DIGIT TWO}"),),
+    ),
     # Integers.
     Difference(
         ("http", "mcp"),

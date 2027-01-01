@@ -418,7 +418,7 @@ class Command:
         if (
             not word.startswith("-")
             or word == "-"
-            or re.fullmatch(r"-(?:\d+|\d*\.\d+)", word)
+            or re.fullmatch(r"-(?:[0-9]+|[0-9]*\.[0-9]+)", word)
         ):
             return False
         return (

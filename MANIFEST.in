@@ -51,6 +51,7 @@ include examples/field_notes/site.toml examples/hybrid/site.toml browser_tests/t
 include website/app.py website/site.toml website/templates/*.html website/assets/*.css website/assets/*.js website/assets/*.png
 include website/shipping.py website/FONT-LICENSE website/assets/*.woff2
 recursive-include research *.md *.py *.py.txt
+graft research/shared-core
 include research/authoring/*.hug.toml
 include research/board-example/post.json
 include research/usability/scores.csv

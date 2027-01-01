@@ -100,6 +100,9 @@ CASES = [
         ("--count=1 --count=2", rejected()),
     ),
     Case("plain", "echo", rejected("count"), None, ("--count= 2",)),
+    # Only ASCII digits make a negative number, so this is an unknown option.
+    Case("plain", "greet", rejected(), None, ("--name", "-\N{ARABIC-INDIC DIGIT TWO}")),
+    Case("plain", "greet", ok("Dear -2"), None, ("--name", "-2")),
     Case("plain", "echo", rejected("count"), None, ("--count", "2 ")),
     Case("plain", "echo", rejected("count"), None, ("--count", "2\n")),
     # Every optional switch can be turned off by name.
