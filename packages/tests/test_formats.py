@@ -568,6 +568,120 @@ class Formats(unittest.TestCase):
 
         asyncio.run(run())
 
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_mapping_labels_and_redaction(self):
+        import typing
+        from unittest.mock import patch
+
+        self.enterContext(patch.dict(globals()["__hug_formats__"], clear=True))
+
+        @dataclass
+        class Item:
+            note: str
+
+        variants = [typing.TypedDict]
+        if find_spec("typing_extensions"):
+            import typing_extensions
+
+            variants.append(typing_extensions.TypedDict)
+        for mapping in variants:
+            for target in ("text", "json"):
+                with self.subTest(mapping=mapping, target=target):
+                    Row = mapping("Row", {"item": Item})
+
+                    def read() -> Row:
+                        return {"item": Item("omitted"), "_private": "secret"}
+
+                    @hug.override(read, Item, to=target)
+                    def redact(value) -> str:
+                        return "redacted"
+
+                    server = hug.MCP("mapping")
+                    server.tool()(read)
+
+                    async def run(server=server, target=target):
+                        async with hug.MCPClient(server) as client:
+                            (tool,) = await client.list_tools()
+                            reply = await client.call_tool("read", {})
+                            self.assertIn("redacted", str(reply.content))
+                            self.assertNotIn("omitted", str(reply.content))
+                            if target == "json":
+                                self.assertNotIn("note", str(tool.outputSchema))
+                                self.assertEqual(
+                                    reply.structured_content, {"item": "redacted"}
+                                )
+
+                    asyncio.run(run())
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_sequence_conversion(self):
+        from collections.abc import Sequence
+
+        def prices(pair: bool = False) -> Sequence[Money]:
+            return (bill.total,) if pair else [bill.total]
+
+        server = hug.MCP("sequences")
+        server.tool()(prices)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                (tool,) = await client.list_tools()
+                self.assertEqual(
+                    tool.outputSchema["properties"]["result"]["items"],
+                    {"type": "string"},
+                )
+                for pair in (True, False):
+                    reply = await client.call_tool("prices", {"pair": pair})
+                    self.assertEqual(
+                        reply.structured_content, {"result": ["19.90 USD"]}
+                    )
+                    self.assertIn("USD 19.90", str(reply.content))
+
+        asyncio.run(run())
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_resolves_once(self):
+        events = []
+
+        @dataclass
+        class Row:
+            checks = events
+            total: "checks.append(1) or Money"
+
+        def read() -> Row:
+            return Row(bill.total)
+
+        server = hug.MCP("once")
+        server.tool()(read)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                reply = await client.call_tool("read", {})
+                self.assertEqual(reply.structured_content, {"total": "19.90 USD"})
+                self.assertEqual(events, [1])
+
+        asyncio.run(run())
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_null_with_label(self):
+        def price():
+            return bill.total
+
+        @hug.override(price, Money, to="json")
+        def unavailable(value) -> None:
+            return None
+
+        server = hug.MCP("null")
+        server.tool()(price)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                reply = await client.call_tool("price", {})
+                self.assertEqual(reply.structured_content, {"result": None})
+                self.assertIn("USD 19.90", str(reply.content))
+
+        asyncio.run(run())
+
     def test_projection(self):
         self.assertIs(invoice(), bill)
         self.assertIs(hug.local(invoice)(), bill)
