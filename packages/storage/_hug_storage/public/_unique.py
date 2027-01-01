@@ -13,6 +13,7 @@ class Unique:
     """Reserve each non-null text value at write time, including archived rows."""
 
     case_sensitive: bool = True
+    __hug_stored__ = True  # Checked when a record is saved, and not before.
 
     def __post_init__(self):
         if type(self.case_sensitive) is not bool:

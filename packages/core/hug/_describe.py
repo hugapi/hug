@@ -7,6 +7,7 @@ result already, so only live use and the build come here.
 import datetime
 import inspect
 from collections.abc import Callable
+from dataclasses import MISSING
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import (
@@ -25,6 +26,7 @@ from typing import (
 
 from ._check import MAX_DIGITS, Prepared, _reader, _required, plain, requirement
 from ._examples import wire
+from ._inputs import described, expand, record_type
 from ._rules import Dependency, Duration, Email, Length, Mark, NonEmpty, Range
 from ._sensitive import _hide_default
 
@@ -119,6 +121,8 @@ def _rule(name, item, marks):
             item["help"] = mark
         elif isinstance(mark, (Range, Length, Duration, Email, NonEmpty)):
             rules.append(mark)
+        elif getattr(type(mark), "__hug_stored__", False):
+            continue
         elif not _foreign(name, mark, limits):
             rest.append(mark)
     if len(rules) + bool(limits) > 1:
@@ -271,11 +275,14 @@ def _default(item, value):
         item["computed"] = True
 
 
-def _rules(function, items):
+def _rules(function, items, records):
     """Explain ready-made rules in full, and say which others only run."""
     scalar = {name for name, item in items.items() if not item.get("many")}
     rules = []
-    for rule, given, field, message in function.__dict__.get("__hug_require__", ()):
+    declared = list(function.__dict__.get("__hug_require__", ()))
+    for record in records:
+        declared += described(record, items)
+    for rule, given, field, message in declared:
         if not scalar.issuperset(given):
             raise ValueError(f"{field}: bind a rule to single, declared inputs.")
         found = {"inputs": list(given), "field": field, "message": message}
@@ -340,12 +347,30 @@ def prepare(function: Callable[..., Any]) -> Prepared:
     """Return the function with its checks, for an interface to call."""
     given, function = function, plain(function)
     hints = _hints(function)
-    items, markers = {}, {}
+    items, markers, records, whole, defaults = {}, {}, [], set(), {}
     for name, hint, parameter, required in _parameters(function, hints):
         if not name.isidentifier() or name.startswith("_"):
             raise TypeError(f"{name}: use a public parameter name.")
         if hint is None:
             raise TypeError(f"{name}: add a type. Expected {ACCEPTED}.")
+        if kind := record_type(hint):
+            if not required:
+                raise _Unsupported(f"{name}: a record input cannot have a default.")
+            whole.add(name)
+            for path, part, value in expand(kind, name, records):
+                item, markers[path] = _read_type(path, part)
+                item |= {"required": value is MISSING, "by_name": True}
+                if item["kind"] == "datetime":
+                    item["local"] = True  # A record has no place for an offset.
+                if _hide_default(path):
+                    item["sensitive"] = True
+                if value is not MISSING:
+                    _default(item, value)
+                    defaults[path] = value
+                items[path] = item
+            if len(items) > 512:
+                raise TypeError(f"{name}: use at most 512 inputs.")
+            continue
         item, markers[name] = _read_type(name, hint)
         item["required"] = required
         if parameter is None or parameter.kind is parameter.KEYWORD_ONLY:
@@ -363,12 +388,13 @@ def prepare(function: Callable[..., Any]) -> Prepared:
         != {
             name
             for name, item in items.items()
-            if item["required"] and "omitted" not in item
+            if item["required"] and "omitted" not in item and "." not in name
         }
+        | whole
         and not function.__code__.co_flags & 0x08
     ):
         raise TypeError("Use a function whose signature was not replaced.")
-    rules, guarantees = _rules(function, items)
+    rules, guarantees = _rules(function, items, records)
     result = None
     if hints.get("return", NoneType) is not NoneType:
         result, found = _result(hints["return"])
@@ -393,7 +419,7 @@ def prepare(function: Callable[..., Any]) -> Prepared:
         description["action"] = {"kind": said[0]}
         if said[1]:
             description["action"]["confirm"] = said[1]
-    return Prepared(given, description, markers)
+    return Prepared(given, description, markers, records, defaults)
 
 
 def describe(function: Callable[..., Any]) -> dict[str, Any]:

@@ -222,6 +222,10 @@ class Operation:
                 raise ValueError(
                     "Each path name needs a required public scalar parameter."
                 )
+        # One record alone is the body itself. Otherwise each has its name there.
+        names = {name.partition(".")[0] for name in self.inputs} - set(self.names)
+        alone = self.method in BODY and len(names) == 1 and not names & {*self.inputs}
+        self.whole = names.pop() if alone else ""
         hints = typing.get_type_hints(self.function, include_extras=True)
         self.hint = hints.get("return", typing.Any)
         self.publish = publisher(self.hint)

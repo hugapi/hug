@@ -11,10 +11,10 @@ import hug
 from hug._check import GuaranteeError, _own, permit
 from hug._errors import _safe_message, public_correction
 from hug._group import _checks
-from hug._json_schema import entry, result
+from hug._json_schema import entries, result
 from hug._public import publisher
 from hug._sensitive import _sensitive
-from hug._wire import examine
+from hug._wire import examine, flatten
 from hug.running import execution
 
 from ._convert import convert, strictly
@@ -201,6 +201,28 @@ def encoded(value):
     )
 
 
+def _trimmed(schema):
+    """An object that requires nothing does not say so."""
+    if "properties" in schema:
+        for part in schema["properties"].values():
+            _trimmed(part)
+        if not schema["required"]:
+            del schema["required"]
+    return schema
+
+
+def _unsized(schema):
+    """A record without the number formats of OpenAPI."""
+    if "properties" in schema:
+        for name, part in schema["properties"].items():
+            schema["properties"][name] = _unsized(part)
+    elif isinstance(schema.get("items"), dict):
+        schema["items"] = _unsized(schema["items"])
+    if schema.get("format") in ("int64", "double"):
+        del schema["format"]
+    return schema
+
+
 def _adapted(schema):
     """The schema without the number formats of OpenAPI, and null as a choice."""
     if isinstance(schema, list):
@@ -276,20 +298,18 @@ class Tool:
         return True
 
     def _takes(self):
-        needed = [name for name, item in self.inputs.items() if item["required"]]
-        shapes = {n: _adapted(entry(i)) for n, i in self.inputs.items()}
+        schema = entries(self.inputs)
+        shapes, needed = schema["properties"], schema["required"]
+        for name, shape in shapes.items():
+            inside = "properties" in shape
+            shapes[name] = _unsized(shape) if inside else _adapted(shape)
         if text := self.prepared.confirm:
             if AGREED in shapes:
                 raise ValueError(f"{AGREED}: this name is taken to ask a person.")
             about = f"Ask the person first, and set this only if they agree. {text}"
             shapes[AGREED] = {"type": "boolean", "description": about}
             needed.append(AGREED)
-        schema = {
-            "type": "object",
-            "properties": shapes,
-            "additionalProperties": False,
-        }
-        return schema | ({"required": needed} if needed else {})
+        return _trimmed(schema)
 
     def _gives(self):
         """Structured content is an object, so anything else goes under result."""
@@ -319,8 +339,10 @@ class Tool:
                     "true if they agree."
                 )
             given = {name: value for name, value in given.items() if name != AGREED}
-        if strict:
-            if not strictly(self.inputs, given):
+        readable = _readable(given)
+        if strict and readable:
+            given, missing = flatten(self.inputs, given)
+            if missing or not strictly(self.inputs, given):
                 return refused(
                     "Invalid tool arguments. Check required fields and types."
                 )
@@ -328,8 +350,11 @@ class Tool:
             given, problem = convert(self.inputs, given)
             if problem:
                 return refused(problem)
-        if not _readable(given):
-            return refused("Input validation failed. Invalid arguments.")
+            if not readable:
+                return refused("Input validation failed. Invalid arguments.")
+            given, missing = flatten(self.inputs, given)
+            if missing:
+                return refused(_said(missing, self.inputs, given))
         places = dict.fromkeys((*self.inputs, *given), "body")
         checked, issues = examine(self.prepared, self.inputs, given, (), places)
         if issues:
@@ -339,7 +364,7 @@ class Tool:
                 result = self.prepared.run(checked, confirmed=True)
             value = self.publish(result)
         except hug.InputError as error:
-            correction = public_correction(error)
+            correction = public_correction(self.prepared.correct(error))
             if correction is None or correction[0] not in self.inputs:
                 return self._failed()
             field, message = correction
@@ -389,12 +414,23 @@ class Tool:
 
 
 def _readable(given):
-    """Whether all text is whole. Half of a surrogate pair is no character."""
+    """Whether all text is whole, and no name could mean a field of a record.
+
+    Half of a surrogate pair is no character.
+    """
+    if _dotted(given):
+        return False
     try:
         json.dumps(given, ensure_ascii=False).encode("utf-8")
     except UnicodeEncodeError:
         return False
     return True
+
+
+def _dotted(value):
+    if isinstance(value, dict):
+        return any("." in name or _dotted(part) for name, part in value.items())
+    return isinstance(value, list) and any(map(_dotted, value))
 
 
 def _moments(schema):
@@ -427,6 +463,8 @@ def _sentence(issue, item, given):
     name, code = issue["field"], issue["code"]
     if code == "required":
         return f"{name} is missing and required."
+    if "." in name:
+        return issue["message"]
     if code == "invalid_choice" and 1 < len(item["choices"]) <= 16:
         *first, last = map(repr, item["choices"])
         return f"{name}: Input should be {', '.join(first)} or {last}."

@@ -45,6 +45,7 @@ jobs:
           target/core-env/bin/python -m pip install --no-index --find-links target/shared --pre hug
           target/core-env/bin/python -I packages/tests/test_core.py
           target/core-env/bin/python -I packages/tests/test_progress.py
+          target/core-env/bin/python -I packages/tests/test_records.py
           cp -R extensions/tasks target/tasks-source
           python -m build --no-isolation -w target/tasks-source -o target/shared
           python -m venv target/tasks-env
@@ -55,6 +56,7 @@ jobs:
           target/shared-env/bin/python -I packages/tests/test_core.py
           target/shared-env/bin/python -I packages/tests/test_cli.py
           target/shared-env/bin/python -I packages/tests/test_progress.py
+          target/shared-env/bin/python -I packages/tests/test_records.py
           python -m venv target/http-env
           target/http-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-http hug-mcp
           target/http-env/bin/python -I packages/tests/test_core.py
@@ -62,12 +64,14 @@ jobs:
           target/http-env/bin/python -I packages/tests/test_mcp.py
           target/http-env/bin/python -I packages/tests/test_action.py
           target/http-env/bin/python -I packages/tests/test_progress.py
+          target/http-env/bin/python -I packages/tests/test_records.py
           for name in storage tui; do
             python -m venv target/$name-env
             target/$name-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-$name
             target/$name-env/bin/python -I packages/tests/test_core.py
             target/$name-env/bin/python -I packages/tests/test_$name.py
             target/$name-env/bin/python -I packages/tests/test_progress.py
+            target/$name-env/bin/python -I packages/tests/test_records.py
           done
           target/http-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-cli
           target/http-env/bin/python -I tests/corpus/run.py http-alone mcp-alone --rounds 150

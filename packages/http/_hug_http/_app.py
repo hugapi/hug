@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, unquote_to_bytes
 
 import hug
 from hug._errors import public_correction
-from hug._wire import examine, issue_of
+from hug._wire import examine, flatten, issue_of
 
 from ._routes import AGREED, BODY, EMPTY, UNSAFE, operations
 
@@ -78,7 +78,7 @@ def _object(pairs):
     return found
 
 
-def _document(body):
+def _document(body, whole):
     """A JSON object, read strictly: no repeated name, NaN or half a character."""
 
     def constant(name):
@@ -94,11 +94,12 @@ def _document(body):
             parse_constant=constant,
             parse_int=_whole,
         )
-        if type(found) is not dict:
+        if type(found) is not dict and not whole:
             raise ValueError("Expected an object.")
         json.dumps(found, ensure_ascii=False).encode("utf-8")
     except (ValueError, RecursionError):
-        raise _Refused(400, [issue_of("body", "", "invalid_json", SHAPE)]) from None
+        words = SHAPE.replace("JSON object", "JSON value") if whole else SHAPE
+        raise _Refused(400, [issue_of("body", "", "invalid_json", words)]) from None
     if not _holds(found):
         message = "JSON number is outside the supported range."
         raise _Refused(400, [issue_of("body", "", "invalid_json", message)])
@@ -226,7 +227,7 @@ class App:
         try:
             result = operation.prepared.run(checked, confirmed=True)
         except hug.InputError as error:
-            correction = public_correction(error)
+            correction = public_correction(operation.prepared.correct(error))
             if correction is None or correction[0] not in operation.inputs:
                 raise RuntimeError("A correction must name an input.") from error
             place = places.get(correction[0]) or self._place(operation, correction[0])
@@ -265,8 +266,9 @@ class App:
             return {}
         media = request.get_header("content-type", "").partition(";")[0].strip().lower()
         if media == "application/json" or media.endswith("+json"):
-            return _document(body)
-        if media != "application/x-www-form-urlencoded":
+            found = _document(body, operation.whole)
+            return {operation.whole: found} if operation.whole else found
+        if media != "application/x-www-form-urlencoded" or operation.whole:
             raise _Refused(415)
         found = {}
         try:
@@ -305,9 +307,10 @@ class App:
                 place = "query" if takes_body else "path"
                 raise self._twice(place, name, "Supply this value only in the path.")
             many = operation.inputs.get(name, {}).get("many")
-            if takes_body and name not in operation.inputs:
+            if takes_body and (name not in operation.inputs or "." in name):
                 message = "Use a declared request parameter."
-                issue = issue_of("query", name, "unexpected_source", message)
+                code = "duplicate_source" if name in given else "unexpected_source"
+                issue = issue_of("query", name, code, message)
                 raise _Refused(400, [issue])
             if name in given or takes_body and len(texts) > 1 and not many:
                 message = "Supply this value in only one location."
@@ -332,6 +335,12 @@ class App:
 
     def _check(self, operation, values, places):
         """Report everything that is wrong at once, in the order of the function."""
+        shapes = []
+        if operation.method in BODY and "form" not in places.values():
+            body = {n: v for n, v in values.items() if places[n] == "body"}
+            body, shapes = flatten(operation.inputs, body)
+            values = {n: v for n, v in values.items() if places[n] != "body"} | body
+            places = {name: places.get(name, "body") for name in values}
         shown = {name: _shown(place) for name, place in places.items()}
         for name in operation.inputs:
             shown.setdefault(name, self._place(operation, name))
@@ -339,10 +348,16 @@ class App:
         checked, errors = examine(
             operation.prepared, operation.inputs, values, text, shown
         )
-        if errors:
+        if errors or shapes:
             path = [issue for issue in errors if issue["source"] == "path"]
             if operation.method in BODY and path:
                 errors = path  # The body says nothing without its address.
+            if shapes:
+                # Without its objects, nothing can be said about the body.
+                given = [name for name in values if shown[name] != "body"]
+                errors = [i for i in errors if i["field"] in given] or shapes
+            for issue in errors:
+                issue["field"] = _public(issue["field"])
             raise _Refused(400, errors)
         return checked
 
@@ -352,6 +367,12 @@ _SUPPLY = {"request": lambda r: r, "context": lambda r: r.context}
 
 class _Form(dict):
     """Values of a form. Each is a list of text."""
+
+
+def _public(name):
+    """Do not repeat a private name. The part before it is enough."""
+    at = f".{name}".find("._")
+    return name if at < 0 else name[: max(at - 1, 0)]
 
 
 def _shown(place):

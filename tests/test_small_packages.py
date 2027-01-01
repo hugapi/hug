@@ -28,6 +28,9 @@ class SmallPackages(unittest.TestCase):
     def test_progress(self):
         self.check("test_progress.py")
 
+    def test_records(self):
+        self.check("test_records.py")
+
     def test_cli(self):
         self.check("test_cli.py")
 

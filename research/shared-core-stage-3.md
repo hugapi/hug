@@ -11,9 +11,9 @@ ASGI application. It uses the public names that exist already.
 
 | Gate | Result |
 | --- | --- |
-| API-only install at most 500 KB | 64 KB: hug 43,883 bytes and hug-http 20,033 |
+| API-only install at most 500 KB | 68 KB: hug 47,745 bytes and hug-http 20,510 |
 | No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
-| No change to the public HTTP contract | 241 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
+| No change to the public HTTP contract | 340 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
 | Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
 | Python versions | Package tests pass on 3.11, 3.12 and 3.14 |
 | A real server | A few requests each through uvicorn and gunicorn. No load test |
@@ -60,10 +60,10 @@ standard input and output. It speaks JSON-RPC itself and needs no SDK.
 | Gate | Result |
 | --- | --- |
 | Several tools on the core | Yes, with the rules, messages and public results of the core |
-| Same answers as hug-dev with the SDK | 66 tool descriptions and 169 recorded calls are equal |
+| Same answers as hug-dev with the SDK | 68 tool descriptions and 207 recorded calls are equal |
 | A real client | The client of the official SDK lists and calls tools, and checks results against the schemas |
 | Same rules as every interface | 88 corpus cases and 7,200 random calls |
-| Size | 57 KB with the core |
+| Size | 61 KB with the core |
 
 The name `hug[mcp]` used to install hug-dev and the SDK. That is `hug[mcp-sdk]` now.
 With hug-dev but no SDK, `hug.MCP` is the one of hug-mcp when that is installed.
@@ -89,7 +89,7 @@ public results of the core.
 | Gate | Result |
 | --- | --- |
 | Terminal support on the core | A form with a rule, a mistake, a correction and a result, in a pseudo-terminal. The terminal is as before when it ends |
-| No other interface | `hug[tui]` installs hug and hug-tui, 85 KB |
+| No other interface | `hug[tui]` installs hug and hug-tui, 89 KB |
 | Existing terminal tests | All pass with hug-dev |
 
 `hug.tui.run` also takes a page. Forms inside a page still need hug-dev, because its
@@ -105,7 +105,7 @@ where hug-dev is installed.
 | --- | --- |
 | Existing store tests pass | Yes with hug-dev. With hug and hug-storage alone 10 of the 11 files pass, and the other one runs `hug` itself |
 | Existing data files open | A file from before the move opens, gives the same records and takes a change |
-| An application with only hug[storage] installs no interface | Yes, 70 KB with the core |
+| An application with only hug[storage] installs no interface | Yes, 74 KB with the core |
 | A CLI or API install does not include it | Yes |
 | Record rules hold for saved data and on every interface | The same checks run before a write |
 
@@ -126,7 +126,7 @@ resources, templates, prompts, completions and mounted applications too.
 
 ## The core
 
-43,883 bytes of at most 50,000. `import hug` takes 0.6 ms on top of bare Python, as
+47,745 bytes of at most 50,000. `import hug` takes 0.6 ms on top of bare Python, as
 before.
 
 ## One owner for each file
@@ -176,6 +176,23 @@ with `confirm=` is queued from the command line only with `--yes`.
 A difference: the worker of hug-dev accepts `True` for a whole number in a queued call.
 The worker on the core refuses it.
 
+## Records as input
+
+A dataclass is an input of every small package now. Its public fields are inputs such as
+`parcel.weight`, as in hug-dev, and it is built after all checks. The answers of hug-dev
+to the new record requests and 38 more tool calls were recorded first, and hug-http and hug-mcp
+give the same ones, with the same schemas. The comparison found a dotted name over MCP
+that could replace a nested value, before it was committed. It also found two older
+differences of hug-http, which repeated a private name in an error and called a value in
+two places undeclared.
+
+The HTTP recorder used a shortened request body as a key. That let later cases
+overwrite 21 answers. Repeated labels now include the request number, so all 340
+responses participate in the comparison. A Python caller supplying both a record and
+a field of that record gets an input error.
+
+Not in the core: a list of records, an optional record, and saving such a command.
+
 ## Found before the second review
 
 The second review ended early and left no report, but its scripts ran. They showed five
@@ -203,7 +220,7 @@ faults in what the first review had not seen. Each has a test.
   asks after it.
 - The explorer, the desktop app and Flutter refuse a function with confirm=, because
   they do not ask yet.
-- Records as input, and `hug.auth` without hug-dev.
+- Lists of records as input, and `hug.auth` without hug-dev.
 - A type checker sees the methods of hug-dev. With hug-http alone they are Any.
 - hug-dev keeps its own copy of the ASGI rules and of the public form of results.
 

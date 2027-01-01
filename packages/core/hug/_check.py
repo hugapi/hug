@@ -12,7 +12,7 @@ from ._rules import _DEFERRED, _FUNCTION, Dependency, names, raw
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from typing import Any, Literal
 
     _Source = Literal["python", "json", "text"]
@@ -342,13 +342,14 @@ def _reader(item, source):
     spelled = source == "json" and kind in ("path", "date", "time", "datetime")
     spelled = spelled or source == "text" and kind != "str"
     # JSON has no infinity. A decoder makes one of a number that is too large.
+    wire = source == "json" and not item.get("local")
     finite = kind == "float" and source in ("json", "result")
 
     def one(value):
         if finite and value in (_INF, -_INF):
             raise ValueError
         if spelled and type(value) is str:
-            return read_text(kind, value, wire=source == "json")
+            return read_text(kind, value, wire=wire)
         return typed(value)
 
     def read(value):
@@ -525,6 +526,8 @@ class Prepared:
         function: "Callable[..., Any]",
         description: "dict[str, Any]",
         markers: "dict[str, tuple[Any, ...]] | None" = None,
+        records: "Sequence[Any]" = (),
+        fields: "dict[str, Any] | None" = None,
     ) -> None:
         self._given = function
         self.function = function = plain(function)
@@ -536,7 +539,10 @@ class Prepared:
         self._readers: dict[str, dict[str, Any]] = {}
         self._require = function.__dict__.get("__hug_require__", ())
         self._ensure = function.__dict__.get("__hug_ensure__", ())
-        self.defaults = _defaults(function)
+        self._records = records
+        if not records and any("." in item["name"] for item in self._items):
+            raise TypeError("Prepare a function with a record input again.")
+        self.defaults = _defaults(function) | (fields or {})
         self._defaults = self.defaults.copy()
         # A saved command comes here too, and its defaults are the live ones.
         for item in self._items:
@@ -556,6 +562,8 @@ class Prepared:
         """
         readers = self._compiled(source)
         checked = {}
+        if self._records and source == "python":
+            checked, values = self._taken(values)
         for name, value in values.items():
             reader = readers.get(name)
             if reader is None:
@@ -574,6 +582,45 @@ class Prepared:
                 raise InputError(name, "Required.")
         if self._require:
             evaluate(self._require, self._effective(checked))
+        for record in self._records:
+            if record.rules:
+                given = record.defaults | {
+                    name: checked[path]
+                    for name, path in record.members
+                    if path in checked
+                }
+                evaluate(record.rules, given.__getitem__, record.name + ".")
+
+    def _taken(self, values):
+        """Split the records that a Python caller has already, to check each field."""
+        from ._record import _read
+
+        whole, values = {}, dict(values)
+        for record in reversed(self._records):  # The outer ones come first.
+            if record.name in values:
+                value = values.pop(record.name)
+                if not isinstance(value, record.kind):
+                    kind = record.kind.__name__
+                    raise InputError(record.name, f"Must be a {kind} record.")
+                whole[record.name] = value
+                for name, path in record.members:
+                    if path in values:
+                        raise InputError(path, "Given twice.")
+                    values[path] = _read(value, name, path)
+        return whole, values
+
+    def _built(self, checked):
+        """The arguments of the function. Records come from their checked fields."""
+        values = dict(checked)
+        for record in self._records:
+            given = {
+                name: values.pop(path)
+                for name, path in record.members
+                if path in values
+            }
+            if record.name not in values:
+                values[record.name] = record.kind(**given)
+        return values
 
     def examine(
         self, values: "dict[str, Any]", source: "_Source"
@@ -633,6 +680,20 @@ class Prepared:
         self._complete(checked)
         return self._finish(checked, confirmed)
 
+    def correct(self, error: InputError) -> InputError:
+        """Name the input that an error of hug.store means, for an interface.
+
+        The store knows only the field of its record, and not where that came from.
+        """
+        address = getattr(error, "correction", None)
+        if address is None:
+            return error
+        try:
+            found: InputError = address([(r.name, r.kind) for r in self._records])
+        except ValueError:  # Several inputs have this field.
+            return error
+        return found
+
     def _current(self):
         function = self.function
         own = function.__dict__
@@ -643,11 +704,14 @@ class Prepared:
             or own.get("__hug_ensure__", ()) != self._ensure
         ):
             raise RuleError("The rules changed after the function was prepared.")
+        for record in self._records:
+            if record.changed():
+                raise RuleError("The rules changed after the function was prepared.")
 
     def _finish(self, checked, confirmed):
         if confirmed is not True and (text := self.confirm):
             raise NotConfirmed(text)
-        result = self.function(**checked)
+        result = self.function(**(self._built(checked) if self._records else checked))
         if self._result is not None:
             value, problem = self._result(result)
             if problem is not None:

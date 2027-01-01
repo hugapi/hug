@@ -1,6 +1,6 @@
 """Describe routes as OpenAPI 3.1, in the words that hug-dev uses."""
 
-from hug._json_schema import entry, result
+from hug._json_schema import entries, entry, result
 
 from ._routes import AGREED, BODY, EMPTY, SIZE, UNSAFE
 
@@ -81,17 +81,13 @@ def _operation(operation):
     if parameters or not takes_body:
         found["parameters"] = parameters
     if takes_body and inside:
-        needed = [name for name, item in inside.items() if item["required"]]
-        schema = {
-            "type": "object",
-            "properties": {name: entry(item) for name, item in inside.items()},
-            "required": needed,
-            "additionalProperties": False,
-        }
+        schema = entries(inside, operation.whole)
         found["requestBody"] = {
             "required": True,
             "content": {"application/json": {"schema": schema}},
         }
+        if operation.whole:
+            found["requestBody"]["x-hug-parameter"] = operation.whole
         if operation.limit != SIZE:
             found["requestBody"]["x-hug-max-body-size"] = operation.limit
     if operation.action:
@@ -117,9 +113,9 @@ def _inside(item):
 
 def _query(name, item):
     schema = entry(item | {"nullable": False})  # A query has no word for null.
-    if "default" in schema and schema["default"] is None:
-        del schema["default"]
-        schema["description"] = "Omit this parameter to use the default (null)."
+    if "default" in schema and schema["default"] in (None, []):
+        shown = "null" if schema.pop("default") is None else "[]"
+        schema["description"] = f"Omit this parameter to use the default ({shown})."
     found = {
         "in": "query",
         "name": name,
@@ -135,11 +131,12 @@ def _query(name, item):
 def _responses(operation, takes_body):
     named = bool(operation.names)
     if takes_body:
-        wrong = (
-            "Invalid path arguments or JSON object"
-            if named
-            else "Invalid JSON object or arguments"
-        )
+        if operation.whole:
+            wrong = "Invalid JSON body or arguments"
+        elif named:
+            wrong = "Invalid path arguments or JSON object"
+        else:
+            wrong = "Invalid JSON object or arguments"
     else:
         wrong = f"Invalid {'path or ' if named else ''}query arguments"
     content = {"application/json": {"schema": _ERRORS}}

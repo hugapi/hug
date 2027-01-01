@@ -17,12 +17,50 @@ KINDS = {
     "time": ("invalid_time", "a local time such as 14:30"),
     "datetime": ("invalid_text", "text"),
 }
+LOCAL = ("invalid_datetime", "a local date and time such as 2026-12-31T14:30")
 MOMENT = "Expected an ISO date and time with optional UTC offset."
 _SPELLED = ("path", "date", "time", "datetime")
 
 
 def issue_of(source, field, code, message):
     return {"source": source, "field": field, "code": code, "message": message}
+
+
+def groups(inputs):
+    """The names of the records among the inputs, each before those inside it."""
+    found = {}
+    for name in inputs:
+        for at, letter in enumerate(name):
+            if letter == ".":
+                found[name[:at]] = True
+    return found
+
+
+def flatten(inputs, values, source="body"):
+    """Give the fields of each record their whole name. An object is always needed.
+
+    Without one, nothing else about the values is known to be right, so only that
+    is reported.
+    """
+    missing, flat, errors = groups(inputs), {}, []
+    pending = sorted(values.items())
+    while pending:
+        name, value = pending.pop()
+        if name not in missing:
+            flat[name] = value
+            continue
+        del missing[name]
+        if type(value) is dict:
+            pending += ((f"{name}.{key}", value[key]) for key in sorted(value))
+        else:
+            errors.append(
+                issue_of(source, name, "invalid_record", "Expected an object.")
+            )
+    errors += (
+        issue_of(source, name, "required", "Missing required object.")
+        for name in sorted(missing)
+    )
+    return flat, errors
 
 
 def examine(prepared, inputs, values, text, places):
@@ -55,7 +93,8 @@ def examine(prepared, inputs, values, text, places):
                 errors.append(issue_of(place, name, "required", f"{name} is required."))
             continue
         given = values[name]
-        if item["kind"] == "datetime" and name in problems and type(given) is str:
+        moment = item["kind"] == "datetime" and not item.get("local")
+        if moment and name in problems and type(given) is str:
             # It is text, so it is read after everything else.
             late.append(issue_of(place, name, "input_error", MOMENT))
             continue
@@ -66,8 +105,12 @@ def examine(prepared, inputs, values, text, places):
     return checked, errors or late
 
 
+def _asks(item):
+    return LOCAL if item.get("local") else KINDS[item["kind"]]
+
+
 def _code(item, given, value, wrong):
-    kind = KINDS[item["kind"]][0]
+    kind = _asks(item)[0]
     if item.get("many") and given is not None:
         long = type(given) is not list or len(given) > ITEMS
         if item["kind"] == "str" and (long or wrong):
@@ -106,7 +149,7 @@ def _sentence(item, code, problem):
         return f"must be a list of up to {ITEMS} strings."
     if code == "invalid_choice":
         return f"must be one of {', '.join(map(str, item['choices']))}."
-    wrong, wanted = KINDS[item["kind"]]
+    wrong, wanted = _asks(item)
     if code == wrong:
         return f"must be {wanted}."
     return problem[0].lower() + problem[1:]

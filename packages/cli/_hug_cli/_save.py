@@ -66,7 +66,17 @@ def saved(source: str) -> str:
     command = resolve(source)
     if not isinstance(command, (Command, Group)):
         raise TypeError(f"{source} is not a hug.Command or hug.Group.")
-    return MODULE.format(source=source, plan=_literal(plan(command)))
+    found = plan(command)
+    if _builds_records(found):
+        # A saved plan is plain data, and would not notice a change of the class.
+        raise TypeError("A command that takes a record cannot be saved.")
+    return MODULE.format(source=source, plan=_literal(found))
+
+
+def _builds_records(plan):
+    return any("." in item["name"] for item in plan.get("items", ())) or any(
+        map(_builds_records, plan.get("commands", {}).values())
+    )
 
 
 def main(argv=None):

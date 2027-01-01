@@ -9,7 +9,7 @@ import io
 import json
 import sys
 from contextlib import redirect_stderr
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -35,6 +35,52 @@ class Item:
 class Day:
     on: date
     item: Item | None = None
+
+
+@dataclass
+class Part:
+    sku: Annotated[str, hug.Length(min=1, max=5)]
+    count: Annotated[int, hug.Range(ge=1)] = 1
+
+
+@dataclass
+class Extra:
+    on: bool = True
+    day: date | None = None
+
+
+@hug.require(lambda low, high: low <= high, field="high", message="Not below low.")
+@dataclass(frozen=True)
+class Parcel:
+    """One thing to send."""
+
+    part: Part
+    low: int
+    when: datetime
+    high: int = 5
+    extra: Extra = field(default_factory=Extra)
+    tags: list[str] = field(default_factory=list)
+    kind: Literal["a", "b"] = "a"
+    note: str | None = None
+    ratio: float = 1.0
+    _rate: int = 3
+    sent: int = field(default=9, init=False)
+
+
+@app.tool()
+@hug.require(lambda n: n > 0, field="n", message="Send one or more.")
+def parcels(it: Parcel, n: int = 1) -> str:
+    """Send several."""
+    if n == 7:
+        raise hug.InputError("it.extra.on", "Not on a seventh.")
+    if n == 8:
+        raise hug.InputError("it.extra", "Not an input.")
+    return repr((it, n))
+
+
+@app.tool()
+def extra(extra: Extra) -> Extra:
+    return extra
 
 
 @app.tool()
@@ -94,7 +140,43 @@ def result(name, hint, value):
 
 
 LARGE = 2**63
+WHEN = "2027-01-02T03:04"
+GOOD = {"part": {"sku": "tea"}, "low": 1, "when": WHEN, "extra": {}}
+PARCELS = [
+    GOOD,
+    GOOD | {"when": "x"},
+    GOOD | {"when": "x", "low": "a"},
+    GOOD | {"when": 1},
+    GOOD | {"low": 9},
+    GOOD | {"low": 9, "high": 9, "tags": ["q"], "kind": "b", "ratio": 2, "note": "n"},
+    GOOD | {"note": None, "high": None, "kind": "c", "tags": [1], "ratio": "x"},
+    GOOD | {"extra": {"on": False, "day": "2027-01-02"}},
+    GOOD | {"extra": {"on": "yes", "day": "x", "more": 1}},
+    GOOD | {"extra": None},
+    GOOD | {"extra": [], "part": 3, "low": "a", "zz": 1},
+    GOOD | {"part": {"sku": "", "count": 0}},
+    GOOD | {"part": {}, "zz": {"a": 1}, "_rate": 1, "sent": 2},
+    GOOD | {"part.sku": "a"},
+    GOOD | {"low": 2**63},
+    {"part": {"sku": "tea"}, "low": 1},
+    {},
+]
+
+
 CALLS = [
+    *(("parcels", {"it": it}) for it in PARCELS),
+    *(("parcels", {"it": GOOD, "n": n}) for n in (0, 2, "3", 7, 8, "a")),
+    *(("parcels", given) for given in ({}, {"n": 1}, {"it": 1}, {"it": "{}"}, GOOD)),
+    ("parcels", {"it": 1, "n": "a"}),
+    ("parcels", {"it": GOOD | {"low": 9}, "n": 0}),
+    ("parcels", {"it": GOOD | {"low": "1"}}),
+    ("parcels", {"it": GOOD | {"low": 1.0}}),
+    ("parcels", {"it": GOOD, "x.y": 1}),
+    ("parcels", {"it": GOOD, "x": {"y.z": 1}, "n": "a"}),
+    ("rule", {"a": 1, "b.c": 2}),
+    ("extra", {"extra": {}}),
+    ("extra", {"extra": {"on": "no"}}),
+    ("extra", {"extra": {"on": False, "day": "2027-01-02"}}),
     *(("add", given) for given in ({"a": 1}, {"a": 1, "b": 3}, {}, None)),
     *(("add", {"a": a}) for a in ("x", "2", True, 2.0, 2.5, None, LARGE)),
     ("add", {"a": 1, "z": 1}),

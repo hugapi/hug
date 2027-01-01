@@ -4,6 +4,7 @@
 implementation. Do that with hug-dev, and only for a change that is meant.
 """
 
+import dataclasses
 import io
 import json
 import sys
@@ -44,6 +45,36 @@ class Item:
 class Box:
     item: Item
     spare: Item | None = None
+
+
+@dataclass
+class Part:
+    sku: Annotated[str, hug.Length(min=1, max=5)]
+    count: Annotated[int, hug.Range(ge=1)] = 1
+
+
+@dataclass
+class Extra:
+    on: bool = True
+    day: date | None = None
+
+
+@hug.require(lambda low, high: low <= high, field="high", message="Not below low.")
+@dataclass(frozen=True)
+class Parcel:
+    """One thing to send."""
+
+    part: Part
+    low: int
+    when: datetime
+    high: int = 5
+    extra: Extra = dataclasses.field(default_factory=Extra)
+    tags: list[str] = dataclasses.field(default_factory=list)
+    kind: Literal["a", "b"] = "a"
+    note: str | None = None
+    ratio: float = 1.0
+    _rate: int = 3
+    sent: int = dataclasses.field(default=9, init=False)
 
 
 class Size(Enum):
@@ -215,6 +246,39 @@ def gone_wrong() -> int:
     return 1
 
 
+@app.get("/extra")
+@app.post("/extra")
+def extra(extra: Extra) -> str:
+    return repr(extra)
+
+
+@app.post("/parcel")
+def parcel(it: Parcel) -> Part:
+    return it.part
+
+
+@app.get("/parcels")
+@app.post("/parcels")
+@hug.require(lambda n: n > 0, field="n", message="Send one or more.")
+def parcels(it: Parcel, n: int = 1) -> str:
+    """Send several."""
+    if n == 7:
+        raise hug.InputError("it.extra.on", "Not on a seventh.")
+    if n == 8:
+        raise hug.InputError("it.extra", "Not an input.")
+    return repr((it, n))
+
+
+@app.put("/extra/{n}")
+def change_extra(n: int, extra: Extra) -> str:
+    return repr((n, extra))
+
+
+@app.put("/extras/{n}")
+def change_extras(n: int, one: Extra, two: Extra, c: int = 1) -> str:
+    return repr((n, one, two, c))
+
+
 inner = hug.Group("inner", prefix="/in", requires=no, tags=["t"])
 inner.get("/x", deprecated=True)(new)
 app.include(inner, prefix="/pre")
@@ -298,7 +362,68 @@ def gets(path, *ends):
     return [("GET", path + end, {}, b"") for end in ends]
 
 
+WHEN = "2027-01-02T03:04"
+GOOD = {"part": {"sku": "tea"}, "low": 1, "when": WHEN, "extra": {}}
+PARCELS = [
+    GOOD,
+    GOOD | {"when": "x"},
+    GOOD | {"when": "x", "low": "a"},
+    GOOD | {"when": 1},
+    GOOD | {"low": 9},
+    GOOD | {"low": 9, "high": 9, "tags": ["q"], "kind": "b", "ratio": 2, "note": "n"},
+    GOOD | {"note": None, "high": None, "kind": "c", "tags": [1], "ratio": "x"},
+    GOOD | {"extra": {"on": False, "day": "2027-01-02"}},
+    GOOD | {"extra": {"on": "yes", "day": "x", "more": 1}},
+    GOOD | {"extra": None},
+    GOOD | {"extra": [], "part": 3, "low": "a", "zz": 1},
+    GOOD | {"part": {"sku": "", "count": 0}},
+    GOOD | {"part": {}, "zz": {"a": 1}, "_rate": 1, "sent": 2},
+    GOOD | {"part.sku": "a"},
+    GOOD | {"low": 2**63},
+    {"part": {"sku": "tea"}, "low": 1},
+    {},
+]
+
+
+def data(value):
+    return json.dumps(value).encode()
+
+
 REQUESTS = [
+    *posts("/parcel", JSON, *map(data, PARCELS), b"[]", b"null", b"3", b"", b"{"),
+    *posts("/parcel", JSON, b'{"low":1,"low":2}', data({"it": GOOD})),
+    *posts("/parcel", FORM, b"it.low=1", b""),
+    *posts("/parcel?it.low=1", JSON, data(GOOD)),
+    *posts("/parcels", JSON, *(data({"it": it}) for it in PARCELS)),
+    *posts("/parcels", JSON, *(data({"it": GOOD, "n": n}) for n in (0, 2, 7, 8, "a"))),
+    *posts(
+        "/parcels", JSON, data({"it": GOOD | {"low": 9}, "n": 0}), b"", b"{}", b"[]"
+    ),
+    *posts("/parcels", JSON, data({"n": "a"}), data({"it": 1, "n": "a"}), data(GOOD)),
+    *posts("/parcels?n=3", JSON, data({"it": GOOD})),
+    *posts("/parcels?n=a", JSON, data({"it": GOOD}), data({"it": 1}), data({"n": 1})),
+    *posts("/parcels?it.low=3", JSON, data({"it": GOOD})),
+    *posts("/parcels?it=3", JSON, data({"it": GOOD})),
+    *posts("/parcels", FORM, b"it.part.sku=tea&it.low=1&it.when=2027-01-02T03:04&n=2"),
+    *posts("/parcels", FORM, b"it.part.sku=tea&it.tags=a&it.tags=b", b"it=1", b"n=1"),
+    *posts("/parcels", FORM, b"it.low=1&it.low=2"),
+    *gets("/parcels", "", "?it.low=a&it.part.sku=", "?it=1", "?it.low=1&it.low=2"),
+    *gets("/parcels?it.part.sku=tea&it.low=1&it.when=2027-01-02T03:04", "", "&n=7"),
+    *gets("/parcels?it.part.sku=tea&it.low=9&it.when=2027-01-02T03:04", "", "&n=0"),
+    *posts("/extra", JSON, b"{}", b"", b'{"on":false}', b'{"extra":{}}', b'{"on":1}'),
+    *gets("/extra", "", "?extra.on=no", "?on=no", "?extra.day=2027-01-02"),
+    *posts("/orders", JSON, b'{"_item":1,"item":"tea","count":2}', b'{"_":1}'),
+    *posts("/parcel", JSON, data(GOOD | {"extra": {"_a": {"b": 1}}})),
+    ("PUT", "/extra/3", JSON, b'{"on":false}'),
+    ("PUT", "/extra/3", JSON, b'{"on":1,"n":2}'),
+    ("PUT", "/extra/a", JSON, b'{"on":1}'),
+    ("PUT", "/extra/a", JSON, b"[]"),
+    ("PUT", "/extra/a", JSON, b""),
+    ("PUT", "/extras/3", JSON, b'{"one":{},"two":{"on":false}}'),
+    ("PUT", "/extras/a", JSON, b'{"one":{},"two":1}'),
+    ("PUT", "/extras/a", JSON, b'{"one":{"on":1},"two":{}}'),
+    ("PUT", "/extras/3", JSON, b'{"one":{"on":1},"n":4}'),
+    ("PUT", "/extras/3?c=2", JSON, b'{"one":{},"two":{},"c":3}'),
     *gets("/items/7", "", "?size=9", "?sku=3", "?size=1&size=2", "?extra=2", "/"),
     *gets("/items/", "x", "", "a%2Fb", "new", "new/", "7/", "7//", "%31"),
     *gets("/text/", "a%20b", "%C3%A9", "%5C", "%25", "..", ".", "...", "%0A"),
@@ -406,6 +531,9 @@ def answers(client):
         else:
             about = ", ".join(f"{name}: {value}" for name, value in headers)
         label = f"{method} {path} {about} {body[:60]!r}"
+        # Long bodies can share a prefix. Keep every response in the comparison.
+        if label in found:
+            label = f"{label} (request {len(found) + 1})"
         with redirect_stderr(io.StringIO()):
             got = client.request(method, path, headers=headers, content=body)
         fields = {name.lower(): value for name, value in got.headers.items()}

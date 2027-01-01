@@ -135,6 +135,7 @@ class Form:
                 self.prepared.call(self.values(), "text", confirmed=True)
             )
         except hug.InputError as error:
+            error = self.prepared.correct(error)
             return f"{error.field}: {error.message}" if error.field else error.message
         except hug.Busy:
             return "Busy. Wait a moment, then submit again."

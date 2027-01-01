@@ -26,6 +26,7 @@ _TYPES = {
         "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-9]{2}(:[0-9]{2}([.][0-9]{1,6})?)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?$",
     },
 }
+_LOCAL = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T" + _TYPES["time"]["pattern"][1:]
 # A result has the full text of Python, which these patterns do not cover.
 _MOMENTS = {
     time: "Local wall time without an offset",
@@ -54,6 +55,8 @@ _LIMITS = {
 def entry(item):
     """One input. A default that JSON cannot hold is left out."""
     found = dict(_TYPES[item["kind"]])
+    if item.get("local"):
+        found["pattern"] = _LOCAL
     if item.get("choices"):
         found["enum"] = list(item["choices"])
     for name, value in (item.get("limits") or {}).items():
@@ -71,6 +74,30 @@ def entry(item):
     if "default" in item:
         found["default"] = item["default"]
     return found
+
+
+def entries(inputs, whole=""):
+    """An object with each input. A record is an object inside it.
+
+    whole names the one record that the object is itself.
+    """
+    shapes, needed = {}, []
+    start = whole + "." if whole else ""
+    for name, item in inputs.items():
+        if not name.startswith(start):
+            continue
+        first, dot, _ = name[len(start) :].partition(".")
+        if first in shapes:
+            continue
+        shapes[first] = entries(inputs, start + first) if dot else entry(item)
+        if dot or item["required"]:
+            needed.append(first)
+    return {
+        "type": "object",
+        "properties": shapes,
+        "required": needed,
+        "additionalProperties": False,
+    }
 
 
 def result(hint, around=()):

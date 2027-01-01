@@ -34,12 +34,39 @@ becomes one: 3 is given as 3.0.
 A default must keep to the limits and choices of its own input.
 
 The core accepts bool, int, float, str, Path, date, time, datetime, Literal, an
-optional value, a list of these, and `**options: Unpack[TypedDict]`. It refuses
+optional value, a list of these, `**options: Unpack[TypedDict]` and a dataclass, see
+[take a record](#take-a-record). It refuses
 anything else when it reads the function, and so it refuses async functions and
 constraints of other libraries that it cannot check. It never ignores them.
 A result may have any other type, such as a record. Then only `hug.ensure` checks
 it. Hug calls the function itself and would skip a decorator that wraps it, so it
 refuses one above or below `hug.local`. Hug's own, such as `hug.require`, are fine.
+
+## Take a record
+
+```python
+@dataclass
+class Parcel:
+    weight: Annotated[int, hug.Range(ge=1)]
+    address: Address
+    express: bool = True
+
+
+def quote(parcel: Parcel) -> int: ...
+```
+
+Each public field is an input of its own, with its type, rule and default. A command
+takes `--parcel.weight 2`, HTTP and MCP take `{"parcel": {"weight": 2, ...}}`, and a form
+shows each field. Over HTTP a record alone is the whole body. Mistakes name the field,
+such as `parcel.weight`. `hug.require` and the ready-made rules can stand above
+`@dataclass`. Hug builds the record when every check has passed, so its own code never
+sees a wrong value. From Python, `hug.local(quote)` takes a `Parcel` and checks it as it
+is.
+
+The record itself has no default and cannot be optional, but a nested one may use
+`default_factory=Address`. Private fields stay out and need a default. A `datetime` in a
+record is local, without an offset. A list of records needs `hug[dev]`. A command that takes a
+record cannot be saved with `python -m hug save`. See [records](records.md) for the rest.
 
 ## Say what a call does
 
@@ -221,8 +248,8 @@ with hug.TestClient(api) as client:
 ```
 
 These answer exactly as they do with `hug[dev]`. Whatever needs hug-dev says so,
-such as `provide=`, `response_model=`, streams, uploads, async functions, records
-as input, `hug.auth`, the HTML page at `/docs` and the native server.
+such as `provide=`, `response_model=`, streams, uploads, async functions, lists
+of records as input, `hug.auth`, the HTML page at `/docs` and the native server.
 
 ## Offer functions as tools to AI clients
 
@@ -456,13 +483,14 @@ a command needs has moved.
 | Groups: names, groups inside groups, description, version, tags | CLI, HTTP, MCP | In the core |
 | Permission for a group or one entry, without knowing the caller | CLI, HTTP, MCP, terminal | In the core. Only True allows |
 | Public form of a result: records without private fields, dates, enums | HTTP, MCP | In the core |
-| Records as input, lists of records, files, streams | HTTP, MCP, terminal, storage | Designed, not moved. A result may be a record. An input may not, without hug-dev |
+| Records as input | CLI, HTTP, MCP, terminal | In the core |
+| Lists of records as input, files, streams | HTTP, MCP, terminal, storage | Designed, not moved |
 | Pages of results: `hug.Page` | HTTP, MCP, storage | In the core |
 | Headings, text, tables, images, links | CLI, HTTP, MCP, terminal | Designed, not moved. Plain data with a fallback in text. No layout |
 | Whether a call reads, changes or deletes, and needs confirmation: `hug.action` | CLI, HTTP, MCP, terminal | In the core, which refuses a call that nobody confirmed |
 | Permission that needs the request or the signed-in person | HTTP, MCP, terminal | hug-http gives `request`. hug-cli refuses a check that takes arguments |
 | Values the host supplies, such as the signed-in person | HTTP, MCP, terminal | Designed, not moved. Left out of the description of inputs |
-| Progress | CLI, MCP, terminal | Designed, not moved |
+| Progress: `hug.progress` | CLI, MCP, terminal, tasks | In the core |
 | Flags, sections, exit status | CLI only | Stays in hug-cli |
 | Routes, status codes, login, styling, storage | One interface | Stays out |
 

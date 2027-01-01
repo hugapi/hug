@@ -468,6 +468,7 @@ def invoke(plan, prepared, values, prog):
             return _watched(lambda: prepared.call(values, confirmed=bool(answer)))
         return prepared.call(values, confirmed=bool(answer))
     except InputError as error:
+        error = prepared.correct(error)
         if type(error) is not InputError or not _safe_message(error.message):
             raise
         named = {item["name"]: item for item in plan["items"]}
