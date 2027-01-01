@@ -190,8 +190,9 @@ class App:
         if operation is None:
             return self._reply(405, allow=", ".join(sorted(methods)).upper())
         media = JSON
+        vary = False
         try:
-            status, data, media = self._run(operation, request, path, query, body)
+            status, data, media, vary = self._run(operation, request, path, query, body)
         except _Refused as refused:
             status, data = refused.status, None
             if refused.errors is not None:
@@ -210,6 +211,8 @@ class App:
             traceback.print_exc(file=sys.stderr)
             status, data = 500, None
         status, fields, data = self._reply(status, data, media=media)
+        if vary:
+            fields.append(("vary", "Accept"))
         return status, fields, b"" if method == "head" else data
 
     @staticmethod
@@ -247,23 +250,24 @@ class App:
             raise _Refused(406)
         text = False
         human = None
+        vary = False
 
         def publish(result):
-            nonlocal text, human
+            nonlocal text, human, vary
+            vary = bool(
+                operation.human
+                and not operation.output
+                and (not operation.dynamic or operation.runtime_text(result))
+            )
             if (
                 not operation.output
                 and operation.dynamic
                 and operation.status not in EMPTY
                 and isinstance(result, _Content)
             ):
-                text = True
+                text = vary = True
                 return str(result)
-            if (
-                operation.human
-                and choice == "text/plain"
-                and not operation.output
-                and (not operation.dynamic or operation.runtime_text(result))
-            ):
+            if vary and choice == "text/plain":
                 text = True
                 human = operation.human(result)
                 if not operation.prepared.description["guarantees"]:
@@ -300,12 +304,13 @@ class App:
                 operation.status,
                 shown.encode(),
                 ("content-type", "text/plain; charset=utf-8"),
+                vary,
             )
         if operation.status in EMPTY:
             if shown is not None:
                 raise TypeError(f"Return None with status {operation.status}.")
-            return operation.status, None, JSON
-        return operation.status, _encoded(shown), JSON
+            return operation.status, None, JSON, False
+        return operation.status, _encoded(shown), JSON, vary
 
     @staticmethod
     def _permit(operation, request):

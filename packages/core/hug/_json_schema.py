@@ -109,6 +109,9 @@ def _result(hint, around, converters, semantic):
     """The public shape of a result, which is what the caller gets to see."""
     from ._meaning import _Content, _Image
 
+    if hint is None:
+        hint = type(None)
+
     def result(part, parents):
         return _result(part, parents, converters, semantic)
 

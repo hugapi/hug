@@ -14,7 +14,6 @@ from hug._formats import (
     text_overrides,
 )
 from hug._json_schema import result
-from hug._public import is_dictionary
 
 http_choice = ContextVar("http_choice", default=None)
 mcp_text = ContextVar("mcp_text", default=None)
@@ -23,6 +22,8 @@ mcp_text = ContextVar("mcp_text", default=None)
 def choices_for(fn, hint, binding, to, host, include=None, explicit=False):
     if (
         not fn
+        or host == "http"
+        and getattr(binding, "status", None) in (204, 205, 304)
         or include is not None
         or getattr(binding, "include", None) is not None
         or getattr(binding, "response_model", None) is not None
@@ -44,8 +45,8 @@ def choices_for(fn, hint, binding, to, host, include=None, explicit=False):
     if (
         host == "mcp"
         and to == "json"
-        and is_dictionary(hint)
-        and applies(hint, text_overrides(fn, groups), False)
+        and (labels := text_overrides(fn, groups))
+        and applies(hint, labels, False)
     ):
         return choices
     if applies(hint, choices, semantic):
