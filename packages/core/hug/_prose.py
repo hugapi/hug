@@ -64,3 +64,28 @@ def without_help(hint):
         if len(rest) != len(marks):
             return Annotated[base, *rest] if rest else base
     return hint
+
+
+def cli_summary(doc, names=None):
+    """Omit simple trailing sections whose values appear on the help lines."""
+    lines = doc.splitlines()
+    end = len(lines)
+    if (
+        lines.count("Returns:") == 1
+        and lines.index("Returns:") == end - 2
+        and clean(lines[-1])
+        and not lines[-1].strip().endswith(":")
+    ):
+        end -= 2
+    if names is not None and lines.count("Args:") == 1 and lines.index("Args:") < end:
+        names = set(names)
+        start = lines.index("Args:")
+        args = "\n".join(lines[start + 1 : end]).rstrip().splitlines()
+        for line in args:
+            key, _, value = line.strip().partition(": ")
+            if key not in names or not clean(value):
+                return doc
+            names.remove(key)
+        if args:
+            end = start
+    return "\n".join(lines[:end]).rstrip()

@@ -286,9 +286,15 @@ class Command:
         if given:
             raise TypeError(f"Unknown parameters: {', '.join(given)}")
         first = described["inputs"][0]["name"] if described["inputs"] else None
+        from hug._prose import cli_summary
+
         plan = {
             "plan": _launch.PLAN,
-            "description": described["text"] if description is None else description,
+            "description": cli_summary(
+                described["text"], (field["name"] for field in described["inputs"])
+            )
+            if description is None
+            else description,
             "usage": usage if usage is None or isinstance(usage, str) else list(usage),
             "version": version,
             "abbreviate": abbreviate,

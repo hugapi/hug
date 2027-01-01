@@ -95,6 +95,53 @@ class Prose(unittest.TestCase):
             hug.prepare(count).call({"units": 0})
         self.assertEqual(count(units=0), 0)
 
+    @unittest.skipUnless(find_spec("_hug_cli"), "needs hug-cli")
+    def test_help_shows_only_selected_descriptions(self):
+        def quote(weight: Annotated[float, "Packed mass."], units: int) -> Price:
+            """Calculate.
+
+            Args:
+                weight: old weight
+                units: Parcel count.
+            Returns:
+                old price
+            """
+            raise AssertionError("Never invoke for help")
+
+        outputs = [hug.Command(quote).format_help("quote")]
+        if hug._dev is not None:
+            app = hug.CLI()
+            app.cli()(quote)
+            outputs.append(hug.CliRunner(app).invoke(["quote", "--help"]).stdout)
+        for text in outputs:
+            self.assertNotIn("old", text)
+            for value in ("Calculate.", "Packed mass.", "Parcel count.", "Coût en €."):
+                self.assertEqual(text.count(value), 1, text)
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs hug-http")
+    def test_list_item_alias(self):
+        def print_labels(labels: list[Label]) -> int:
+            raise AssertionError("Never invoke for inspection")
+
+        field = hug.describe(print_labels)["inputs"][0]
+        self.assertEqual(field["item_help"], "Étiquette.")
+        if hug._dev is not None:
+            import inspect
+
+            from hug import _worker
+
+            plan = _worker._handler(
+                print_labels, inspect.signature(print_labels), "ui", None, None
+            )
+            self.assertEqual(plan[3][0][:2], ("labels", "strings"))
+        group = hug.Group()
+        group.get("/labels")(print_labels)
+        op = group.openapi()["paths"]["/labels"]["get"]
+        schema = op["parameters"][0]["schema"]
+        self.assertEqual(schema["items"]["type"], "string")
+        self.assertEqual(schema["items"]["description"], "Étiquette.")
+        self.assertNotIn("description", schema)
+
     @unittest.skipUnless(find_spec("_hug_http"), "needs hug-http")
     def test_nested_schemas(self):
         group = hug.Group()

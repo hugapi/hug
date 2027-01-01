@@ -7,7 +7,7 @@ words, checks invalid weight and protects selected results. The
 [source tests](crates/hug-source/tests/prose.rs) also exercise compatible
 stubs and ambiguous metadata without imports. Linux qualification covered
 858 workspace Rust tests and seven Studio preview tests. Standalone core
-measured 51,758 bytes. Physical clients and other platforms remain untested.
+measured 52,006 bytes. Physical clients and other platforms remain untested.
 
 **Shared core, Stage 0.** The [evidence](research/shared-core.md) for
 [one core shared by every interface](SHARED_CORE_GOAL.md) is complete on

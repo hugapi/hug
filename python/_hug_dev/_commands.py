@@ -2240,6 +2240,10 @@ def _help(
     version = entry.command_version
     if entry.command_help is not None:
         doc = entry.command_help
+    else:
+        from hug._prose import cli_summary
+
+        doc = cli_summary(doc)
     doc, descriptions = _argument_help(doc.partition("\f")[0].rstrip(), fields)
     doc, epilog = _help_prose(
         doc, entry.command_epilog, markup, width, entry.command_reflow

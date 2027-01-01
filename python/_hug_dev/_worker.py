@@ -168,6 +168,7 @@ def _fields(
     codec_context=None,
     field_path=None,
     descriptions=None,
+    item_descriptions=None,
     http=False,
 ):
     from functools import partial
@@ -224,7 +225,10 @@ def _fields(
                 annotation,
                 name,
                 partial(
-                    _fields, codec_context=codec_context, descriptions=descriptions
+                    _fields,
+                    codec_context=codec_context,
+                    descriptions=descriptions,
+                    item_descriptions=item_descriptions,
                 ),
                 converters,
                 records,
@@ -268,6 +272,14 @@ def _fields(
                 nullable = True
                 if param.default is None:
                     param = param.replace(default=empty)
+        if get_origin(annotation) is list and len(get_args(annotation)) == 1:
+            (item,) = get_args(annotation)
+            bare = without_help(item)
+            if bare is not item:
+                text = help_text(item, key)
+                if item_descriptions is not None and text and not _hide_default(key):
+                    item_descriptions[key] = text
+                annotation = list[bare]
         wrapped = isinstance(annotation, MarshmallowInputSchema)
         if wrapped and records is not None:
             annotation = annotation.schema
@@ -1254,7 +1266,10 @@ def _application(
         if action == "command" and binding is None:
             native_action = "run-module"
         if args == ["--help"]:
+            from hug._prose import cli_summary
+
             handler, label, doc, fields = plan
+            doc = cli_summary(doc, (field[0] for field in fields))
             lines = [
                 f"{key}: {text}"
                 for key, text in getattr(fields, "descriptions", {}).items()
@@ -1983,6 +1998,7 @@ def _adapter(
 
     fallback = sections(_command_doc(function))
     descriptions = {}
+    item_descriptions = {}
     result_help = help_text(signature.return_annotation) or fallback.get("return")
     for field in _fields(
         signature,
@@ -1990,6 +2006,7 @@ def _adapter(
         converters,
         records,
         descriptions=descriptions,
+        item_descriptions=item_descriptions,
         patch=bool(binding and binding.kind == "patch"),
         cli=action == "command",
         object_defaults=object_defaults,
@@ -2169,14 +2186,17 @@ def _adapter(
         if (schema := getattr(converter, "__hug_schema__", None))
     }
     formats.update(filter_formats)
+    # Commands parse Args in _argument_help, including explicit {default} opt-ins.
+    argument_docs = {} if action == "command" else fallback
     descriptions = {
         key: text
         for key, *_ in fields
         if not _hide_default(key)
-        and (text := descriptions.get(key) or fallback.get(key))
+        and (text := descriptions.get(key) or argument_docs.get(key))
     }
     if (
         descriptions
+        or item_descriptions
         or result_help
         or references
         or checks
@@ -2189,6 +2209,7 @@ def _adapter(
     ):
         fields = InputFields(fields, references, checks)
         fields.descriptions = descriptions
+        fields.item_descriptions = item_descriptions
         fields.result_help = result_help
         fields.form_only = form_only
         fields.strict_sources = sorted(strict_sources)
@@ -2569,17 +2590,19 @@ def describe_formats(fields, properties):
     formats = dict(getattr(fields, "formats", {}))
     for key, text in getattr(fields, "descriptions", {}).items():
         formats[key] = {"description": text, **formats.get(key, {})}
-    for path, schema in formats.items():
-        if path in properties:  # Query parameters keep their full dotted names.
-            properties[path].update(schema)
-            continue
-        node = {"properties": properties}
-        for part in path.split("."):
-            node = node.get("items", node).get("properties", {}).get(part)
-            if node is None:
-                break
-        else:
-            node.update(schema)
+    items = getattr(fields, "item_descriptions", {})
+    for path in formats.keys() | items.keys():
+        node = properties.get(path)  # Query parameters keep their full dotted names.
+        if node is None:
+            node = {"properties": properties}
+            for part in path.split("."):
+                node = node.get("items", node).get("properties", {}).get(part)
+                if node is None:
+                    break
+        if node is not None:
+            node.update(formats.get(path, {}))
+            if path in items and isinstance(node.get("items"), dict):
+                node["items"]["description"] = items[path]
 
 
 if __name__ == "__main__":

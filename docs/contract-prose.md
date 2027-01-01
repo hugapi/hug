@@ -32,7 +32,7 @@ class Address:
     _zone: str = "local"
 ```
 
-Keep the description on the list for a list label. In a result schema
+Keep the description on the list for a list label. In input and result schemas
 `list[PostalCode]` describes each item. Record inputs expand to public
 leaves such as `address.code`. The constructor and its private defaults
 stay in Python. The return annotation still determines which values fit.
