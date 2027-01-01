@@ -24,7 +24,7 @@ def offer(function):
     if find_spec("mcp") is None:
         from hug._registry import protected
 
-        if protected(function):
+        if protected(function) or hasattr(function, "__hug_provider_inputs__"):
             raise ValueError("cannot preserve binding policy")
         return []
     app = hug.MCP("tools")
@@ -127,12 +127,17 @@ class StrictChecks(unittest.TestCase):
         def by_call(function):
             hug.managed(requires=no)(function)
 
-        for guard in (by_call, hug.cli(requires=no), hug.get("/own", requires=no)):
+        for guard in (
+            by_call,
+            hug.managed(requires=no),
+            hug.cli(requires=no),
+            hug.get("/own", requires=no),
+        ):
 
             def show() -> str:
                 self.fail("called without its own check")
 
-            guard(show)
+            show = guard(show) or show
             group = hug.Group()
             group.cli("show")(show)
             group.get("/show")(show)
@@ -149,7 +154,7 @@ class StrictChecks(unittest.TestCase):
                 self.assertEqual(client.get("/show").status_code, 403)
                 self.assertEqual(client.post("/show").status_code, 403)
             for call in (
-                hug.managed()(show),
+                lambda show=show: hug.managed()(show)(),
                 functools.partial(hug.call, show),
                 lambda show=show: hug.local(show)(),
                 lambda show=show: hug.Command(show).invoke([]),
@@ -165,22 +170,80 @@ class StrictChecks(unittest.TestCase):
         async with hug.MCPClient(app) as client:
             await client.call_tool(function.__name__, {})
 
-    def test_a_table_refuses_a_reader_with_a_check(self):
-        module = ModuleType("guarded_table")
+    def test_a_wrapper_keeps_what_the_check_declares(self):
+        check = hug.auth.bearer(lambda token: token == "ok")
 
+        @hug.managed(requires=check)
+        def show() -> str:
+            return "shown"
+
+        @functools.wraps(show)
+        def wrapped() -> str:
+            return show()
+
+        group = hug.Group()
+        group.get("/show")(wrapped)
+        found = group.openapi()["paths"]["/show"]["get"]
+        self.assertTrue(found["security"])
+        self.assertIn("401", found["responses"])
+
+        @functools.wraps(hug.managed(requires=lambda: "denied")(lambda: "shown"))
+        def loose() -> str:
+            self.fail("called after an answer that is not True")
+
+        group = hug.Group()
+        group.get("/loose")(loose)
+        with hug.TestClient(group) as client:
+            self.assertEqual(client.get("/loose").status_code, 403)
+
+    def test_a_table_refuses_a_reader_with_a_check(self):
         def rows() -> list[Parcel]:
             self.fail("read without its own check")
 
-        hug.managed(requires=lambda: False)(rows)
-        module.hug, module.rows = hug, rows
-        source = "@hug.page('/')\ndef home():\n    return hug.table(rows)\n"
-        exec(source, vars(module))  # noqa: S102
-        with (
-            redirect_stderr(io.StringIO()) as error,
-            hug.TestClient(module) as client,
-        ):
-            self.assertEqual(client.get("/").status_code, 500)
-        self.assertIn("a table cannot ask the check", error.getvalue())
+        guard = hug.managed(requires=lambda: [Parcel(1.0)])
+        for reader in (guard(rows), rows):  # The decorated one and the function.
+            module = ModuleType("guarded_table")
+            module.hug, module.rows = hug, reader
+            source = "@hug.page('/')\ndef home():\n    return hug.table(rows)\n"
+            exec(source, vars(module))  # noqa: S102
+            with (
+                redirect_stderr(io.StringIO()) as error,
+                hug.TestClient(module) as client,
+            ):
+                self.assertEqual(client.get("/").status_code, 500)
+            self.assertIn("a table cannot ask the check", error.getvalue())
+
+    def test_a_check_without_a_place_registers_nothing(self):
+        class Slotted:
+            __slots__ = ()
+            __name__ = "slotted"
+
+            def __call__(self) -> str:
+                return "LEAK"
+
+        module = ModuleType("slotted")
+        module.hug, module.function = hug, Slotted()
+        with self.assertRaisesRegex(TypeError, "give it to a group"):
+            exec("hug.get('/x', requires=bool)(function)", vars(module))  # noqa: S102
+        self.assertFalse(vars(module).get("__hug_bindings__"))
+
+    def test_providers_reach_a_group_that_is_filled_later(self):
+        for late in (False, True):
+
+            def show(*, _actor: str = "nobody") -> str:
+                return _actor
+
+            inner = hug.Group("inner")
+            outer = hug.Group(provide={"_actor": lambda: "somebody"})
+            if late:
+                outer.include(inner)
+            inner.get("/show")(show)
+            if not late:
+                outer.include(inner)
+            with self.subTest(late=late):
+                self.assertRaisesRegex(ValueError, "binding policy", offer, show)
+                with self.assertRaises(PermissionError):
+                    hug.call(show, _actor="forged")
 
     def test_entries_show_every_check(self):
         outer, inner = hug.Group(requires=lambda: True), hug.Group("inner")
@@ -263,6 +326,8 @@ class StrictChecks(unittest.TestCase):
             ),
             "g = hug.Group(requires=no)\ng.add('other', 's', hug.local(secret))",
             "g = hug.CLI(default=secret, callback=no)",
+            "g = hug.Group()\ng.include(hug.CLI('i', default=secret, callback=no))",
+            "g = hug.Group(requires=no)\ng.add('other', 's', secret)\nm = g.main\ndel g",
             "g = hug.CLI()\ng.add('other', 's', secret)\ng.callback(no)",
         ]
         hug_command = Path(sys.executable).with_name(

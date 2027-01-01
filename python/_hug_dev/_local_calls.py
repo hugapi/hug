@@ -537,6 +537,8 @@ def managed(
 
         if requires is not None:
             add_checks(fn, hooks(requires))
+        if checks := function_checks(fn):
+            wrapper.__hug_checks__ = checks  # For whatever wraps this again.
         wrapper.__hug_local__ = fn
         wrapper.__hug_local_binding__ = mapping, options["directives"]
         wrapper.raw = fn

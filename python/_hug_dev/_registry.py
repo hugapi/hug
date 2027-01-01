@@ -995,6 +995,18 @@ def _register(
                     raise TypeError(
                         "Use a Python function for a CLI policy on a callable without weak reference support."
                     ) from None
+            if checks:
+                # Without a group the check is the function's own, on every
+                # interface. In a group it belongs to the entry. Nothing is
+                # registered when the function has no room for it.
+                from ._local_calls import add_checks
+
+                try:
+                    add_checks(function, checks)
+                except AttributeError:
+                    raise TypeError(
+                        "Use a Python function for a check, or give it to a group."
+                    ) from None
             _extend(namespace, entries)
             if remember:
                 _declared_cli[id(target)] = target
@@ -1014,12 +1026,6 @@ def _register(
             function.__hug_protected__ = True
         if annotations:
             target.__hug_http_args__ = MappingProxyType(shared)
-        if checks and group is None:
-            # Without a group the check is the function's own, on every
-            # interface. In a group it belongs to the entry.
-            from ._local_calls import add_checks
-
-            add_checks(function, checks)
         if group is None and providers:
             _remember_providers(function, providers)
         return original
@@ -1775,6 +1781,11 @@ def _append(group, entries, place):
         raise
     group._flat_size = group._size()
     _mark(additions)
+    for outer in _outward(group):
+        if outer.provide:
+            for registered in additions:
+                if registered.http:
+                    _remember_providers(registered.function, outer.provide)
     return additions
 
 
@@ -1811,7 +1822,17 @@ def runs_alone(module, function):
         for item in declarations(module)
     ):
         return False
-    groups = [value for value in vars(module).values() if isinstance(value, Group)]
+    groups, known = [], set()
+    todo = [  # Also main = group.main.
+        value.__self__ if inspect.ismethod(value) else value
+        for value in vars(module).values()
+    ]
+    while todo:
+        group = todo.pop()
+        if isinstance(group, Group) and id(group) not in known:
+            known.add(id(group))
+            groups.append(group)
+            todo.extend(i.group for i in group._items if isinstance(i, Inclusion))
     for group in groups:
         around = (group, *_outward(group))
         guarded = any(_has_policy(outer) for outer in around)

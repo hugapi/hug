@@ -296,6 +296,7 @@ class Command:
             "describes": described,
             "stamp": self.stamp(),
         }
+        _launch.check_defaults(plan, prepared.defaults)
         self._built = prepared, plan
 
     @staticmethod
@@ -348,10 +349,6 @@ class Command:
             if any(type(choice) is not types for choice in marker.choices):
                 raise TypeError(f"{name}: choices must match the type.")
             item["choices"] = list(marker.choices)
-            held = field.get("default")
-            for value in held if type(held) is list else (held,):
-                if value is not None and value not in marker.choices:
-                    raise ValueError(f"{name}: the default must be one of the choices.")
         for value in (*marker.choices, marker.implicit):
             if type(value) is int and abs(value) >= 10**MAX_DIGITS:
                 raise ValueError(f"{name}: use shorter integers.")

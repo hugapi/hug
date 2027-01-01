@@ -748,6 +748,8 @@ main = hug.Command(work.go, options=Quiet(x=hug.Option(choices={})), result="pri
             ("float", "1.0", "10**400"),
             ("Annotated[int, hug.Range(ge=1)]", "2", "0"),
             ("Literal['a', 'b']", "'a'", "'c'"),
+            ("Annotated[str, hug.Option(choices=('a', 'b'))]", "'a'", "'c'"),
+            ("Annotated[int, hug.Option(choices=(1, 2))]", "1", "True"),
         ):
             go = f"def go(*, pin: {hint} = {{}}): return repr(pin)\n"
             path.write_text(head + go.format(good) + last)

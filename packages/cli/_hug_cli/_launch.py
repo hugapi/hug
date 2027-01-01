@@ -534,11 +534,28 @@ def run_saved(
     return int(command._run(plan, prepared, values, prog, permit))
 
 
+def check_defaults(plan, defaults):
+    """Hold each default to the choices of its option. The core knows no options."""
+    for item in plan["items"]:
+        held = defaults.get(item["name"])
+        if held is None or not item.get("choices"):
+            continue
+        known = [(type(choice), choice) for choice in item["choices"]]
+        for value in held if type(held) in (list, tuple) else (held,):
+            plain = type(value) in (bool, int, float, str)  # Not a marker.
+            if plain and (type(value), value) not in known:
+                raise ValueError(
+                    f"{item['name']}: the default must be one of the choices."
+                )
+
+
 def _fitted(plan, command):
     """The live function with the saved description, or nothing if they differ."""
     try:
         if command is not None and command.stamp() == plan["stamp"]:
-            return Prepared(command.handler, plan["describes"])
+            prepared = Prepared(command.handler, plan["describes"])
+            check_defaults(plan, prepared.defaults)
+            return prepared
     except Exception:  # noqa: BLE001 - the live command says what is wrong
         return None
     return None

@@ -101,6 +101,8 @@ every interface. A check takes no arguments and returns True to allow the call.
 With hug-dev it may also name `request`, `response`, `context` or `module`.
 Anything else refuses it, including an error or a forgotten `return`. Outer
 checks run first, after the words are read and before any rule or the function.
+With hug-dev a command runs each `callback=` before the checks, since it is setup
+that they may need. Keep effects that need permission out of it.
 Help asks nobody. `group.cli(requires=...)` and, with hug-dev,
 `group.get(requires=...)` add a check for that one entry.
 

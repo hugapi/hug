@@ -114,6 +114,8 @@ absent without it.
 - Numbers inside a Pydantic model, a `dict[str, float]` or a nested list may be NaN
   or infinite, also as JSON text. Pydantic's own rules apply there.
 - `hug.call` and `hug.managed` do not check a default, so it can be NaN.
+- hug-dev runs a command's `callback=` before the checks of its groups. This is
+  older than the stage and now documented.
 - Passing a function itself to `hug.CliRunner` or `hug run` only looks for groups in
   the function's own module. A group elsewhere is not seen.
 - Providers, `security=`, `response_model=` and similar settings of one binding still
@@ -205,6 +207,13 @@ had found more, because marks on functions stood in for a rule. The maintainer
 chose the rule: a check belongs to the group. The marks are gone. A probe of each
 interface then found that `hug.table` never asked a function's own check. It
 refuses such a reader now.
+
+A sixth review found that no interface skips the check, callback or finish of a
+group. It did not sign off, for three edges that are fixed and have tests: what
+`@hug.managed(requires=)` returns did not show its check to a table or to another
+wrapper, a default outside `hug.Option(choices=)` passed in a saved command or
+under a sensitive name, and a group that was filled after another one with
+`provide=` included it did not mark its functions.
 
 ## Reproduce
 
