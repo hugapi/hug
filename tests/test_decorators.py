@@ -2031,3 +2031,12 @@ def test_static_external_symlinks(hug_api, tmp_path):
 
     for url in ("/static/", "/static/index.html"):
         assert hug.test.get(hug_api, url).status.startswith("404")
+
+
+@pytest.mark.parametrize("default", (0, False, ""))
+def test_cli_multiple_preserves_scalar_default(default):
+    @hug.cli()
+    def values(items: hug.types.multiple = default):
+        return {"items": items}
+
+    assert hug.test.cli(values) == {"items": [default]}

@@ -646,8 +646,10 @@ class CLI(Interface):
         for field, type_handler in self.reaffirm_types.items():
             if field in pass_to_function:
                 value = pass_to_function[field]
-                if not value and (
-                    type_handler in (list, tuple) or isinstance(type_handler, types.Multiple)
+                if type_handler in (list, tuple) and not value:
+                    value = []
+                elif isinstance(type_handler, types.Multiple) and (
+                    value is None or (isinstance(value, tuple) and not value)
                 ):
                     value = []
                 pass_to_function[field] = self.initialize_handler(
