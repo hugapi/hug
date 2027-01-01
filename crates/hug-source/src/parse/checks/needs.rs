@@ -31,9 +31,9 @@ progress progressbar prompt prompts provider put pwa redirect refresh reqresp_mi
 request_middleware response_middleware route row run schedule sink site startup static \
 store stream style surface table test text tui type types ui use version_diff web";
 const GROUP_CLI: &str = "cli complete main";
-const GROUP_DEV: &str =
-    "delete get head lifespan openapi options patch post put route stream";
-const GROUP_SETTINGS: &str = "auto_head callback cli_help cli_result cli_stdout completion docs docs_url epilog \
+const GROUP_DEV: &str = "delete get head lifespan openapi options patch post put route stream";
+const GROUP_SETTINGS: &str =
+    "auto_head callback cli_help cli_result cli_stdout completion docs docs_url epilog \
 finish markup max_body_size not_found openapi_extra openapi_url prefix provide \
 redoc_url reflow require_command root schemas suggest_commands title \
 validation_status webhooks";
@@ -281,7 +281,10 @@ impl Declared {
         let dynamic = project.get("dynamic").and_then(|d| d.as_array());
         let computed = dynamic.is_some_and(|names| {
             names.iter().any(|name| {
-                matches!(name.as_str(), Some("dependencies" | "optional-dependencies"))
+                matches!(
+                    name.as_str(),
+                    Some("dependencies" | "optional-dependencies")
+                )
             })
         });
         // The packages of Hug are what an application would declare.

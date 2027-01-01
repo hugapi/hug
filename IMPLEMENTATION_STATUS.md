@@ -14,11 +14,18 @@ Python, with Rust for reading source and serving HTTP.
 `hug` and an 18 KB `hug-cli`, both Python only. The [guide](docs/shared-core.md)
 covers them and the [evidence](research/shared-core-stage-1.md) records each
 gate. Every gate is met on Linux x86-64 with CPython 3.12. Other platforms,
-CPython 3.13 and the new CI step have not run. Today's full package and the
-older runtime packages are unchanged and keep their own copies. Nothing is
-published. An independent review found faults that are fixed since. The core
-has `hug.Group`, with permission that every interface enforces. Stage 2
-waits for the maintainer.
+CPython 3.13 and the new CI step have not run. Nothing is published. An
+independent review found faults that are fixed since. The core has `hug.Group`,
+with permission that every interface enforces.
+
+**Shared core, Stage 2.** Today's full package is now `hug-dev`. It uses the
+core and hug-cli and keeps no copy of what they have, so each name has one
+owner. `hug check` reports an interface that a project uses and does not list.
+The [evidence](research/shared-core-stage-2.md) covers the suites, offline
+installs, the examples with only what they declare, and the way from Hug 2.7 and
+back. All of it is from Linux x86-64. Nobody has reviewed this stage. The older
+hug-core, hug-http, hug-mcp and hug-tui builds stay until Stage 3, which waits
+for the maintainer.
 
 **Standalone runtimes (HOPE 306, 309, 321, 336).** The [local runtime
 guide](docs/standalone-runtimes.md) describes five Python distributions

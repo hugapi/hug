@@ -2,9 +2,11 @@
 
 `hug` says what a Python function means. An interface such as `hug-cli` offers
 the function to someone. An application installs the core and the interfaces it
-ships, and nothing else. This describes Stage 1 of `SHARED_CORE_GOAL.md`. The
-packages are in `packages/` and are not published. Today's full package keeps
-its own copies until Stage 2.
+ships, and nothing else. `hug-dev` is the full toolkit: HTTP, MCP, terminal and
+web interfaces, storage and the `hug` command. It builds on the same two
+packages and adds to them, so `hug.Group` or `hug.InputError` is one class
+whatever is installed. This describes Stages 1 and 2 of `SHARED_CORE_GOAL.md`.
+Nothing is published.
 
 ## Write a function once
 
@@ -111,6 +113,56 @@ hug-dev uses the same class. It adds `get`, `post`, `route`, `stream`, `openapi`
 and `lifespan`, and settings such as `prefix=`. An application that needs only
 hug-cli starts the same way with hug-dev installed. One that uses what only
 hug-dev has, such as `callback=`, gets the runner of hug-dev.
+
+## Say what you ship
+
+List the interface in your dependencies, and nothing you do not use:
+
+| You use | Dependency |
+| --- | --- |
+| Rules, examples, `hug.local` | `hug` |
+| `hug.Command`, `group.cli`, `group.main` | `hug[cli]` |
+| Anything else, such as `hug.get`, `hug.store` or `hug.ui` | `hug[dev]` |
+| `hug.mcp`, `hug.MCP` | `hug[mcp]` |
+
+Your own environment has everything, so a missing entry shows only at a user.
+`hug check app.py` finds it. It compares the names a file uses with its script
+metadata or the nearest `pyproject.toml`, and never imports the file:
+
+```text
+app.py:3:8-3:19  HUG-NEED-001 unresolved
+  hug.Command needs hug[cli], which pyproject.toml does not list.
+  Add "hug[cli]" to the dependencies.
+```
+
+It counts optional dependencies and dependency groups as listed. Use inside
+`try: ... except ImportError` is a choice, and so it says nothing. Without a
+`[project]` table there is nothing to compare. A finding is unresolved and not
+an error, because another dependency may bring the interface. `--strict` makes
+it fail. The example in `examples/packing` ships with `hug[cli]` alone.
+
+## Come from Hug 2.7
+
+```sh
+python -m pip install --upgrade "hug[dev]"
+```
+
+Ask for `hug[dev]`. Plain `pip install --upgrade hug` installs the core alone.
+The `hug` command is then gone, and `hug.get` says what to install. To return,
+run `pip uninstall hug-dev hug-cli` before you install 2.7. They would otherwise
+stay behind and share the `hug` command with it.
+
+What changes for a 2.7 application:
+
+- `@hug.local()` is now `@hug.managed()`. Plain `hug.local` raises on a wrong
+  input and converts nothing.
+- A `requires=` check must return `True`. One that returned nothing let the call
+  through in 2.7.
+- A whole number that a `float` cannot hold exactly is refused and not rounded.
+- `hug` no longer passes on the names of falcon, such as `hug.HTTP_400`. Use
+  falcon, or the plain number.
+
+[Managed calls](managed.md) lists what else carries over.
 
 ## Write another interface
 

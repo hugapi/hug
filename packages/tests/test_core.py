@@ -54,6 +54,19 @@ class Local(unittest.TestCase):
 
         self.book = book
 
+    def test_every_python_reads_the_same_times(self):
+        def meet(*, at: time, until: datetime) -> str:
+            return f"{at} {until}"
+
+        call = hug.prepare(meet).call
+        noon = {"at": "12:00", "until": "2027-01-31T12:00"}
+        self.assertEqual(call(noon, "text"), "12:00:00 2027-01-31 12:00:00")
+        # Python 3.14 alone reads 24:00, as the start of the same or the next day.
+        for wrong in ({"at": "24:00"}, {"until": "2027-01-31T24:00"}):
+            for source in ("text", "json"):
+                with self.subTest(wrong=wrong, source=source):
+                    self.assertRaises(hug.InputError, call, noon | wrong, source)
+
     def test_ordinary_calls(self):
         self.assertEqual(self.book("Ada"), "Ada 2")
         self.assertEqual(self.book("Ada", 3, note="!"), "Ada 3!")

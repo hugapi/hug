@@ -1,6 +1,6 @@
 --- a/all/HOPE-321--Native-Packaging-and-Distribution.md
 +++ b/all/HOPE-321--Native-Packaging-and-Distribution.md
-@@ -58,3 +58,31 @@
+@@ -58,3 +58,37 @@
  ## [First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)
  
  Test terminal-only installation and compatibility independently of desktop binaries and display services.
@@ -28,6 +28,12 @@
 +importing the application. The saved plan must match the live function, and a
 +check in continuous integration must fail when it does not. Never skip a rule
 +because a plan is out of date.
++
++Each name has one owner, so an error, a group or a rule is the same class
++whatever is installed. Permission belongs to the core. A check permits a call
++only by returning True, on every interface. A value is never rounded or cut to
++fit its type without an error. Report an interface that a project uses and does
++not declare, without importing the project.
 +
 +This changes the combined platform wheel of this proposal into `hug-dev`, and
 +replaces the separate import roots of the earlier runtime amendment. Report

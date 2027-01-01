@@ -161,6 +161,7 @@ def _clock(text, decimals=3):
     second, dot, part = rest.partition(".")
     return (
         _digits(hour, 2)
+        and hour < "24"  # Python 3.14 reads 24:00 as the start of a day.
         and _digits(minute, 2)
         and (not seconds or _digits(second, 2))
         and (not dot or _digits(part, *range(1, decimals + 1)))
@@ -180,10 +181,8 @@ def _offset(clock):
     if clock.endswith("Z"):
         return clock[:-1], "+00:00"
     at = len(clock) - 6
-    if at > 0 and clock[at] in "+-" and _clock(clock[at + 1 :]):
-        hour, minute = clock[at + 1 : at + 3], clock[at + 4 :]
-        if hour < "24" and minute < "60":
-            return clock[:at], clock[at:]
+    if at > 0 and clock[at] in "+-" and _clock(clock[at + 1 :]) and clock[-2:] < "60":
+        return clock[:at], clock[at:]
     return clock, ""
 
 
