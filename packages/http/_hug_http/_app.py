@@ -34,8 +34,8 @@ SHAPE = (
 class Request:
     """What a check may ask about a call. It has the headers and not the body.
 
-    repeated names the headers that stand twice. Nobody can tell which one a proxy
-    acted on, so a call that is checked may have none.
+    Combine Accept lines in order. For other repeated headers, a checked call
+    cannot know which value a proxy acted on and refuses the request.
     """
 
     def __init__(self, method, path, headers):
@@ -43,6 +43,11 @@ class Request:
         self.repeated = {name for name in names if names.count(name) > 1}
         self.method, self.path = method, path
         self.headers = {name.lower(): value for name, value in headers}
+        if "accept" in self.repeated:
+            self.headers["accept"] = ", ".join(
+                value for name, value in headers if name.lower() == "accept"
+            )
+            self.repeated.remove("accept")
         self.context, self.env = {}, {}
 
     def get_header(self, name, default=None):
@@ -227,7 +232,9 @@ class App:
             raise _Refused(428, [issue])
         values, places = self._collect(operation, path, query, given)
         checked = self._check(operation, values, places)
-        accept = request.get_header("accept", "*/*")
+        accept = (
+            "*/*" if operation.status in EMPTY else request.get_header("accept", "*/*")
+        )
         offered = [] if operation.output else ["application/json"]
         if operation.human or operation.output or operation.hint is Any:
             offered.append("text/plain")

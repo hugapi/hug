@@ -7,7 +7,7 @@ from dataclasses import is_dataclass
 from decimal import Decimal
 from types import SimpleNamespace
 
-from ._meaning import _Content, _Image
+from ._meaning import Page, _Content, _Image
 from ._public import ConversionError, _any, _build, _wrong, dictionary_fields, fields
 
 _F = typing.TypeVar("_F", bound=Callable[..., typing.Any])
@@ -217,7 +217,7 @@ def present(
 
 
 def applies(hint, choices, semantic, parents=()):
-    if hint is typing.Any or hint is inspect.Signature.empty:
+    if hint in (typing.Any, inspect.Signature.empty, list, tuple, set, dict, Page):
         return bool(choices)
     if isinstance(hint, type):
         if (

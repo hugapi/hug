@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from email.message import Message
 from urllib.parse import urlencode
 
+from ._projection import planning
+
 _MISSING = object()
 
 
@@ -124,6 +126,7 @@ def _preflight(app, request, operation, content):
     return response
 
 
+@planning()
 def _routes(app, bridge, version_inputs=None):
     from . import _worker
     from ._registry import bindings

@@ -104,3 +104,18 @@ process, 12.89 ms with import hug, 40.04 ms with Command access, 59.33 ms
 with output_format access and 63.09 ms for loading and presenting the invoice.
 These local timings include interpreter startup. The saved command import
 regression test passed.
+
+## Collection and negotiation re-review
+
+The next independent review of ef0345484 found that bare pages bypassed
+public item conversion and the full host skipped converters inside bare
+collections. Both now use the dynamic plan. Sets whose item projection can
+collapse distinct values retain both entries without promising uniqueness
+in their JSON schema.
+
+Standalone HTTP joins repeated Accept fields in wire order before selection
+and ignores malformed quality on a bodyless response, as the native host
+does. Full TestClient route and OpenAPI preparation share the public field
+cache so one public annotation is evaluated once per plan. The expanded
+formatter suite has 30 cases. The follow-up wheels measure 55,265 bytes
+for core, 21,757 for HTTP and 15,159,424 for the Linux development host.
