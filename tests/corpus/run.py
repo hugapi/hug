@@ -36,12 +36,15 @@ NEEDS = {
 def installed():
     """Full Hug supplies five adapters. MCP also needs its optional SDK.
 
-    Full Hug and the shared core are both named hug, so one is installed.
+    Until hug-dev uses the shared classes itself, its own ones hide them.
     """
     found = []
+    replaced = find_spec("_hug_dev") and __import__("_hug_dev").REPLACES
     for name in ADAPTERS:
         module = NEEDS.get(name, "hug._native")
         if "hug." in module and not find_spec("hug"):
+            continue
+        if name.startswith("core") and replaced:
             continue
         if find_spec(module) and (name != "mcp" or find_spec("mcp")):
             found.append(name)

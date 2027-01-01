@@ -13,7 +13,7 @@ the repository root so the companion benchmark files are available.
 
 ```sh
 python3.12 -m venv /tmp/hug-overload
-/tmp/hug-overload/bin/python -m pip install --no-index wheelhouse/hug-3*.whl
+/tmp/hug-overload/bin/python -m pip install --no-index wheelhouse/hug*-3*.whl
 /tmp/hug-overload/bin/python -I benchmarks/overload.py --rounds 1 --warmup 1 --seconds 1 --recovery 1 > smoke.json
 /tmp/hug-overload/bin/python -I benchmarks/overload.py > overload.json
 gzip -n -c overload.json > overload.json.gz

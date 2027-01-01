@@ -129,7 +129,7 @@ def sample_archive(report):
         return None
     name, sha = item["name"], item["sha256"]
     if not re.fullmatch(
-        r"hug-[0-9][a-zA-Z0-9.+_-]*\.tar\.gz", name
+        r"hug(?:_dev)?-[0-9][a-zA-Z0-9.+_-]*\.tar\.gz", name
     ) or not re.fullmatch("[a-f0-9]{64}", sha):
         raise ValueError("Check the source archive receipt.")
     return name, sha
@@ -204,13 +204,15 @@ def validate(report):
     core = report["candidate"]
     wheels = pair["wheels"]
     expected = {"hug", "hug_studio", "hug_flutter"}
+    if core["wheel"]["name"].startswith("hug_dev-"):
+        expected |= {"hug_cli", "hug_dev"}
     if (
         report["platform"] != "linux-x86_64"
         or report["protocol_upgrade_and_rollback"] != "passed"
         or pair["protocol"] != core["protocol"]
         or pair["native"] != "ready"
         or pair["web"] != "ready"
-        or not core["wheel"]["name"].startswith("hug-")
+        or not core["wheel"]["name"].startswith(("hug-", "hug_dev-"))
         or wheels.get(core["wheel"]["name"]) != core["wheel"]["sha256"]
         or len(wheels) != len(expected)
         or {name.partition("-")[0] for name in wheels} != expected

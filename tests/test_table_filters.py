@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qs
 
-import hug
 from hug._pages import describe
+
+import hug
 from test_runtime import request, server
 
 

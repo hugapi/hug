@@ -32,9 +32,9 @@ Search [status](IMPLEMENTATION_STATUS.md) by feature for past evidence.
 | Need | Start here |
 | --- | --- |
 | Understand a file without importing | Rust `crates/hug-source` parses symbols, layout, examples and public fields. `hug-author` plans reviewed changes. |
-| Add a scalar rule | `hug-core/src/bounds.rs` compares values. `hug-source` recognizes literal declarations. `python/hug/_invariants.py` binds trusted live annotations through the native extension. Test both paths. |
-| Run trusted code | `hug-cli` selects the target and host. `python/hug/_worker.py` owns Python execution. Keep separate workers and optional AWS dependencies isolated. See [execution](MORNING.md). |
-| Change a page | `python/hug/_components.py` describes controls and events. `store.py` handles explicit persistence. Keep updates conditional on the observed revision. `Page.map` projects loaded rows without duplicating continuation logic. |
+| Add a scalar rule | `hug-core/src/bounds.rs` compares values. `hug-source` recognizes literal declarations. `python/_hug_dev/_invariants.py` binds trusted live annotations through the native extension. Test both paths. |
+| Run trusted code | `hug-cli` selects the target and host. `python/_hug_dev/_worker.py` owns Python execution. Keep separate workers and optional AWS dependencies isolated. See [execution](MORNING.md). |
+| Change a page | `python/_hug_dev/_components.py` describes controls and events. `store.py` handles explicit persistence. Keep updates conditional on the observed revision. `Page.map` projects loaded rows without duplicating continuation logic. |
 | Change presentation | `hug-render` supplies semantic HTML. The default Flutter clients use `flutter/runtime.py` with separate native and local web transports. |
 | Edit visually | `designer/` has a separate Cargo workspace and wheel. Keep previews inert and saves reviewable. Test reopen and stale edits in both hosts. |
 
@@ -51,9 +51,9 @@ Use a clean checkout, Rust and a disposable Python environment with
 ```bash
 cargo test --locked -p hug-core
 cargo test --locked --manifest-path designer/Cargo.toml
-python -m build --outdir target/foundation-dist
+python tools/build_hug.py target/foundation-dist
 python -IB tools/check_wheel.py target/foundation-dist --receipt target/foundation.json
-python -m pip install --force-reinstall target/foundation-dist/hug-*.whl
+python -m pip install --force-reinstall target/foundation-dist/*.whl
 (cd tests && python -m unittest test_foundation test_invariants)
 ```
 

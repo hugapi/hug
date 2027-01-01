@@ -22,7 +22,7 @@ builds the wheel from that archive so missing source files surface early.
 
 ```sh
 python -m pip install build "setuptools>=77" "setuptools-rust>=1.12"
-python -m build --outdir wheelhouse
+python tools/build_hug.py wheelhouse
 python tools/check_wheel.py wheelhouse
 python tools/compare_wheels.py
 ```

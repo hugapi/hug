@@ -171,10 +171,10 @@ that CPython accepts.
 
 ## Offline snapshot and evidence
 
-The 742 files in `python/hug/_typeshed/` are the unmodified
+The 742 files in `python/_hug_dev/_typeshed/` are the unmodified
 `mypy/typeshed/stdlib/**/*.pyi` files from the mypy 1.18.2 distribution.
 The full upstream license and `VERSIONS` manifest are embedded in
-`python/hug/_typeshed_info.py`. Both ship with Hug. Refresh the files
+`python/_hug_dev/_typeshed_info.py`. Both ship with Hug. Refresh the files
 and manifest together, review licensing and update the inventory check
 in `tests/test_stubs.py`. Include the `venv` stub even when Git ignores
 the directory name. The snapshot can lag newer interpreters.

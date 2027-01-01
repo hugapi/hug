@@ -15,8 +15,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from hug import _worker
 from hug._library import resolve
+
+from hug import _worker
 from test_runtime import HUG
 
 

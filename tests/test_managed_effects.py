@@ -122,7 +122,6 @@ class Checkout(unittest.TestCase):
     )
     def test_clients(self):
         import uvicorn
-
         from hug.asgi import Application
 
         routes = hug.Group()

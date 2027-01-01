@@ -13,6 +13,28 @@ license-files = ["LICENSE"]
 
 [project.optional-dependencies]
 cli = ["hug-cli==3.0.0a3"]
+# The full toolkit. Each extra below it adds one more part.
+dev = ["hug-dev==3.0.0a3"]
+graphql = ["hug[dev]", "hug-graphql==0.1.0a2"]
+tasks = ["hug[dev]", "hug-tasks==0.1.0a2"]
+app = ["hug[dev]", "hug-flutter==0.1.0a2"]
+ui = ["hug[app]"]
+aws = ["hug[dev]", "boto3[crt]>=1.41,<2"]
+studio = ["hug[dev]", "hug-studio==0.1.0a2"]
+scripts = ["hug[dev]", "packaging>=24.2"]
+templates = ["hug[dev]", "Jinja2>=3.1.6"]
+sites = [
+    "hug[templates]",
+    "Markdown>=3.6",
+    "Pygments>=2.17",
+    "beautifulsoup4>=4.12",
+    "Pillow>=11",
+    "PyYAML>=6",
+]
+browser = ["hug[dev]", "playwright>=1.49"]
+mcp = ["hug[dev]", "mcp>=1.30,<2", "packaging>=24.2", "docstring-parser>=0.17,<1"]
+everything = ["hug[cli,graphql,tasks,app,aws,studio,scripts,sites,browser,mcp]"]
+all = ["hug[everything]"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["hug"]

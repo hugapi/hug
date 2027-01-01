@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "ledger-stamp"
 version = "1.1.0"
 requires-python = ">=3.11"
-dependencies = ["hug==3.0.0a3"]
+dependencies = ["hug-dev==3.0.0a3"]
 
 [tool.setuptools.package-data]
 ledger_stamp = ["*.js", "*.dart", "*.kt", "*.swift"]

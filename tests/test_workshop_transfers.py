@@ -115,8 +115,9 @@ class References(unittest.TestCase):
         )
 
     def test_market_chosen_csv_and_preview_preserve_return_value(self):
-        from hug import InputError
         from hug._table_proof import capture_table
+
+        from hug import InputError
 
         self.transfer("data_explorer", "explorer.py:report", "--include", "sales.csv")
         spec = importlib.util.spec_from_file_location(

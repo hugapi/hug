@@ -17,12 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 class DesignerIsolation(unittest.TestCase):
     def test_hug_owns_neither_designer_package_nor_executable(self):
         # Inspect ownership so this still works when both wheels are installed.
+        for name in ("hug", "hug-cli", "hug-dev"):
+            files = importlib.metadata.distribution(name).files
+            self.assertTrue(files)
+            for file in files:
+                self.assertNotRegex(
+                    file.as_posix(), r"(?i)(^|/)(hug[-_]studio|studio)([./]|$)"
+                )
         hug = importlib.metadata.distribution("hug")
-        self.assertTrue(hug.files)
-        for file in hug.files:
-            self.assertNotRegex(
-                file.as_posix(), r"(?i)(^|/)(hug[-_]studio|studio)([./]|$)"
-            )
         self.assertIn("studio", hug.metadata.get_all("Provides-Extra"))
         studio = []
         for requirement in hug.requires or ():

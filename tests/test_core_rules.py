@@ -1,10 +1,11 @@
 """The Python core and the Rust binder read and judge the same values alike.
 
 The corpus compares whole interfaces. This compares the rules themselves, on
-many more spellings. Both packages are named hug, so the core is loaded from
+many more spellings. hug-dev still has its own versions, so the core is loaded from
 its source folder under another name.
 """
 
+import ast
 import importlib.util
 import json
 import random
@@ -14,6 +15,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 from typing import Annotated
 
+import _hug_dev
 import hug
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +31,7 @@ def load():
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
+    module._dev = None  # Or its own versions of these names would hide them.
     return module
 
 
@@ -140,20 +143,47 @@ class SameRules(unittest.TestCase):
 
 
 class Copies(unittest.TestCase):
-    """Until Stage 2 removes one of each, the two copies must not drift."""
+    """What the separate distributions must agree on."""
 
     def test_shared_files_are_equal(self):
-        for name in ("_errors.py", "_sensitive.py"):
-            self.assertEqual(
-                (SOURCE / name).read_bytes(),
-                (ROOT / "python/hug" / name).read_bytes(),
-                name,
-            )
         for name in ("core", "cli"):
             self.assertEqual(
                 (ROOT / "packages" / name / "LICENSE").read_bytes(),
                 (ROOT / "LICENSE").read_bytes(),
             )
+
+    def test_the_core_lists_what_hug_dev_adds(self):
+        """Without hug-dev the core has to know the names, to say what to install."""
+        from hug._names import MODULES, OWNERS, PUBLIC
+
+        added = {*PUBLIC, *OWNERS, *MODULES}
+        own = {*core._CORE, *core._INTERFACES}
+        self.assertEqual(set(core._DEV.split()), added - own)
+        self.assertEqual(own & added, set(_hug_dev.REPLACES) | (own & set(PUBLIC)))
+        self.assertLessEqual(own | added, set(dir(hug)))
+        for name in sorted(own | added):
+            self.assertIsNotNone(getattr(hug, name), name)
+
+    def test_one_copy_of_each_module(self):
+        """hug-dev is reachable through hug alone, or a class would exist twice."""
+        with self.assertRaises(ImportError):
+            importlib.import_module("_hug_dev._registry")
+
+    def test_stubs_follow_the_modules(self):
+        """A type checker reads hug-stubs, which has to name what Python has."""
+        import runpy
+
+        stubs = runpy.run_path(str(ROOT / "tools/write_stubs.py"))
+        self.assertFalse(stubs["main"](True))
+        text = (ROOT / "python/hug-stubs/__init__.pyi").read_text("utf-8")
+        names = set()
+        for node in ast.parse(text).body:
+            if isinstance(node, ast.ImportFrom):
+                names |= {item.asname for item in node.names}
+            elif isinstance(node, ast.Assign):
+                names.add(node.targets[0].id)
+        missing = {*core._CORE, *core._INTERFACES, *core._DEV.split()} - names
+        self.assertEqual(missing, set())
 
     def test_one_version(self):
         import tomllib

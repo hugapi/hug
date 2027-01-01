@@ -2450,9 +2450,8 @@ def dumped()->Sample():return {"n":2,"internal":1}
         importlib.util.find_spec("marshmallow"), "optional Marshmallow"
     )
     def test_schema_plan(self):
-        from marshmallow import Schema, fields, post_dump, validate
-
         from hug._projection import ProjectionError, compile_result
+        from marshmallow import Schema, fields, post_dump, validate
 
         calls = []
 
@@ -3289,8 +3288,9 @@ def reserve(count:int,*,_db)->int:
         )
 
     def test_bare_and_numbered_routes(self):
-        from hug import _worker
         from hug._registry import bindings
+
+        from hug import _worker
 
         app = hug.Group()
         calls = []
@@ -4218,7 +4218,6 @@ def other(request):
         from http.client import HTTPConnection
 
         import uvicorn
-
         from hug.asgi import Application
 
         app = hug.Group()

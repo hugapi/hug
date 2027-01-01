@@ -3,8 +3,9 @@
 import json
 import unittest
 
-from hug import _eligibility
 from hug._explorer import Explorer
+
+from hug import _eligibility
 
 
 def cases():

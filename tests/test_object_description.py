@@ -7,9 +7,10 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from hug import _installed
 from hug._object_description import SelectionError, describe
 from hug._objects import ObjectSession, OneTimeRequired, StaleSource
+
+from hug import _installed
 
 
 class FormTests(unittest.TestCase):

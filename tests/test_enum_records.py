@@ -13,8 +13,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 
-from hug import _native, _snapshot, _worker, store
 from hug._projection import ProjectionError, compile_result
+
+from hug import _native, _snapshot, _worker, store
 from test_runtime import HUG
 
 

@@ -8,7 +8,7 @@ version = "0.1.0a2"
 requires-python = ">=3.11"
 description = "Local durable work for ordinary Hug functions"
 readme = "README.md"
-dependencies = ["hug>=3.0.0a3,<4"]
+dependencies = ["hug-dev>=3.0.0a3,<4"]
 license = "MIT"
 
 [project.entry-points."hug.extensions"]

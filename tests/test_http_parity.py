@@ -9,8 +9,9 @@ from importlib.util import find_spec
 from pathlib import Path
 from typing import Annotated
 
-import hug
 from hug.asgi import Application
+
+import hug
 from test_asgi import HOST, http
 from test_runtime import request, server
 

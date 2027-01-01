@@ -80,7 +80,10 @@ class LocalTests(unittest.TestCase):
             patch.object(
                 packager,
                 "_runtime",
-                return_value=[(packager._NATIVE, b"test"), ("hug/_execution.py", b"")],
+                return_value=[
+                    (packager._NATIVE, b"test"),
+                    ("_hug_dev/_execution.py", b""),
+                ],
             )
         )
         (root / "file.py").write_text(

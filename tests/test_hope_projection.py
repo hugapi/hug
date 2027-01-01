@@ -147,8 +147,9 @@ class PublicTransports(unittest.TestCase):
 )
 class OwnerBoundaries(unittest.TestCase):
     def test_only_durable_keys_survive_reset_and_reopen(self):
-        from hug import store
         from hug._objects import ObjectSession, Ref
+
+        from hug import store
         from test_store_links import Project, tables
 
         folder = self.enterContext(tempfile.TemporaryDirectory())

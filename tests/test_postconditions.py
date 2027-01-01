@@ -12,9 +12,10 @@ from pathlib import Path
 from threading import Barrier
 from typing import Annotated
 
+from hug._projection import ProjectionError
+
 import hug
 from hug import _native, _worker
-from hug._projection import ProjectionError
 from test_runtime import HUG, api_request, server
 
 SOURCE = """from pathlib import Path

@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from hug._workspace import Workspace
+
 from test_fixture_sessions import ALL, SEVEN
 from test_runtime import HUG
 

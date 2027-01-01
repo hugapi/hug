@@ -10,7 +10,7 @@ from zipfile import ZipFile, ZipInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_install import DESIGNER, ROOT, SUFFIX, environment, verify_editor
-from check_wheel import verify_payload
+from check_wheel import companions, verify_payload
 from test_runtime import api, request, server
 
 START = """# Try hug studio locally
@@ -115,8 +115,10 @@ def build(wheels, destination):
         root = Path(temp)
         folder = root / "wheelhouse"
         folder.mkdir()
-        (core,) = wheels.glob("hug-*.whl")
+        (core,) = wheels.glob("hug_dev-*.whl")
         (editor,) = wheels.glob("hug_studio-*.whl")
+        for wheel in companions(core):
+            shutil.copy(wheel, folder)
         core, editor = (Path(shutil.copy(p, folder)) for p in (core, editor))
         verify_payload(core)
         verify_editor(editor)
@@ -210,7 +212,7 @@ def build(wheels, destination):
         payload["board.md"] = board
         payload["changes.md"] = b"# Later edits" + changes
         sums = []
-        for wheel in (core, editor):
+        for wheel in (*companions(core), core, editor):
             key = "wheelhouse/" + wheel.name
             payload[key] = wheel.read_bytes()
             sums.append(hashlib.sha256(payload[key]).hexdigest() + "  " + key + "\n")

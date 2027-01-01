@@ -5,11 +5,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from hug import _installed
 from hug._doc_label import parts
 from hug._explorer import Explorer
 from hug._flutter_explorer import _Session
 from hug._tui_explorer import Library
+
+from hug import _installed
 
 
 class ExplorerDocs(unittest.TestCase):

@@ -9,6 +9,7 @@ from datetime import date, tzinfo
 
 from hug._objects import CallFailed, IncompleteSource, ObjectSession, Ref
 from hug._workflow_function import draft
+
 from object_catalog import fixtures
 
 

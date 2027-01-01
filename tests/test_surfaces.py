@@ -4,8 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hug import _worker
 from hug._surfaces import SURFACES, resolve, review
+
+from hug import _worker
 
 
 class Surfaces(unittest.TestCase):
@@ -178,9 +179,10 @@ def record(): return "sensitive"
             resolve(module, review(self.path, "mcp"))
 
     def test_terminal_module_and_decorator_coexist(self):
+        from hug.tui import Application
+
         import hug
         from hug import tui
-        from hug.tui import Application
 
         self.assertIs(tui.Application, Application)
         self.assertTrue(callable(hug.tui))

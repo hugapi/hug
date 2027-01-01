@@ -14,9 +14,10 @@ from types import ModuleType
 from typing import Any
 from unittest.mock import patch
 
+from hug.asgi import Application
+
 import hug
 from hug import use
-from hug.asgi import Application
 from test_asgi import http
 from test_runtime import server
 

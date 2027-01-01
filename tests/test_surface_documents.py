@@ -6,10 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import hug
 from hug.surface import document, inferred, load, node, save, validate
 from hug.surface.distribution import build
 from hug.surface.extensions import Extension
+
+import hug
 
 
 class SurfaceTests(unittest.TestCase):

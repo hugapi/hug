@@ -14,7 +14,7 @@ from email.parser import BytesHeaderParser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_wheel import clean_environment, verify_record
+from check_wheel import clean_environment, companions, verify_record
 
 APP = """import sqlite3
 from pathlib import Path
@@ -57,12 +57,12 @@ def release(wheel):
     from packaging.utils import parse_wheel_filename
 
     name, version, _, _ = parse_wheel_filename(wheel.name)
-    if name != "hug" or version.major != 3:
+    if name not in ("hug", "hug-dev") or version.major != 3:
         raise ValueError("Expected a Hug 3 wheel.")
     with zipfile.ZipFile(wheel) as archive:
-        info = f"hug-{version}.dist-info"
+        info = f"{wheel.name.split('-')[0]}-{version}.dist-info"
         metadata = BytesHeaderParser().parsebytes(archive.read(f"{info}/METADATA"))
-        if metadata["Name"] != "hug" or metadata["Version"] != str(version):
+        if metadata["Name"] != name or metadata["Version"] != str(version):
             raise ValueError("Wheel metadata and filename disagree.")
         verify_record(archive, f"{info}/RECORD", {})
     return version
@@ -158,6 +158,7 @@ def check(previous, following, *, protocol_upgrade=False, release_rollback=False
                 "--no-deps",
                 "--only-binary=:all:",
                 *options,
+                *companions(wheel),
                 wheel,
             )
             run(*pip, "check")
@@ -254,7 +255,7 @@ def check(previous, following, *, protocol_upgrade=False, release_rollback=False
                 "Candidate write, older reader, database restore and reactivation passed."
             )
             print("Verified rollback and pre-import refusal in both directions.")
-        run(*pip, "uninstall", "-y", "hug")
+        run(*pip, "uninstall", "-y", "hug", "hug-cli", "hug-dev")
         final = inventory(directory)
         if final != initial:
             raise RuntimeError(
@@ -274,7 +275,9 @@ def check(previous, following, *, protocol_upgrade=False, release_rollback=False
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("previous", type=Path)
-    parser.add_argument("following", type=Path)
+    parser.add_argument(
+        "following", type=Path, help="Its pure wheels must be in the same folder"
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--release-rollback",

@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 from packaging.utils import parse_wheel_filename
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_install import ROOT, environment, verify_record
+from check_install import ROOT, companions, environment, verify_record
 from test_layout_runtime import BOARD
 from test_runtime import (
     EDIT,
@@ -50,7 +50,8 @@ FILTERED = SHELF.replace(
 
 def pair(directory, *, studio=False):
     try:
-        (core,) = directory.glob("hug-*.whl")
+        # Releases before the shared core had everything in hug.
+        (core,) = [*directory.glob("hug_dev-*.whl")] or directory.glob("hug-*.whl")
         (editor,) = directory.glob(
             "hug_studio-*.whl" if studio else "hug_designer-*.whl"
         )
@@ -75,6 +76,7 @@ def install(venv, wheels, protocol):
         "--only-binary=:all:",
         "--upgrade",
         "--force-reinstall",
+        *companions(wheels[0]),
         *wheels,
     )
     pip("check")

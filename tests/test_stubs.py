@@ -13,8 +13,9 @@ from pathlib import Path
 from typing import Annotated, Literal
 from unittest.mock import patch
 
-from hug import _stubs
 from hug._signatures import resolve, signature
+
+from hug import _stubs
 
 
 class StubTests(unittest.TestCase):
@@ -151,7 +152,7 @@ class A:
         self.assertIsNone(_stubs.find_stub("math", self.root / "math.py"))
 
     def test_offline_typeshed(self):
-        import hug._local  # noqa: F401 - preload before emptying sys.path
+        import hug._local_calls  # noqa: F401 - preload before emptying sys.path
 
         with patch.object(sys, "path", []):
             sig, info = resolve(math.sqrt)

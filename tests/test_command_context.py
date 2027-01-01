@@ -4,8 +4,9 @@ import asyncio
 import unittest
 import warnings
 
-import hug
 from hug.console import command_name, context
+
+import hug
 
 
 class CommandContexts(unittest.TestCase):

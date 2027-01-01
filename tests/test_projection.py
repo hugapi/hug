@@ -9,9 +9,10 @@ from dataclasses import InitVar, dataclass, field, replace
 from datetime import UTC, date, datetime, time
 from typing import Annotated, Any, ClassVar, Literal
 
+from hug._projection import ProjectionError, compile_result
+
 import hug
 from hug import _native, _pages, _worker
-from hug._projection import ProjectionError, compile_result
 
 SECRET = "canary-9a2f"
 

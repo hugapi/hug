@@ -1,1 +1,1 @@
-../../python/hug/SKILL.md
+../../python/_hug_dev/SKILL.md

@@ -255,7 +255,7 @@ def sensitive_words():
     inside = re.search(r"let blocked = \[(.*?)\]", body, re.DOTALL)[1]
     whole = re.search(r"matches!\(word, (.*?)\)", body)[1]
     rust = tuple(set(re.findall(r'"(\w+)"', part)) for part in (inside, whole))
-    mine = python(ROOT / "python/hug/_sensitive.py")
+    mine = python(ROOT / "packages/core/hug/_sensitive.py")
     if min(map(len, (*rust, *mine))) < 3:
         return ["could not read the sensitive names"]
     return [] if rust == mine else [f"sensitive names differ: {mine} and {rust}"]

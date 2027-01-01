@@ -180,7 +180,7 @@ Pass `core cli` after the output directory to build only those two, or
 one package name to rebuild it independently. Each staged source project
 is editable and contains its own MIT license. The default build creates
 an sdist then builds its wheel from that archive. To edit canonical code,
-change the runtime facade or the original module under python/hug,
+change the runtime facade or the original module under python/_hug_dev,
 then restage. Never maintain a second parser or renderer in the build
 output. CI compares every staged module with the wheel and repeats the
 build. The full build still follows `packaging/README.md`.

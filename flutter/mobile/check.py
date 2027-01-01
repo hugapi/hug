@@ -14,7 +14,8 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-EXAMPLES = runpy.run_path(str(Path(__file__).with_name("build_offline.py")))["EXAMPLES"]
+BUILDER = runpy.run_path(str(Path(__file__).with_name("build_offline.py")))
+EXAMPLES, PACKAGES = BUILDER["EXAMPLES"], BUILDER["PACKAGES"]
 
 
 def check_archive(apk, example="journal", *, abi="x86_64", app=None):
@@ -49,14 +50,23 @@ def check_archive(apk, example="journal", *, abi="x86_64", app=None):
             ):
                 if code.read(name) != (ROOT / path).read_bytes():
                     raise ValueError(f"Rebuild after changes to {path}.")
-            for name in ("hug/__init__.py", "hug/_worker.py", "encodings/__init__.py"):
+            for name in (
+                "hug/__init__.py",
+                "_hug_dev/_worker.py",
+                "encodings/__init__.py",
+            ):
                 code.getinfo(name)
             expected = {
-                f"hug/{source.relative_to(ROOT / 'python/hug').as_posix()}": source
-                for source in (ROOT / "python/hug").rglob("*.py")
+                f"{folder}/{source.relative_to(ROOT / parent / folder).as_posix()}": source
+                for parent, folder in PACKAGES
+                for source in (ROOT / parent / folder).rglob("*.py")
                 if "desktop" not in source.stem and "fixture" not in source.stem
             }
-            actual = {name for name in code.namelist() if name.startswith("hug/")}
+            actual = {
+                name
+                for name in code.namelist()
+                if name.startswith(tuple(f"{folder}/" for _, folder in PACKAGES))
+            }
             if actual != expected.keys():
                 raise ValueError("Unexpected framework modules in offline APK.")
             for name, source in expected.items():

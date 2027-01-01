@@ -11,9 +11,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
 
+from hug._invariants import PreconditionError
+
 import hug
 from hug import _native, _worker, store
-from hug._invariants import PreconditionError
 from test_runtime import HUG
 
 ALARM = "Choose a positive duration for an alarm."

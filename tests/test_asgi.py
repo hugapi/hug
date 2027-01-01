@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from types import ModuleType
 
-import hug
 from hug.asgi import Application
 from hug.websockets import Session, WebSocket
+
+import hug
 
 HOST = (b"host", b"testserver")
 

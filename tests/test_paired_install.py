@@ -76,9 +76,10 @@ class PairedInstall(unittest.TestCase):
         from zipfile import ZipFile
 
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        core = root / "hug-3-cp311-abi3-linux_x86_64.whl"
+        core = root / "hug_dev-3-cp311-abi3-linux_x86_64.whl"
         studio = root / "hug_studio-1-py3-none-linux_x86_64.whl"
-        for wheel in (core, studio):
+        pure = [root / f"{name}-3-py3-none-any.whl" for name in ("hug", "hug_cli")]
+        for wheel in (core, *pure, studio):
             wheel.write_bytes(wheel.name.encode())
         report = {
             "protocol": "3.0.0-alpha.2+protocol.27",
@@ -86,7 +87,7 @@ class PairedInstall(unittest.TestCase):
             "native": "not requested",
             "wheels": {
                 path.name: sha256(path.read_bytes()).hexdigest()
-                for path in (core, studio)
+                for path in (core, *pure, studio)
             },
         }
         build = PAIR["owner_kit"]
@@ -110,6 +111,7 @@ class PairedInstall(unittest.TestCase):
                     "board/board.py",
                     "library/books.py",
                     "wheelhouse/" + core.name,
+                    *(f"wheelhouse/{wheel.name}" for wheel in pure),
                     "wheelhouse/" + studio.name,
                 },
             )

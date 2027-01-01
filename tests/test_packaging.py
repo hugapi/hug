@@ -18,7 +18,7 @@ class InstalledPackageTests(unittest.TestCase):
         self.hug = scripts / ("hug.exe" if os.name == "nt" else "hug")
 
     def test_dependency_notices_are_available_offline(self):
-        distribution = importlib.metadata.distribution("hug")
+        distribution = importlib.metadata.distribution("hug-dev")
         licenses = distribution.metadata.get_all("License-File", [])
         self.assertCountEqual(licenses, ["LICENSE", "THIRD_PARTY_NOTICES.txt"])
         files = [
@@ -38,9 +38,10 @@ class InstalledPackageTests(unittest.TestCase):
         version = _native.version()
         self.assertEqual(version, _worker._VERSION)
         self.assertEqual(_native.PROTOCOL, _worker._PROTOCOL)
-        self.assertEqual(
-            importlib.metadata.version("hug"), version.replace("-alpha.", "a")
-        )
+        for name in ("hug", "hug-cli", "hug-dev"):
+            self.assertEqual(
+                importlib.metadata.version(name), version.replace("-alpha.", "a")
+            )
         self.assertEqual(self.native("--version").strip(), f"hug {version}")
         self.assertEqual(
             self.native("--protocol").strip(), f"{version}+protocol.{_native.PROTOCOL}"

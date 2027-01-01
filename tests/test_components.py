@@ -4,9 +4,10 @@ import unittest
 from dataclasses import FrozenInstanceError, dataclass
 from typing import Annotated
 
-import hug
 from hug._components import flatten
 from hug._projection import compile_result
+
+import hug
 
 
 def create_post(

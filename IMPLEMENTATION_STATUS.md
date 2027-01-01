@@ -1365,7 +1365,7 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
 
 ### Result contracts
 
-- M2/317. python/hug/_projection.py compiles the declared shape in the
+- M2/317. python/_hug_dev/_projection.py compiles the declared shape in the
   Python worker. It accepts plain dataclasses, homogeneous sequences, string
   dictionaries, supported scalars and optional results. The native bridge
   converts the filtered tree for each adapter. tests/test_projection.py

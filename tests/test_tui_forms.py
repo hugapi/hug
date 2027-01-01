@@ -248,10 +248,9 @@ class Forms(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("textual"), "optional Textual")
     def test_textual_double_click_and_paste(self):
+        from hug.terminal_interop import textual_view
         from textual import events
         from textual.app import App
-
-        from hug.terminal_interop import textual_view
 
         class Shell(App):
             def compose(self):

@@ -9,7 +9,7 @@ need only the core wheel. On Linux with CPython 3.12, run
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug==3.0.0a3"
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[dev]==3.0.0a3"
 python -m pip check
 hug --build-id
 mkdir hello

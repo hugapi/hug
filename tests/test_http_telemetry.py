@@ -11,8 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
-import hug
 from hug.telemetry import instrument
+
+import hug
 from test_asgi import http
 from test_capacity import CAPACITY
 from test_runtime import api_request, server

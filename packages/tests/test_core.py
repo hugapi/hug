@@ -687,7 +687,13 @@ print(*(set({heavy}) & (set(sys.modules) - before)))
         self.assertIn("Range", dir(hug))
         with self.assertRaises(AttributeError):
             hug.get_everything  # noqa: B018
-        self.assertFalse(hasattr(hug, "post"))
+        # Full Hug adds its own names. Without it each one says what to install.
+        if find_spec("_hug_dev"):
+            self.assertTrue(callable(hug.post))
+        else:
+            for name in ("post", "store", "TestClient"):
+                with self.assertRaisesRegex(ImportError, r'"hug\[dev\]"'):
+                    getattr(hug, name)
 
     def test_an_interface_outside_hug(self):
         """It is written with public names only and repeats no rule."""

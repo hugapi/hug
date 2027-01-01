@@ -1,10 +1,11 @@
 import json
 import unittest
 
-import hug
-from hug import ui
 from hug._ui_session import Windows
 from hug.surface.extensions import Extension
+
+import hug
+from hug import ui
 
 meter = Extension(
     "test.meter",

@@ -51,14 +51,16 @@ def verify_manual(core, expected):
 
 def read_receipt(path):
     receipt = json.loads(path.read_bytes())
-    if not isinstance(receipt, dict) or receipt.keys() != {
+    # Releases since the shared core pin two pure wheels beside the toolkit.
+    pure = {"hug", "hug_cli"}
+    if not isinstance(receipt, dict) or receipt.keys() - pure != {
         "wheel",
         "sdist",
         "manual",
         "protocol",
     }:
         raise ValueError("Expected the original wheel receipt.")
-    for kind in ("wheel", "sdist"):
+    for kind in ("wheel", "sdist", *sorted(pure & receipt.keys())):
         record = receipt[kind]
         if (
             not isinstance(record, dict)
@@ -112,7 +114,8 @@ def check(options):
     previous = options.previous.resolve()
     baseline = wheel["artifact"](previous)
     extras = [options.studio, options.flutter]
-    hashes = {path.name: wheel["artifact"](path)["sha256"] for path in [core, *extras]}
+    paths = [core, *wheel["companions"](core), *extras]
+    hashes = {path.name: wheel["artifact"](path)["sha256"] for path in paths}
 
     subprocess.run(
         [

@@ -7,7 +7,7 @@ checkout root. The driver uses the Python standard library and the same
 server launcher as the installed-package tests.
 
 ```sh
-python -m pip install --only-binary=:all: wheelhouse/hug-3*.whl
+python -m pip install --only-binary=:all: wheelhouse/hug*-3*.whl
 python -IB benchmarks/streams.py --trials 5 > streams.json
 ```
 

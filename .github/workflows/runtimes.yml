@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/runtimes.yml
-      - python/hug/**
+      - python/_hug_dev/**
       - pyproject.toml
       - runtimes/**
       - packages/**
@@ -67,7 +67,7 @@ jobs:
           for file in target/runtimes/*.whl target/runtimes/*.tar.gz; do
             cmp "$file" "target/repeat/${file##*/}"
           done
-          python -m build --no-isolation -o target/platform
+          python tools/build_hug.py target/platform --no-isolation
           python -m pip download --only-binary=:all: -d target/fast 'orjson>=3.10,<4'
           python tools/check_runtimes.py target/runtimes --full target/platform --fast target/fast
           python tools/measure_runtimes.py target/runtimes target/platform
@@ -75,7 +75,6 @@ jobs:
         if: matrix.python == '3.12'
         run: |
           python -m venv target/full-corpus
-          wheels=(target/platform/*.whl)
-          target/full-corpus/bin/python -m pip install --only-binary=:all: "${wheels[0]}[mcp]"
+          target/full-corpus/bin/python -m pip install --only-binary=:all: --find-links target/platform --pre "hug[mcp]"
           target/full-corpus/bin/python -m pip install --no-index --find-links target/runtimes --pre hug-cli hug-http hug-mcp
           target/full-corpus/bin/python -I tests/corpus/run.py --rounds 150

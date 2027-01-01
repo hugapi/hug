@@ -21,9 +21,10 @@ from pathlib import Path
 from typing import Literal
 from unittest.mock import patch
 
+from hug.use import Local
+
 import hug
 from hug import use
-from hug.use import Local
 
 FIXTURE = Path(__file__).resolve().parents[1] / "examples/inventory_client"
 
@@ -1603,7 +1604,6 @@ def order(items: list[Input]) -> list[Output]: ...
     def test_http(self):
         import api
         import uvicorn
-
         from hug.asgi import Application
 
         inventory_stub = self.stub.read_text()

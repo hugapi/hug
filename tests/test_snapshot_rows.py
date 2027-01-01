@@ -7,8 +7,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from hug import store
 from hug._projection import compile_result
+
+from hug import store
 
 
 @dataclass(slots=True)

@@ -8,9 +8,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from hug import _installed
 from hug._objects import CallFailed, IncompleteSource, ObjectSession, OneTimeRequired
 from hug._workspace import Workspace
+
+from hug import _installed
 
 
 class AsyncWorkspaceTests(unittest.TestCase):

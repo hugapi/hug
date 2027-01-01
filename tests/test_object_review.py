@@ -15,6 +15,7 @@ from hug._objects import (
     StaleSource,
     _consequential,
 )
+
 from object_catalog import fixtures
 
 

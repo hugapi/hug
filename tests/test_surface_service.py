@@ -70,7 +70,10 @@ class LocalRoutes(unittest.TestCase):
         self.args = {
             "target": f"{self.source}:routes",
             "runtime": self.root / "runtime",
-            "wheels": [self.root / "hug-1-py3-none-any.whl"],
+            "wheels": [
+                self.root / f"{n}-1-py3-none-any.whl"
+                for n in ("hug", "hug_cli", "hug_dev")
+            ],
             "actions": set(POST),
             "feeds": set(GET),
             "trusted_actions": POST,

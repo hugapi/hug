@@ -74,7 +74,7 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal
           python -m pip install --only-binary=:all: build==1.6.1 setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0
           (cd previous && python -I -m build --no-isolation)
-          (cd candidate && python -I -m build --no-isolation)
+          (cd candidate && python -I -m pip install hatchling && python tools/build_hug.py dist --no-isolation)
       - name: Check native wheels and exercise the exact pair offline
         if: runner.os != 'Linux'
         working-directory: candidate
@@ -85,4 +85,4 @@ jobs:
             (cd ../previous && python -IB tools/build_wheel.py dist/*.whl)
           fi
           python -IB tools/check_wheel.py dist
-          python -IB tools/check_upgrade.py ../previous/dist/*.whl dist/*.whl
+          python -IB tools/check_upgrade.py ../previous/dist/*.whl dist/hug_dev-*.whl

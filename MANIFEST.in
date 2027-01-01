@@ -10,6 +10,7 @@ include artwork/hug-3/banner.png artwork/hug-3/logo.png artwork/hug-3/icon.png
 include tools/check_notices.py tools/check_reproducibility.py packaging/notices/ruff-LICENSE THIRD_PARTY_NOTICES.txt
 include tools/check_wheel.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py
 include tools/check_extension_boundaries.py
+include tools/build_hug.py tools/write_stubs.py
 include tools/build_runtimes.py tools/check_runtimes.py tools/measure_runtimes.py
 include tools/check_runtime_sdk.py tools/runtime_cases.py tools/runtime_pty.py
 recursive-include runtimes *.py
@@ -18,6 +19,7 @@ include packaging/runtimes/*/*.py packaging/runtimes/*/pyproject.toml
 include docs/standalone-runtimes.patch docs/shared-core.patch
 include tools/check_upgrade.py tools/verify_pair.py
 include tools/check_first_minutes.py flutter/native_smoke.py
+include tests/installed.py
 include tests/check_inventory_cli.py examples/inventory/pyproject.toml
 include tools/check_openapi_clients.py browser_tests/test_application_docs.py
 recursive-include benchmarks/first_class *.py *.md *.txt
@@ -62,7 +64,8 @@ include research/usability/scores.csv
 global-exclude __pycache__ *.py[cod]
 include examples/postcards/file.pyi
 include examples/workshop_schedule/hug.layout.toml
-recursive-include python/hug/_typeshed *.pyi
+recursive-include python/_hug_dev/_typeshed *.pyi
+recursive-include python/hug-stubs *.pyi
 
 include examples/managed_effects/gateway.pyi examples/managed_effects/services.toml
 include flutter/check_managed_effects.py

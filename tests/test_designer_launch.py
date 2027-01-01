@@ -2,14 +2,13 @@
 
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
 import venv
 from pathlib import Path
 
-import hug
+import installed
 from hug import _native
 from test_runtime import HUG
 
@@ -44,12 +43,7 @@ class DesignerLaunchTests(unittest.TestCase):
             ],
             text=True,
         ).strip()
-        self.adapter = Path(site) / "hug"
-        shutil.copytree(
-            Path(hug.__file__).parent,
-            self.adapter,
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
+        self.adapter = installed.copy(site)
         self.package = Path(site) / "hug_studio"
         self.package.mkdir()
         self.marker = self.package / "__init__.py"

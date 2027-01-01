@@ -53,7 +53,7 @@ jobs:
           python -m pip --version
           rustup toolchain install 1.100.0 --profile minimal
           rustc -Vv
-          python -m pip install --only-binary=:all: packaging==26.4 build==1.6.1 setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0
+          python -m pip install --only-binary=:all: packaging==26.4 build==1.6.1 setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0 hatchling==1.33.0
       - name: Build and verify each host wheel through its own source archive
         id: build
         run: |
@@ -61,21 +61,25 @@ jobs:
             (
               cd "$source"
               export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
-              python -I -m build --no-isolation
+              if [[ -f tools/build_hug.py ]]; then
+                python tools/build_hug.py dist --no-isolation
+              else
+                python -I -m build --no-isolation
+              fi
               python -IB tools/check_wheel.py dist --receipt receipt.json
               echo "$source=$(cat receipt.json)" >> "$GITHUB_OUTPUT"
             )
           done
       - name: Check both crossed interpreters, SQLite continuity and rollback
         working-directory: candidate
-        run: python -IB tools/check_upgrade.py --release-rollback ../previous/dist/*.whl dist/*.whl
+        run: python -IB tools/check_upgrade.py --release-rollback ../previous/dist/*.whl dist/hug_dev-*.whl
 
       - name: Exercise the same candidate in fixed browser pages and missing-renderer checks after rollback
         working-directory: candidate
         run: |
-          wheels=(dist/hug-*.whl)
+          wheels=(dist/hug_dev-*.whl)
           test "${#wheels[@]}" -eq 1
-          python -m pip install --only-binary=:all: "${wheels[0]}"
+          python -m pip install --only-binary=:all: dist/*.whl
           python -m pip check
           python -IB tools/check_wheel.py --installed "${wheels[0]}"
           python -IB -m unittest discover -s tests -p test_web_command.py -k test_start_page -v

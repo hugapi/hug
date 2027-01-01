@@ -76,7 +76,7 @@ class FlutterWheel(unittest.TestCase):
                 b'PROTOCOL_TAG = "3.0.0-alpha.3+protocol.28"\nREVIEWED_NUMERIC_FOCUS = True\nCOMPONENT_VERSION = 2\n',
             )
             metadata = archive.read(PACK["INFO"] + "/METADATA")
-            self.assertIn(b"Requires-Dist: hug==3.0.0a3\n", metadata)
+            self.assertIn(b"Requires-Dist: hug-dev==3.0.0a3\n", metadata)
             self.assertEqual(metadata.count(b"Requires-Dist:"), 1)
             self.assertEqual(
                 [

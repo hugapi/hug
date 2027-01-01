@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "tools")]
-from check_install import environment, verify_editor, verify_payload
+from check_install import companions, environment, verify_editor, verify_payload
 from startup import SUFFIX, assets, fingerprint, generate, launch, summarize
 
 
@@ -65,9 +65,9 @@ def sample(mode, core, editor, files):
             times[name] = perf_counter_ns() - start
 
         if mode == "together":
-            install("pair", core, editor)
+            install("pair", *companions(core), core, editor)
         else:
-            install("hug", core)
+            install("hug", *companions(core), core)
             pip("--quiet", "check")
             if not cli.is_file() or addon.exists():
                 raise ValueError("Unexpected commands after installing hug alone.")
@@ -105,7 +105,7 @@ def main():
     if args.samples < 1:
         parser.error("Choose at least one sample.")
     folder = args.wheels.resolve(strict=True)
-    (core,) = folder.glob("hug-*.whl")
+    (core,) = folder.glob("hug_dev-*.whl")
     (editor,) = folder.glob("hug_studio-*.whl")
     verify_payload(core)
     verify_editor(editor)
@@ -114,7 +114,7 @@ def main():
         "system": platform.platform(),
         "python": platform.python_version(),
         "pip": version("pip"),
-        "wheels": [wheel_details(wheel) for wheel in (core, editor)],
+        "wheels": [wheel_details(wheel) for wheel in (*companions(core), core, editor)],
         "sha256": {
             p.name: digest(p)
             for p in (

@@ -6,9 +6,10 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Literal
 
+from hug._async import AsyncBridge
+
 import hug
 from hug import _native, _worker
-from hug._async import AsyncBridge
 
 
 @dataclass

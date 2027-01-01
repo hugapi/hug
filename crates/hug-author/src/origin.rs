@@ -76,13 +76,13 @@ mod tests {
     #[test]
     fn worker_startup_imports_are_covered_without_running_python() {
         for source in [
-            include_str!("../../../python/hug/_worker.py"),
-            include_str!("../../../python/hug/_projection.py"),
-            include_str!("../../../python/hug/_registry.py"),
-            include_str!("../../../python/hug/_components.py"),
-            include_str!("../../../python/hug/_lifespan.py"),
-            include_str!("../../../python/hug/_pages.py"),
-            include_str!("../../../python/hug/_signatures.py"),
+            include_str!("../../../python/_hug_dev/_worker.py"),
+            include_str!("../../../python/_hug_dev/_projection.py"),
+            include_str!("../../../python/_hug_dev/_registry.py"),
+            include_str!("../../../python/_hug_dev/_components.py"),
+            include_str!("../../../python/_hug_dev/_lifespan.py"),
+            include_str!("../../../python/_hug_dev/_pages.py"),
+            include_str!("../../../python/_hug_dev/_signatures.py"),
         ] {
             let check = |name: &str| {
                 let root = name.split('.').next().unwrap();

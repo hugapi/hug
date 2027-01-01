@@ -25,7 +25,7 @@ class NativeDistribution(unittest.TestCase):
         with ZipFile(source) as wheel, ZipFile(changed, "w") as other:
             for item in wheel.infolist():
                 data = wheel.read(item)
-                if item.filename == "hug/__init__.py":
+                if item.filename == "_hug_dev/__init__.py":
                     data += b"\n"
                 other.writestr(item.filename, data)
         result = subprocess.run(
@@ -36,7 +36,7 @@ class NativeDistribution(unittest.TestCase):
             timeout=30,
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("hug/__init__.py differs from the wheel", result.stderr)
+        self.assertIn("_hug_dev/__init__.py differs from the wheel", result.stderr)
 
     def test_every_python_dependency_requires_its_own_extra(self):
         for retired in (
@@ -48,35 +48,40 @@ class NativeDistribution(unittest.TestCase):
             self.assertIsNone(importlib.util.find_spec(f"hug.{retired}"))
         metadata = importlib.metadata.metadata("hug")
         self.assertEqual(metadata["Requires-Python"], ">=3.11")
+        dev = "hug-dev==3.0.0a3"
         expected = {
-            "graphql": "hug-graphql==0.1.0a2",
-            "tasks": "hug-tasks==0.1.0a2",
-            "app": "hug-flutter==0.1.0a2",
-            "ui": "hug-flutter==0.1.0a2",
-            "aws": "boto3[crt]<2,>=1.41",
-            "mcp": ("mcp<2,>=1.30", "packaging>=24.2", "docstring-parser<1,>=0.17"),
-            "studio": "hug-studio==0.1.0a2",
-            "scripts": "packaging>=24.2",
-            "templates": "Jinja2>=3.1.6",
-            "sites": (
-                "Jinja2>=3.1.6",
-                "Markdown>=3.6",
-                "Pygments>=2.17",
+            "cli": ["hug-cli==3.0.0a3"],
+            "dev": [dev],
+            "graphql": [dev, "hug-graphql==0.1.0a2"],
+            "tasks": [dev, "hug-tasks==0.1.0a2"],
+            "app": [dev, "hug-flutter==0.1.0a2"],
+            "ui": [dev, "hug-flutter==0.1.0a2"],
+            "aws": [dev, "boto3[crt]<2,>=1.41"],
+            "mcp": [
+                dev,
+                "mcp<2,>=1.30",
+                "packaging>=24.2",
+                "docstring-parser<1,>=0.17",
+            ],
+            "studio": [dev, "hug-studio==0.1.0a2"],
+            "scripts": [dev, "packaging>=24.2"],
+            "templates": [dev, "jinja2>=3.1.6"],
+            "sites": [
+                dev,
+                "jinja2>=3.1.6",
+                "markdown>=3.6",
+                "pygments>=2.17",
                 "beautifulsoup4>=4.12",
-                "Pillow>=11",
-                "PyYAML>=6",
-            ),
-            "browser": "playwright>=1.49",
+                "pillow>=11",
+                "pyyaml>=6",
+            ],
+            "browser": [dev, "playwright>=1.49"],
         }
-        self.assertCountEqual(
-            metadata.get_all("Provides-Extra", []), [*expected, "all", "everything"]
-        )
-        expected["everything"] = expected["all"] = set().union(
-            *(
-                (group,) if isinstance(group, str) else group
-                for group in expected.values()
-            )
-        )
+        # Naming a new extra without adding it to these two fails here.
+        expected["everything"] = expected["all"] = {
+            dependency for group in expected.values() for dependency in group
+        }
+        self.assertCountEqual(metadata.get_all("Provides-Extra", []), expected)
         # Allow either marker quote style. Never drop an unmarked requirement.
         actual = [
             re.sub(r"\s+", "", value).replace("'", '"')
@@ -87,8 +92,13 @@ class NativeDistribution(unittest.TestCase):
             [
                 f'{dep};extra=="{extra}"'
                 for extra, group in expected.items()
-                for dep in ((group,) if isinstance(group, str) else group)
+                for dep in group
             ],
+        )
+        full = importlib.metadata.metadata("hug-dev")
+        self.assertEqual(full["Requires-Python"], ">=3.11")
+        self.assertCountEqual(
+            full.get_all("Requires-Dist"), ["hug==3.0.0a3", "hug-cli==3.0.0a3"]
         )
 
     def setUp(self):

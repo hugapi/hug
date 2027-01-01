@@ -2,7 +2,11 @@
 use super::{escape, Page};
 use hug_source::{discover_file, Symbol};
 use serde::Deserialize;
-use std::{fmt::Write, fs, path::Path};
+use std::{
+    fmt::Write,
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -166,9 +170,22 @@ pub(super) fn symbols(root: &Path, config: &Config) -> Result<Vec<Symbol>, Strin
                         .replace(std::path::MAIN_SEPARATOR, ".")
                         == *module
                 {
-                    files.push(file);
+                    files.push(file.clone());
                     found = true;
                 }
+            }
+            // Discovery passes over private folders. A project can still name a
+            // module in one, because its public name may come from elsewhere.
+            let private = PathBuf::from(format!("{}.py", module.replace('.', "/")));
+            if !found
+                && module.split('.').any(|part| part.starts_with('_'))
+                && root
+                    .join(&private)
+                    .symlink_metadata()
+                    .is_ok_and(|info| info.is_file())
+            {
+                files.push(private);
+                found = true;
             }
             if !found {
                 return Err(format!(
@@ -178,10 +195,10 @@ pub(super) fn symbols(root: &Path, config: &Config) -> Result<Vec<Symbol>, Strin
         }
         files
     } else {
-        plan.modules.keys().collect()
+        plan.modules.keys().cloned().collect()
     };
     for file in files {
-        let symbols = discover_file(root, file)?;
+        let symbols = discover_file(root, &file)?;
         result.extend(
             symbols
                 .into_iter()

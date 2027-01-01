@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
-import hug
 from hug._pages import describe
+
+import hug
 from test_page_cases import link
 from test_runtime import api_request, request, server
 

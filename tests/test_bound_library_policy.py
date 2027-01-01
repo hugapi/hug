@@ -10,8 +10,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import hug
 from hug._library import resolve
+
+import hug
 from test_library_bind import desktop
 from test_runtime import HUG
 

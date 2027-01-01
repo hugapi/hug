@@ -57,7 +57,7 @@ Keep the original folder intact.
    checkbox label. The form gets the new input from the function.
    Only use names you intend everyone at the computer to see.
 4. Test an invalid draft, a stale change and a restart. To change an
-   existing database, first review storage (`python/hug/store.py`)
+   existing database, first review storage (`python/_hug_dev/store.py`)
    and rehearse the schema change on a verified copy.
 
 The next tests are a grocery list with quantities and a timer with named

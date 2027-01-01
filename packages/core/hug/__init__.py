@@ -41,6 +41,27 @@ _INTERFACES = {
     "launch": "_hug_cli",
 }
 
+# What hug-dev adds. It keeps the table of owners and gives the values. These are
+# the names only, to say what to install. They include names of Hug 2.
+_DEV = """
+Abort BackgroundTasks BinaryInput BinaryOutput CLI CliRunner CommandError
+EffectError Exit File FileResponse MCP MCPClient MissingParameter Page
+ParameterConflict Post PydanticDatetime Reference Response ServerSentEvent
+TestClient TextAppend TextArea TextExclusive TextInput TextOutput UNSET Unique
+UnknownOption UploadFile UsageError add_middleware argument assets auth
+authentication bind bounds call cli collection column commands component config_dir
+confirm console context_factory count debug default_input_format
+default_output_format delete delete_context directive directives docs echo effect
+effect_policy effect_worker effects exception extend_api extensions form get handle
+head heading html image inject input_format library lifespan link markdown mcp
+middleware middleware_class mount not_found openapi openapi_for_python_client option
+options output_format page parse patch post preview preview_image preview_table
+progress progressbar prompt prompts provider put pwa redirect refresh
+reqresp_middleware request_middleware response_middleware route row run schedule
+sink site startup static store stream style surface table test text tui type types
+ui use version_diff web
+"""
+
 if TYPE_CHECKING:
     from _hug_cli import Argument as Argument
     from _hug_cli import Command as Command
@@ -79,6 +100,22 @@ def _match(version):
         )
 
 
+# hug-dev keeps its modules in a folder of its own. The folder joins this package,
+# so hug.store has one name, and no file in hug/ belongs to another distribution.
+try:
+    import _hug_dev as _dev
+except ModuleNotFoundError:
+    _dev = None
+else:
+    _match(_dev.__version__)
+    __path__.append(_dev.FOLDER)
+
+
+def _missing(owner, shown):
+    extra = owner.removeprefix("_hug_")
+    return f'hug.{shown} needs hug-{extra}. Install it with: pip install "hug[{extra}]"'
+
+
 def _owned(owner, name, shown):
     """Something that belongs to an interface, or what to install for it."""
     try:
@@ -86,15 +123,17 @@ def _owned(owner, name, shown):
     except ModuleNotFoundError as error:
         if error.name != owner:
             raise
-        extra = owner.removeprefix("_hug_")
-        raise ImportError(
-            f"hug.{shown} needs hug-{extra}. "
-            f'Install it with: pip install "hug[{extra}]"',
-            name=owner,
-        ) from None
+        raise ImportError(_missing(owner, shown), name=owner) from None
+
+
+def _from_dev(name):
+    """A name of hug-dev. Nothing is kept here, so extensions can come and go."""
+    return __import__("hug._names", fromlist=["load"]).load(name)
 
 
 def _load(name):
+    if _dev and name in _dev.REPLACES:
+        return _from_dev(name)
     if name in _CORE:
         module = __import__(f"{__name__}.{_CORE[name]}", fromlist=[name])
         value = getattr(module, name)
@@ -104,7 +143,12 @@ def _load(name):
         from importlib.util import find_spec
 
         present = [n for n, owner in _INTERFACES.items() if find_spec(owner)]
-        return sorted([*_CORE, *present])
+        added = __import__("hug._names", fromlist=["PUBLIC"]).PUBLIC if _dev else ()
+        return sorted({*_CORE, *present, *added})
+    elif _dev and not name.startswith("_"):
+        return _from_dev(name)
+    elif name in _DEV.split():
+        raise ImportError(_missing("_hug_dev", name), name="_hug_dev")
     else:
         raise AttributeError(f"module 'hug' has no attribute {name!r}")
     globals()[name] = value
@@ -112,7 +156,12 @@ def _load(name):
 
 
 def __dir__():
-    return sorted({*globals(), *_load("__all__")})
+    found = {*globals(), *_load("__all__")}
+    return sorted(
+        found | __import__("hug._names", fromlist=["listed"]).listed()
+        if _dev
+        else found
+    )
 
 
 # A type checker that sees this would accept any misspelled name.

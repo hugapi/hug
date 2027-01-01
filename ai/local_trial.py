@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TRIALS = runpy.run_path(str(HERE / "trials.py"))
-GUIDE = (HERE.parent / "python/hug/SKILL.md").read_text("utf8")
+GUIDE = (HERE.parent / "python/_hug_dev/SKILL.md").read_text("utf8")
 PHASES = TRIALS["PHASES"]
 
 

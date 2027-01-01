@@ -7,8 +7,9 @@ import unittest
 from pathlib import Path
 from typing import Annotated, Literal
 
-import hug
 import hug._native
+
+import hug
 
 RUN = Path(__file__).resolve().parent / "corpus/run.py"
 

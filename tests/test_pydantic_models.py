@@ -8,8 +8,9 @@ import unittest
 from pathlib import Path
 from typing import Annotated
 
-import hug
 from hug._projection import ProjectionError, compile_result
+
+import hug
 from test_runtime import api_request, server
 
 try:

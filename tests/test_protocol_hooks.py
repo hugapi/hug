@@ -9,9 +9,10 @@ from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
 
+from hug.asgi import Application
+
 import hug
 from hug import extensions as ext
-from hug.asgi import Application
 
 
 @dataclass

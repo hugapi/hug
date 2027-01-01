@@ -4,8 +4,9 @@ import unittest
 from dataclasses import FrozenInstanceError
 from types import ModuleType
 
-import hug
 from hug._registry import bindings
+
+import hug
 
 
 def app(source, **imports):

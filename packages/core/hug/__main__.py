@@ -1,10 +1,14 @@
-"""python -m hug save. The work belongs to the interface that owns it."""
+"""python -m hug. The work belongs to the package that owns it."""
 
 import sys
 
-from . import _load
+from . import _dev, _load
 
 if __name__ == "__main__":
+    if _dev and sys.argv[1:2] != ["save"]:
+        from hug._run_tool import main
+
+        main()
     try:
         _load("launch")  # Says what to install when hug-cli is missing.
     except ImportError as error:

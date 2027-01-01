@@ -8,8 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import hug
 from hug._registry import bindings
+
+import hug
 from test_registry import app
 from test_runtime import HUG
 

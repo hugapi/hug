@@ -8,8 +8,9 @@ from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 from unittest.mock import patch
 
-from hug import _adapt, _installed
 from hug._explorer import Explorer
+
+from hug import _adapt, _installed
 
 
 class ConditionalAdaptation(unittest.TestCase):

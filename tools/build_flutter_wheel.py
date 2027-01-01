@@ -76,7 +76,7 @@ GENERATED = {
     f"{INFO}/METADATA": (
         "Metadata-Version: 2.4\nName: hug-flutter\n"
         f"Version: {VERSION}\nRequires-Python: >=3.11\n"
-        "Requires-Dist: hug==3.0.0a3\nLicense-File: LICENSE\n"
+        "Requires-Dist: hug-dev==3.0.0a3\nLicense-File: LICENSE\n"
     ).encode(),
 }
 

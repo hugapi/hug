@@ -7,9 +7,9 @@ from contextvars import copy_context
 from io import BytesIO
 
 from hug._app_session import Session
+from hug._image_proof import capture_images
 
 import hug
-from hug._image_proof import capture_images
 
 
 @unittest.skipUnless(importlib.util.find_spec("PIL"), "requires Pillow")

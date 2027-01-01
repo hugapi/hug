@@ -51,8 +51,8 @@ def stage(work: Path) -> None:
             shutil.copy(source, destination)
     shutil.copytree(ROOT / "crates", work / "crates")
     shutil.copytree(
-        ROOT / "python/hug",
-        work / "python/hug",
+        ROOT / "python/_hug_dev",
+        work / "python/_hug_dev",
         ignore=shutil.ignore_patterns("*.so", "*.pyd", "__pycache__"),
     )
 

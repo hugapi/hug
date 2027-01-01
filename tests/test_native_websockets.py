@@ -11,8 +11,9 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import hug
 from hug.websockets import Session, serve
+
+import hug
 from test_runtime import request, server_process
 
 try:
