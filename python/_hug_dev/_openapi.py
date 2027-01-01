@@ -8,6 +8,7 @@ from http import HTTPStatus
 from itertools import count
 
 from hug._examples import wire
+from hug._prose import help_text
 
 from ._effects import describe
 from ._example_runs import examples
@@ -321,12 +322,10 @@ def _responses(entry, op, result, annotation):
         response = {"description": reason}
         if response_type is not None:
             selection = response_include(annotation, response_type, entry.include)
-            schema = _shape(
-                body_annotation(response_type), selection, for_openapi=True
-            )[2]
-            if _empty_redirect(code, schema):
-                response["description"] = schema.get("description", reason)
-            else:
+            body = body_annotation(response_type)
+            schema = _shape(body, selection, for_openapi=True)[2]
+            response["description"] = help_text(body) or reason
+            if not _empty_redirect(code, schema):
                 response["content"] = {_JSON: {"schema": schema}}
         responses[str(code)] = response
     for code, response in responses.items():
@@ -381,7 +380,10 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         ids.add(identifier)
         sig = signature(entry.function, entry)
         result = output_shape(sig, entry, for_openapi=True)[2]
-        text = getattr(plan[3], "result_help", None)
+        primary = primary_annotation(sig.return_annotation, entry)
+        text = help_text(body_annotation(primary)) or getattr(
+            plan[3], "result_help", None
+        )
         if text and not entry.streaming:
             result = {**result, "description": text}
         op = _inputs(entry, plan, result)
@@ -432,7 +434,6 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
                 if schemes.setdefault(name, deepcopy(dict(scheme))) != scheme:
                     raise ValueError(f"Conflicting security scheme {name!r}")
             op["security"] = [required]
-        primary = primary_annotation(sig.return_annotation, entry)
         _responses(entry, op, result, primary)
         success = op["responses"][str(entry.status)]
         _named_examples(
