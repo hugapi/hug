@@ -920,9 +920,14 @@ class HTTP(Interface):
                 size = os.path.getsize(content.name)
             if request.range and size:
                 start, end = request.range
+                if start < 0:  # Falcon returns bytes=-5, the last five bytes, as (-5, -1)
+                    start = max(size + start, 0)
                 if end < 0:
                     end = size + end
-                end = min(end, size)
+                end = min(end, size - 1)
+                if start > end:
+                    content.close()
+                    raise falcon.HTTPRangeNotSatisfiable(size)
                 length = end - start + 1
                 content.seek(start)
                 response.data = content.read(length)

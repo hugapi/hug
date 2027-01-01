@@ -257,6 +257,49 @@ def test_range_request():
     assert hug.test.get(api, "image", headers={"range": "bytes=0--1"})
 
 
+@pytest.mark.parametrize(
+    "requested, content, content_range",
+    (
+        ("bytes=0-3", "0123", "bytes 0-3/10"),
+        ("bytes=7-", "789", "bytes 7-9/10"),
+        ("bytes=9-9", "9", "bytes 9-9/10"),
+        ("bytes=-3", "789", "bytes 7-9/10"),
+        ("bytes=-50", "0123456789", "bytes 0-9/10"),
+        ("bytes=7-50", "789", "bytes 7-9/10"),
+    ),
+)
+def test_range_request_content(tmp_path, requested, content, content_range):
+    """Test to ensure the requested part of a file is returned, with the matching header"""
+    digits = tmp_path / "digits.bin"
+    digits.write_bytes(b"0123456789")
+    api = hug.API("test_range_request_content")
+
+    @hug.get(api=api, output=hug.output_format.file)
+    def file():
+        return str(digits)
+
+    response = hug.test.get(api, "file", headers={"range": requested})
+    assert response.status == falcon.HTTP_206
+    assert response.data == content
+    assert response.headers_dict["content-range"] == content_range
+
+
+def test_range_request_after_end_of_file(tmp_path):
+    """Test to ensure a range that starts after the last byte is refused"""
+    digits = tmp_path / "digits.bin"
+    digits.write_bytes(b"0123456789")
+    api = hug.API("test_range_request_after_end_of_file")
+
+    @hug.get(api=api, output=hug.output_format.file)
+    def file():
+        return str(digits)
+
+    for requested in ("bytes=10-", "bytes=20-30"):
+        response = hug.test.get(api, "file", headers={"range": requested})
+        assert response.status == falcon.HTTP_416
+        assert response.headers_dict["content-range"] == "bytes */10"
+
+
 def test_parameters_override():
     """Test to ensure the parameters override is handled as expected"""
 
