@@ -374,12 +374,14 @@ class Formats(unittest.TestCase):
     def test_wrapped_http_text_offers(self):
         import typing
 
-        hints = [typing.Annotated[Money, "help"]]
+        hints = [typing.Annotated[Money, "help"], typing.Annotated[typing.Any, "help"]]
         if hasattr(typing, "TypeAliasType"):
             hints.extend(
                 [
                     typing.TypeAliasType("Price", Money),
                     typing.TypeAliasType("Label", hints[0]),
+                    typing.TypeAliasType("Dynamic", typing.Any),
+                    typing.TypeAliasType("Wrapped", hints[1]),
                 ]
             )
         for hint in hints:
@@ -400,6 +402,31 @@ class Formats(unittest.TestCase):
                         client.get("/price", headers={"Accept": "text/plain"}).content,
                         b"USD 19.90",
                     )
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_dynamic_alias_without_json_converter(self):
+        import typing
+
+        if not hasattr(typing, "TypeAliasType"):
+            self.skipTest("requires Python 3.12")
+        namespace = {
+            "Dynamic": typing.TypeAliasType("Dynamic", typing.Any),
+            "photo": photo,
+            "__name__": "gallery",
+        }
+        exec("def picture() -> Dynamic: return photo()", namespace)  # noqa: S102 - isolated module
+        app = hug.Group()
+        app.get("/picture")(namespace["picture"])
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.get("/picture", headers={"Accept": "text/plain"}).content, b"Map"
+            )
+            self.assertEqual(
+                client.get(
+                    "/picture", headers={"Accept": "application/json"}
+                ).status_code,
+                406,
+            )
 
     @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
     def test_collection_alias(self):

@@ -1,7 +1,5 @@
 """Describe routes as OpenAPI 3.1, in the words that hug-dev uses."""
 
-from typing import Any
-
 from hug._json_schema import entries, entry, result
 
 from ._routes import AGREED, BODY, EMPTY, SIZE, UNSAFE
@@ -163,7 +161,7 @@ def _responses(operation, takes_body):
         done["content"] = {"application/json": {"schema": schema}}
         if operation.output:
             done["content"] = {}
-        if operation.output or operation.human or operation.hint is Any:
+        if operation.output or operation.human:
             done["content"]["text/plain"] = {"schema": {"type": "string"}}
     found[str(operation.status)] = done
     if operation.method == "head":  # An answer to HEAD has no body.

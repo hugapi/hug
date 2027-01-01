@@ -214,6 +214,11 @@ def _unwrapped(hint):
     return hint
 
 
+def dynamic_result(hint):
+    """A transparent alias or annotation does not fix the representation."""
+    return _unwrapped(hint) in (typing.Any, inspect.Signature.empty)
+
+
 def declared_text(hint, human, structured):
     kind = _unwrapped(hint)
     return isinstance(kind, type) and human.get(kind) != structured.get(kind)

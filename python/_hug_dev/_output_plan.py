@@ -4,7 +4,14 @@ import inspect
 import typing
 from contextvars import ContextVar
 
-from hug._formats import applies, declared_text, formats, human_projection, projection
+from hug._formats import (
+    applies,
+    declared_text,
+    dynamic_result,
+    formats,
+    human_projection,
+    projection,
+)
 from hug._json_schema import result
 
 http_choice = ContextVar("http_choice", default=None)
@@ -27,6 +34,10 @@ def choices_for(fn, hint, binding, to, host, include=None, explicit=False):
         if choices == base or host == "http" and not declared_text(hint, choices, base):
             return None
     semantic = host != "http" or to == "text"
+    # A wrapped Any still needs the core to resolve its declaration, even
+    # when this representation has no converters (e.g. a text-only label).
+    if dynamic_result(hint) and hint not in (typing.Any, inspect.Signature.empty):
+        return choices
     if applies(hint, choices, semantic):
         return choices
     return None
