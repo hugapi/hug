@@ -15,7 +15,7 @@ import tempfile
 import time
 from pathlib import Path
 
-VARIANTS = ("today", "native", "split")
+VARIANTS = ("today", "native", "pure", "split")
 SOURCE = b"import sys\nimport os\n"
 CASES = {
     "help": (["--help"], 0),
@@ -48,15 +48,17 @@ def tiny(root, folder):
     Path(folder, "live.py").write_text(TODAY.replace("hug_cli", "hug"))
     python = root / "native/env/bin/python"
     tool = Path(__file__).resolve().with_name("saved_plan.py")
-    subprocess.run(
-        [python, tool, "live:greeting", "native.py"],
-        check=True,
-        cwd=folder,
-        env={**os.environ, "PYTHONPATH": folder},
-    )
+    for output in (["native.py"], ["pure.py", "--pure"]):
+        subprocess.run(
+            [python, tool, "live:greeting", *output],
+            check=True,
+            cwd=folder,
+            env={**os.environ, "PYTHONPATH": folder},
+        )
     return {
         "today": [root / "today/env/bin/python", "today.py", "--name", "Ada"],
         "native": [python, "native.py", "--name", "Ada"],
+        "pure": [python, "pure.py", "--name", "Ada"],
         "live": [python, "live.py", "--name", "Ada"],
     }
 
@@ -80,7 +82,7 @@ def main():
     args = parser.parse_args()
     root = args.folder.resolve()
     rows = {("python", "starts and exits"): []}
-    rows |= {(name, "run greet"): [] for name in ("today", "native", "live")}
+    rows |= {(name, "run greet"): [] for name in ("today", "native", "pure", "live")}
     rows |= {(v, case): [] for case in CASES for v in VARIANTS}
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "sorted.py").write_text("import os\nimport sys\n")

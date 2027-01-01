@@ -1,32 +1,58 @@
 # Shared core: evidence from Stage 0
 
 Measured on 31 December 2026 for [the shared core goal](../SHARED_CORE_GOAL.md).
-Linux x86-64, CPython 3.12.16, 32 processors, load below 3. The prototypes
+Linux x86-64, CPython 3.12.16, 32 processors, load below 5. The prototypes
 are in [research/shared-core](shared-core). None of them ship.
+
+## Recommendation: change the plan before Stage 1
+
+No stop condition was hit, and the saved plan, the layout and the corpus should
+go ahead. But the evidence does not support a compiled core for commands. A
+launcher written in Python, with the same plan and the same answers, starts as
+fast. Keep the first core in Python and use Rust where a measurement shows a
+gain. An independent review reached the same conclusion and asked for the
+Python control, which was missing.
 
 ## Stop conditions
 
 | Condition | Limit | Measured | Result |
 | --- | --- | --- | --- |
-| Startup against today's hug-cli | at least 2x faster | isort help 96.4 to 13.9 ms (6.9x), version 93.5 to 12.7 ms, bad option 93.9 to 12.9 ms. A tiny command that runs: 43.1 to 12.3 ms (3.5x) | Pass |
-| Core size, compressed | 1 MB | 329 KB wheel, of which the extension is 310 KB | Pass |
+| Startup against today's hug-cli | at least 2x faster | isort help 97.5 to 14.2 ms (6.9x), version 93.0 to 12.7 ms, bad option 93.9 to 12.9 ms. A tiny command that runs: 43.1 to 12.7 ms (3.4x) | Pass |
+| Core size, compressed | 1 MB | 329 KB before the Python control was added, of which the extension is 310 KB | Pass |
 | isort options that need Python | 10% | None to parse. One of 97 has help text that depends on the running Python | Pass |
+
+What Rust adds to that, in ms, medians of 30 fresh processes:
+
+| Case | Today | Saved plan, Rust | Saved plan, Python |
+| --- | ---: | ---: | ---: |
+| isort --help | 97.5 | 14.2 | 13.6 |
+| isort --version | 93.0 | 12.7 | 12.0 |
+| isort, unknown option | 93.9 | 12.9 | 12.7 |
+| isort, bad value | 94.4 | 12.8 | 12.5 |
+| A tiny command that runs | 43.1 | 12.7 | 12.3 |
+| Bare Python | 11.2 | | |
+
+The last two columns are within the noise. Reading 5,000 file names takes either
+one 1.8 ms. The Python
+launcher is 369 lines and 4 KB compressed. It imports only sys and os. The gain
+comes from saving the plan, launching outside the application's package, and
+not importing typing, re, inspect or dataclasses.
 
 Later gates these numbers inform:
 
 | Stage 1 gate | Measured | Reading |
 | --- | --- | --- |
-| Core at most 400 KB | 329 KB | About 70 KB left for rules, examples and hug.local |
-| isort help, version and bad options at most 18 ms | 12.7 to 13.9 ms | Met. Bare Python takes 10.9 ms |
-| hug.local at least 10x faster | 184 µs today, 0.4 µs for the same checks by hand | Within reach |
+| Core at most 400 KB | 329 KB with Rust, about 22 KB without | Rust leaves 71 KB for rules, examples, hug.local and everything the goal lists under core contents. That is unlikely to be enough |
+| isort help, version and bad options at most 18 ms | 12.0 to 14.2 ms | Met either way |
+| hug.local at least 10x faster | 184 µs today, 0.4 µs for the same checks by hand in Python | A lower bound. It shows room, not that a general version gets there |
 
-**A real isort run is not faster.** Sorting stdin took 100.2 ms before and
-100.9 ms after. Checking a file took 100.8 and 101.3 ms. isort's own imports
+**A real isort run is not faster.** Sorting stdin took 100.1 ms before and
+103.3 ms after. Checking a file took 100.6 and 101.5 ms. isort's own imports
 dominate. Moving the handler out of the module that declares the options saves
 about 14 ms, and that is a change in the application.
 
 **Nor is a command without a saved plan.** The same tiny command read live from
-its function takes 42.8 ms, as today. Editable installs work this way.
+its function takes 43.5 ms, as today. Editable installs work this way.
 
 ## One corpus for every interface
 
@@ -37,9 +63,12 @@ and the static reader. Differences are listed with a reason and a stage in
 CI runs it with the full package and with only the small ones, and when Python,
 Rust or runtime files change. The workflow itself has not run.
 
-A seeded random comparison checks the same calls everywhere and against an
-oracle that does not use Hug. 10,800 calls a run, several seeds, no unexplained
-difference. A bug planted in the integer parser was found.
+A seeded random comparison holds the three command parsers, HTTP, MCP and
+hug.local to an oracle that uses no Hug code. It also checks that a rejection
+names a field that is really wrong. 10,800 calls a run, several seeds, no
+unexplained difference. A bug planted in the integer parser was found. The
+values given to HTTP, MCP and hug.local are well typed, so wrong types are
+covered only by the listed cases. hug-http and hug-mcp bind too little to join.
 
 What the corpus says about today's interfaces:
 
@@ -57,10 +86,17 @@ What the corpus says about today's interfaces:
   on the CLI, HTTP and MCP after the function has run.
 - hug.CLI fails on a result beyond 64 bits after the function has run, and
   cannot start with such a default.
+- A switch that starts on and declares `names=` cannot be turned off in hug.CLI.
 
-Two defects turned up and are fixed. The Rust list of sensitive names missed
+Older defects that turned up are fixed. The Rust list of sensitive names missed
 dotted names such as `user.pin`. hug.Command read a dash with a non-ASCII digit
 as a negative number.
+
+The review found four defects in the new integer and switch rules, also fixed
+and covered: bounds took any text default for a large integer, a large integer
+default could reach a text field as a string, a rule on text or an int subclass
+mishandled one, and zeros could pass the 4300 digit limit. The static reader
+also missed the negative of a switch with a sensitive name.
 
 ## Integers and switches
 
@@ -73,25 +109,27 @@ This adds 22 switches to isort's converted command, such as `--no-quiet`, and
 makes one abbreviation (`--no-s`) ambiguous. isort would need `negative=False`
 on those to keep its exact grammar.
 
-## isort on the native core
+## isort on a saved plan
 
 The prototype saves a live command as a versioned JSON plan. A generated module
-beside the application's package holds it and calls the core. The core parses,
-answers help and mistakes, and imports the application only for valid input.
+beside the application's package holds it and calls a launcher, in Rust or in
+Python. The launcher parses, answers help and mistakes, and imports the
+application only for valid input.
 
 Both of isort's commands were held to the Python parser: output, exit status,
 values and types, for every flag, every abbreviation, help at 241 widths, and
 about 500,000 random command lines. They agree, apart from the non-ASCII digit
-above, now fixed. The comparison includes file names that are not valid UTF-8
+above, now fixed. The Python launcher agrees on 250,000 more. The comparison includes file names that are not valid UTF-8
 and 5,000 files at once. hug-core's own list type stops at 128 items, so Stage 1
 cannot use it for command arguments.
 
 Points for the design:
 
-- Help is the larger part of the new code, and it is presentation. The speed
-  needs it to be native. Either the core contains it or hug-cli ships its own
-  extension. The goal says presentation stays out of the core, so this needs a
-  decision.
+- Help is presentation, and the goal keeps presentation out of the core. The
+  speed does not need it there. hug-cli can own it in Python.
+- With a Python launcher the full tool still parses in Rust, for static help,
+  completion and the server. So two parsers remain, and the corpus is what keeps
+  them equal. That is the cost of this recommendation.
 - `import typing` in `hug/__init__.py` cost 8 ms and was the difference between
   missing and meeting 18 ms. CI should fail if the core imports it.
 - Python 3.14 wraps text slightly differently from 3.11 and 3.12, by a trailing
@@ -99,9 +137,9 @@ Points for the design:
 - A plan built on one Python carries its version in the help of `--py`. A check
   that the plan matches the function fails on another Python until that text is
   constant.
-- Replacing the Python parser with a compiled core ends support for PyPy, which
+- Requiring a compiled core would end support for PyPy, which
   isort lists, and for any platform without a wheel. There is no Python
-  fallback in the goal. Free-threaded CPython 3.13 and 3.14 cannot load abi3
+  fallback in the goal. A Python core avoids all of this. Free-threaded CPython 3.13 and 3.14 cannot load abi3
   extensions either.
 
 ## Package layout
@@ -113,7 +151,7 @@ loads an interface on first use from a fixed table.
 | --- | --- |
 | All 16 combinations of interfaces, installed new | Each works. A missing one names what to install |
 | Removal in all 120 orders with uv, 13 with pip | Nothing left behind, the rest keeps working |
-| Hug 2.7.0 to hug, hug[cli] and hug[dev], and back, pip and uv | Clean both ways |
+| Hug 2.7.0 to hug, hug[cli] and hug[dev], and back, pip and uv | No file left behind. The way back removed the interfaces first |
 | Mismatched versions | Both resolvers refuse. If forced, import refuses. pip warns, uv does not |
 | mypy --strict and pyright, one interface and all | Correct types. Misspelled names are reported |
 
@@ -125,8 +163,26 @@ loads an interface on first use from a fixed table.
 - Someone who upgrades from 2.7 with plain `pip install -U hug` gets the core
   only. The `hug` script disappears, and `hug.get` says only that the attribute
   is missing. Stage 2 should point 2.7 names to the right extra.
-- A CLI-only download grows from 28,588 to 337,415 bytes, and becomes
+- Installing 2.7 directly over the new layout leaves hug-cli behind, useless.
+  pip reports the conflict and uv says nothing.
+- The prototype has no `hug` script, so the handover of `bin/hug` from 2.7 to
+  hug-dev is untested.
+- With Rust, a CLI-only download grows from 28,588 to 337,415 bytes, and becomes
   specific to a platform.
+
+## The later additions to the goal
+
+- **Examples and invariants in the core: keep.** Three interfaces refuse or
+  hide them today, and the same rule reads differently in each. They are Python
+  callables, so they gain nothing from Rust.
+- **hug.local as the single path: change.** It is the least faithful interface
+  today. Build one prepared check, call, check step that hug.local and every
+  interface use, and make hug.local a thin wrapper.
+- **Semantic outputs: split.** Tables and ui results fail on three interfaces,
+  so the need is real. Start with text, tables and pages of results. Leave
+  layout such as columns out of the core.
+- **hug[storage]: keep it a separate package, and leave it out of Stage 1.**
+  Nothing here tested it.
 
 ## Not tested
 
@@ -152,6 +208,7 @@ python layout.py $CORE ../../target/layout
 python layout.py $CORE ../../target/layout --version 3.0.0a10
 python isort_case.py $ISORT ../../target/small ../../target/layout ../../target/isort
 ../../target/isort/native/env/bin/python -I compare_isort.py
+../../target/isort/native/env/bin/python -I compare_isort.py --pure
 python measure_isort.py ../../target/isort
 python check_layout.py ../../target/layout $OLD
 python check_types.py ../../target/layout $TOOLS

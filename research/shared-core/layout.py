@@ -173,6 +173,8 @@ def core_files(library, version):
     for path in (RUNTIMES / "core").glob("*.py"):
         if path.name != "__init__.py":
             files[f"hug/{path.name}"] = path.read_text()
+    # The same launcher without Rust, to measure what Rust adds.
+    files["hug/_launch.py"] = (Path(__file__).with_name("pure_launch.py")).read_text()
     files["hug/_core.abi3.so"] = Path(library).read_bytes()
     return files
 

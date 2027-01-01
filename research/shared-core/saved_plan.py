@@ -18,13 +18,13 @@ MODULE = '''"""Generated from {source}. Do not edit. Regenerate it with saved_pl
 
 import sys
 
-from hug import _core
+from hug import {core}
 
 PLAN = {plan!r}
 
 
 def main():
-    return _core.launch(PLAN)
+    return {core}.launch(PLAN)
 
 
 if __name__ == "__main__":
@@ -90,12 +90,19 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--handler", help="module:function to call instead")
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--pure", action="store_true", help="launch without Rust")
     args = parser.parse_args()
     from hug import _core
 
     plan = json.dumps(describe(load(args.source), args.handler)).encode()
     # The core writes the saved form, so only one implementation defines it.
-    text = MODULE.format(source=args.source, plan=_core.save(plan).encode())
+    saved = _core.save(plan)
+    text = MODULE.format(
+        source=args.source,
+        core="_launch" if args.pure else "_core",
+        # Bytecode stores a dict literal, so Python needs no JSON to read one.
+        plan=json.loads(saved) if args.pure else saved.encode(),
+    )
     if not args.check:
         args.output.write_text(text)
     elif args.output.read_text() != text:

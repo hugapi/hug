@@ -1,9 +1,10 @@
-"""Install the Hug version of isort three ways, from a checkout it only reads.
+"""Install the Hug version of isort four ways, from a checkout it only reads.
 
 python isort_case.py ISORT_CHECKOUT SMALL_WHEELS LAYOUT_WHEELS OUTPUT
 
 today   imports hug_cli and runs isort.cli:sort_main, as it does now
 native  imports hug and starts from a launch module outside the package
+pure    native, with the launcher in Python and no compiled code loaded
 split   native, with the handler in a module that declares no options
 Each gets its own environment under OUTPUT.
 """
@@ -76,9 +77,15 @@ def prepare(name, files, output, links):
         install(python, wheel, links=links)
         tool = Path(__file__).with_name("saved_plan.py")
         moved = ["--handler", "isort._sort:sort"] if name == "split" else []
+        if name == "pure":
+            moved = ["--pure"]
         for source, module, extra in (
             ("isort.cli:sorting", "launch_isort.py", moved),
-            ("isort.cli:identification", "launch_isort_identify.py", []),
+            (
+                "isort.cli:identification",
+                "launch_isort_identify.py",
+                moved if name == "pure" else [],
+            ),
         ):
             run(python, "-I", tool, source, folder / module, *extra)
             run(python, "-I", tool, source, folder / module, *extra, "--check")
@@ -95,7 +102,7 @@ if __name__ == "__main__":
     for name in ("checkout", "small", "layout", "output"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
-    for name in ("today", "native", "split"):
+    for name in ("today", "native", "pure", "split"):
         prepare(
             name,
             package(args.checkout),

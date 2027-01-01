@@ -1,7 +1,7 @@
-"""Hold the native parser to the Python one on isort's own commands.
+"""Hold the saved-plan parsers to the live Python one on isort's own commands.
 
 Run it inside an environment from isort_case.py, where both are installed:
-python -I compare_isort.py [--rounds 40000] [--seed 1]
+python -I compare_isort.py [--rounds 40000] [--seed 1] [--pure]
 """
 
 import argparse
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from isort import cli
 from saved_plan import describe
 
-from hug import _core
+from hug import _core, _launch
 
 PROG = "isort"
 WORDS = (
@@ -76,7 +76,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rounds", type=int, default=40_000)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--pure", action="store_true", help="test the Python launcher")
     args = parser.parse_args()
+    core = _launch if args.pure else _core
     rng = random.Random(args.seed)
     sys.argv[0] = PROG
     problems = []
@@ -88,22 +90,24 @@ def main():
 
     for _ in range(args.rounds // 4):
         text, width = random_text(rng), rng.randint(1, 60)
-        same("wrap", (text, width), textwrap.wrap(text, width), _core.wrap(text, width))
+        same("wrap", (text, width), textwrap.wrap(text, width), core.wrap(text, width))
 
     for name in ("sorting", "identification"):
         command = getattr(cli, name)
         plan = _core.save(json.dumps(describe(command)).encode()).encode()
+        if args.pure:
+            plan = json.loads(plan)
         for columns in (*range(1, 241), 1000):
             os.environ["COLUMNS"] = str(columns)
             same(
                 "help", (name, columns),
-                command.format_help(PROG), _core.format_help(plan, PROG, columns),
+                command.format_help(PROG), core.format_help(plan, PROG, columns),
             )  # fmt: skip
         os.environ["COLUMNS"] = "90"
 
         def both(argv, command=command, plan=plan, name=name):
             left = observe(lambda: command.parse_args(argv))
-            right = observe(lambda: _core.parse(plan, argv, PROG))
+            right = observe(lambda: core.parse(plan, argv, PROG))
             same("argv", (name, argv), left, right)
             kind = "values" if left[0] == "values" else "mistake"
             counts[kind if left[1] != 0 else "help or version"] += 1
