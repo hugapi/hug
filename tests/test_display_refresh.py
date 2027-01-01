@@ -21,6 +21,18 @@ def save(quantity: int):
     return "private receipt"
 
 
+def approve():
+    pass
+
+
+def deferred(key):
+    yield key
+
+
+async def stream(key):
+    yield key
+
+
 def labels(reply):
     return [child["label"] for child in reply["root"]["tree"]["children"]]
 
@@ -184,6 +196,87 @@ class DisplayRefresh(unittest.TestCase):
         self.assertEqual([c.state for c in clients], [["a"], ["b"]])
         windows.close()
         self.assertTrue(all(c.closed and not c.connections for c in clients))
+
+    def test_replacement_form_does_not_inherit_success(self):
+        read = Mock(return_value="Save succeeded")
+
+        def view(state):
+            form = hug.form(save if state else approve, key="decision")
+            return ui.column(
+                form, ui.display("-", key="notice", refresh_on=form.success, read=read)
+            )
+
+        session = ui.session(view, state=list)
+        self.addCleanup(session.close)
+        session.state.append("approved")
+        reply = session.respond(event(session.root, "decision"))
+        self.assertEqual(reply["form"], {"result": "Saved"})
+        self.assertEqual(labels(reply)[1], "-")
+        read.assert_not_called()
+
+    def test_generator_actions_never_emit_success(self):
+        read = Mock(return_value="Saved")
+
+        def view(action):
+            return ui.column(
+                *ui.buttons("a", action),
+                ui.display("-", key="notice", refresh_on="a", read=read),
+            )
+
+        for action in (deferred, stream):
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                ui.session(view, state=lambda action=action: action)
+            session = ui.session(
+                view, state=lambda action=action: lambda key: action(key)
+            )
+            self.assertIn("unknown", session.respond(event(session.root, "a"))["error"])
+            self.assertTrue(session.closed)
+        read.assert_not_called()
+
+    def test_checkbox_change_preserves_source_but_rebinding_does_not(self):
+        class State:
+            checked = False
+
+            def mark(self, row, *, checked):
+                self.checked = checked
+
+        def view(state):
+            return ui.column(
+                ui.checkbox("Ready", state.checked, state.mark, "row", key="ready"),
+                ui.display(
+                    "-", key="status", refresh_on="ready", read=lambda key: "Done"
+                ),
+            )
+
+        session = ui.session(view, state=State)
+        self.addCleanup(session.close)
+        reply = session.respond(event(session.root, "ready", checked=True))
+        self.assertEqual(labels(reply)[1], "Done")
+        session.state = State()
+        reply = session.respond(event(session.root, "ready", checked=False))
+        self.assertEqual(labels(reply)[1], "-")
+
+    def test_close_inside_reader_abandons_projection(self):
+        later = Mock(return_value="Never")
+
+        def close(key):
+            session.close()
+            return "Never"
+
+        def view(state):
+            return ui.column(
+                ui.button("Go", save, 1, key="go"),
+                ui.display("-", key="first", refresh_on="go", read=close),
+                ui.display("-", key="last", refresh_on="go", read=later),
+            )
+
+        session = ui.session(view, state=dict)
+        reply = session.respond(event(session.root, "go"))
+        self.assertTrue(session.closed)
+        self.assertNotIn("root", reply)
+        self.assertTrue(reply["completed"])
+        self.assertFalse(session.actions or session.connections)
+        later.assert_not_called()
 
     def test_terminal_order_trace(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))

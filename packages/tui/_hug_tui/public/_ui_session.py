@@ -24,7 +24,17 @@ except ModuleNotFoundError as error:
 from ._ui import Node, Style, _check
 
 
+def _deferred(function):
+    return (
+        inspect.iscoroutinefunction(function)
+        or inspect.isgeneratorfunction(function)
+        or inspect.isasyncgenfunction(function)
+    )
+
+
 def _sync(value):
+    if inspect.isgenerator(value) or inspect.isasyncgen(value):
+        raise TypeError("Component actions must finish without yielding")
     if inspect.isawaitable(value):
         if inspect.iscoroutine(value):
             value.close()
@@ -36,7 +46,7 @@ def _form(form):
     # The core wheel includes the same page adapter as the prebuilt clients.
     from . import _app_session, rendering
 
-    if form.navigate_on_success or inspect.iscoroutinefunction(form.function):
+    if form.navigate_on_success or _deferred(form.function):
         raise ValueError("Use a synchronous form without navigation in ui.page")
     plan = rendering.describe(lambda: form, _sync, rendering.handler, desktop=True)()
     description = _app_session.Session().component(plan)
@@ -70,19 +80,28 @@ def _inputs(fields, values):
     return inputs
 
 
-def _unchanged(old, node):
+def _unchanged(old, node, *, delivery=False):
     """Never call application equality or disclose bound arguments."""
     if (
         old is None
         or old.label != node.label
         or old.kind != node.kind
-        or (node.kind in ("form", "checkbox") and old.props != node.props)
+        or (node.kind == "form" and old.props != node.props)
+        or (node.kind == "checkbox" and not delivery and old.props != node.props)
         or old.event != node.event
     ):
         return False
     before, after = old.callback, node.callback
     if before is not after and not (
-        inspect.ismethod(before)
+        # Built-in bound methods such as list.append are recreated on lookup.
+        (
+            delivery
+            and inspect.isbuiltin(before)
+            and inspect.isbuiltin(after)
+            and before.__self__ is after.__self__
+            and before == after
+        )
+        or inspect.ismethod(before)
         and inspect.ismethod(after)
         and before.__self__ is after.__self__
         and before.__func__ is after.__func__
@@ -154,7 +173,7 @@ class Session:
                     raise ValueError("Use unique shortcuts")
                 shortcuts.add(name.lower())
             if node.callback is not None:
-                if key is None or inspect.iscoroutinefunction(node.callback):
+                if key is None or _deferred(node.callback):
                     raise ValueError("Use a keyed synchronous action")
                 actions[key] = node
                 generations[key] = (
@@ -176,11 +195,7 @@ class Session:
                 "shortcuts": list(node.shortcuts),
             }
             if node.refresh_on:
-                if (
-                    node.kind != "display"
-                    or not key
-                    or inspect.iscoroutinefunction(node.read)
-                ):
+                if node.kind != "display" or not key or _deferred(node.read):
                     raise ValueError(
                         "Link only keyed displays with synchronous readers"
                     )
@@ -188,7 +203,11 @@ class Session:
             result["children"] = [project(child) for child in node.children]
             return result
 
+        if self.closed:
+            raise RuntimeError("Session closed")
         tree = project(self.view(self.state))
+        if self.closed:
+            raise RuntimeError("Session closed")
         connections = {}
         for display, result in displays:
             triggers = []
@@ -199,6 +218,13 @@ class Session:
                     raise ValueError("Link each source to a display only once")
                 triggers.append(sources[source])
             connections[display.key] = tuple(triggers)
+        # A reused key cannot deliver success to a different action. A changed
+        # checked value is an expected result of the same checkbox action.
+        if success is not None and (
+            success not in actions
+            or not _unchanged(self.actions[success], actions[success], delivery=True)
+        ):
+            success = None
         # A newly attached or removed edge cannot consume a previous event.
         for display, result in displays:
             if success in connections[display.key] and success in self.connections.get(
@@ -212,6 +238,8 @@ class Session:
                         result["label"] = text
                 except Exception:  # noqa: BLE001 - isolate read failures after commit
                     result["label"] = "Action completed. Refresh unavailable."
+                if self.closed:
+                    raise RuntimeError("Session closed")
         self.connections = connections
         self.root = {
             "kind": "components",

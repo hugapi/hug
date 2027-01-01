@@ -77,7 +77,12 @@ A style function runs during composition and must only describe appearance.
   check current access inside each writer and reader. Visibility grants nothing.
 - Connect only controls on this page. Remove a source from the tuple or
   omit both display options to disconnect. Both renders must contain the
-  edge. Closing a session retires every link. Stale revisions are rejected.
+  edge and the same action binding. Use a stable function or bound method.
+  Replacing a form under the same key cannot transfer success. Toggling
+  a checkbox keeps its action when only the checked state changes.
+  Closing a session retires every link. Stale revisions are rejected.
+- Actions must finish synchronously. A generator or async generator
+  cannot confirm a write. Closing during a read stops further delivery.
 - A correction skips linked reads. An unexpected action exception closes
   the session with an unknown outcome. Never replay it automatically.
   A failed read replaces only that display with a completion notice.
