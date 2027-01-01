@@ -31,8 +31,8 @@ optional value, a list of these, and `**options: Unpack[TypedDict]`. It refuses
 anything else when it reads the function, and so it refuses async functions and
 constraints of other libraries that it cannot check. It never ignores them.
 A result may have any other type, such as a record. Then only `hug.ensure` checks
-it. Put `hug.local` above every other decorator, because Hug calls the function
-itself and would skip them.
+it. Hug calls the function itself and would skip a decorator that wraps it, so it
+refuses one above or below `hug.local`. Hug's own, such as `hug.require`, are fine.
 
 ## Offer it as a command
 
@@ -91,7 +91,9 @@ checks run first, after the words are read and before any rule or the function.
 Help asks nobody. `group.cli(requires=...)` adds a check for one command.
 
 The check belongs to the group's entry. The function stays an ordinary function,
-so calling it in Python, or offering it with `hug.Command`, does not ask.
+so calling it in Python, or offering it with `hug.Command`, does not ask. A group
+that runs on its own, as with `admin.main`, asks its own checks and not those of
+the groups around it. Offer only the outermost group.
 
 A group belongs to the core, and each interface brings its own methods. Without
 hug-cli, `group.cli` says what to install. Each interface reads only its own
@@ -118,8 +120,8 @@ not with `hasattr`. The complete example in
 `examples/outside_interface` uses public names only.
 
 To work with groups, record a function with `group.add("mine", name, function,
-settings)` and read `group.entries("mine")`. Each entry has its function, settings,
-path, tags and every check around it. Call `entry.permit()` before you read the
+settings)` and read `group.entries("mine")`. Each `hug.Entry` has its function,
+settings, path, tags and every check around it. Call `entry.permit()` before you read the
 inputs. It raises PermissionError.
 
 ## What belongs in the core

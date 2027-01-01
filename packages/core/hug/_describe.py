@@ -23,7 +23,7 @@ from typing import (
     is_typeddict,
 )
 
-from ._check import Prepared, _reader, _required, plain, requirement
+from ._check import MAX_DIGITS, Prepared, _reader, _required, plain, requirement
 from ._examples import wire
 from ._rules import Dependency, Duration, Email, Length, Mark, NonEmpty, Range
 from ._sensitive import _hide_default
@@ -190,6 +190,8 @@ def _read_type(name, hint):
             raise _Unsupported(
                 f"{name}: use choices that are all text or all integers."
             )
+        if kinds == {int} and any(abs(choice) >= 10**MAX_DIGITS for choice in choices):
+            raise ValueError(f"{name}: use shorter integers.")
         item["choices"] = list(choices)
         (hint,) = kinds
     if hint not in KINDS:

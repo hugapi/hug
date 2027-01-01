@@ -41,14 +41,19 @@ def _literal(value, depth=0):
     """One entry on each line, so a change to the command reads well in a diff."""
     if isinstance(value, str):
         return str.__repr__(value)  # An enumeration would write its own name.
-    if depth == 3 or not isinstance(value, (dict, list)) or not value:
+    if not isinstance(value, (dict, list)) or not value:
         return repr(value)
-    inner = "    " * (depth + 1)
     if isinstance(value, dict):
-        lines = [f"{key!r}: {_literal(part, depth + 1)}" for key, part in value.items()]
+        lines = [
+            f"{_literal(key)}: {_literal(part, depth + 1)}"
+            for key, part in value.items()
+        ]
     else:
         lines = [_literal(part, depth + 1) for part in value]
     left, right = ("{", "}") if isinstance(value, dict) else ("[", "]")
+    if depth >= 3:
+        return left + ", ".join(lines) + right
+    inner = "    " * (depth + 1)
     body = "".join(f"{inner}{line},\n" for line in lines)
     return f"{left}\n{body}{inner[4:]}{right}"
 
@@ -86,7 +91,9 @@ def main(argv=None):
         before = path.read_text(encoding="utf-8") if path.exists() else None
         if not check:
             first = (before or "").partition("\n")[0]
-            if before and not (first.startswith(MARK[0]) and first.endswith(MARK[1])):
+            if before is not None and not (
+                first.startswith(MARK[0]) and first.endswith(MARK[1])
+            ):
                 print(f"hug: {output} was not written by hug save.", file=sys.stderr)
                 return 2
             path.write_text(text, encoding="utf-8")

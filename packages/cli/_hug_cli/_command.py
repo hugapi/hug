@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 from contextvars import ContextVar
 
-from hug._check import fingerprint
+from hug._check import MAX_DIGITS, fingerprint
 from hug._group import _word
 from hug._rules import raw
 
@@ -107,7 +107,7 @@ class Command:
             "supplied", default=None
         )
         self._built: tuple[Prepared, dict[str, Any]] | None = None
-        if not _launch.starting:  # A mistake shows where it was made.
+        if not _launch.starting.get():  # A mistake shows where it was made.
             self._build(**{**_DEFAULTS, **settings})  # type: ignore[arg-type]
 
     @property
@@ -137,7 +137,7 @@ class Command:
         function = raw(self.handler)
         return [
             f"{function.__module__}:{function.__qualname__}",
-            crc32(repr(given).encode("utf-8", "backslashreplace")),
+            crc32(repr(_exact(given)).encode("utf-8", "backslashreplace")),
             fingerprint(self.handler),
         ]
 
@@ -165,6 +165,8 @@ class Command:
             raise ValueError("Use repeat='last' or repeat='error'.")
         if result not in ("status", "print", "silent"):
             raise ValueError("Use result='status', 'print' or 'silent'.")
+        if not isinstance(error_format, str):
+            raise TypeError("Use text for error_format.")
         try:
             error_format.format(prog="", message="")
         except (KeyError, IndexError):
@@ -294,6 +296,9 @@ class Command:
             if any(type(choice) is not types for choice in marker.choices):
                 raise TypeError(f"{name}: choices must match the type.")
             item["choices"] = list(marker.choices)
+        for value in (*marker.choices, marker.implicit):
+            if type(value) is int and abs(value) >= 10**MAX_DIGITS:
+                raise ValueError(f"{name}: use shorter integers.")
         if marker.implicit is not None:
             if field.get("sensitive"):
                 # It would stand in the source, in a saved command and in errors.
@@ -393,25 +398,33 @@ def _known(settings):
             raise TypeError(f"A command has no setting {name!r}.")
 
 
+def _exact(value):
+    """A setting as plain values. Never trust a repr that an application wrote."""
+    if value is None or isinstance(value, (bool, int, Option, Argument)):
+        return value
+    if isinstance(value, str):
+        return str.__str__(value)
+    if hasattr(value, "items"):
+        return [[_exact(key), _exact(part)] for key, part in value.items()]
+    return [_exact(part) for part in value]
+
+
 def _command(entry):
     """One function of a group as a command."""
-    for check in entry.requires:
-        code = getattr(check, "__code__", None)
-        if code is not None:
-            from inspect import Parameter, signature
+    from inspect import signature
 
-            needed = [
-                name
-                for name, parameter in signature(check).parameters.items()
-                if parameter.default is Parameter.empty
-                and parameter.kind
-                not in (Parameter.VAR_POSITIONAL, Parameter.VAR_KEYWORD)
-            ]
-            if needed:
-                raise TypeError(
-                    f"{entry.name}: a command cannot give {needed[0]} to the check "
-                    f"{check.__qualname__}. Use one without arguments."
-                )
+    for check in entry.requires:
+        try:
+            shape = signature(check)
+        except ValueError:  # A built-in may not say.
+            continue
+        try:
+            shape.bind()
+        except TypeError as error:
+            shown = getattr(check, "__qualname__", type(check).__qualname__)
+            raise TypeError(
+                f"A command calls the check {shown} without arguments: {error}."
+            ) from None
     return Command(entry.function, **entry.settings)
 
 
@@ -437,7 +450,11 @@ def _tree(group):
         path = (*path, entry.name)
         if path in known:
             raise ValueError(f"{' '.join(path)}: two of these have the same name.")
-        command = known[path] = _command(entry)
+        try:
+            command = known[path] = _command(entry)
+        except (TypeError, ValueError) as error:
+            kind = TypeError if isinstance(error, TypeError) else ValueError
+            raise kind(f"{' '.join(path)}: {error}") from error
         node["commands"][entry.name] = command.plan
         commands[path] = entry, command
     return root, commands
@@ -447,9 +464,21 @@ def find(source: Any, path: tuple[str, ...]) -> tuple[Entry | None, Command] | N
     """The live command behind a saved one, without building a plan."""
     if isinstance(source, Command):
         return None if path else (None, source)
-    found = [e for e in source.entries("cli") if (*e.path, e.name) == path]
+    entries = source.entries("cli")
+    found = [e for e in entries if (*e.path, e.name) == path]
     if len(found) != 1:
         return None
+    groups = found[0].groups
+    for entry in entries:
+        # Something else that took one of these names since is a mistake.
+        whole = (*entry.path, entry.name)
+        if whole != path and whole == path[: len(whole)]:
+            return None
+        for at, group in enumerate(entry.groups, 1):
+            if entry.path[:at] == path[:at] and (
+                at > len(groups) or group is not groups[at - 1]
+            ):
+                return None
     return found[0], Command(found[0].function, **found[0].settings)
 
 
@@ -481,6 +510,8 @@ def group_cli(group, name=None, /, *, requires=None, **settings):  # type: ignor
     the function shows when the group starts, is saved or completes a word.
     """
     if callable(name):
+        if requires is not None or settings:
+            raise TypeError("Use group.cli(...)(function) to give a command settings.")
         group_cli(group)(name)
         return name
     _known(settings)

@@ -9,14 +9,14 @@ processors. [Stage 0](shared-core.md) explains why the core is Python. The
 
 | Gate | Result |
 | --- | --- |
-| Core at most 50 KB compressed | 26.1 KB. hug-cli adds 17.9 KB |
-| isort help, version and bad options at most 18 ms median | 16.0, 14.3 and 14.6 ms. A bad value takes 14.0 ms |
+| Core at most 50 KB compressed | 26.4 KB. hug-cli adds 18.4 KB |
+| isort help, version and bad options at most 18 ms median | 16.1, 14.3 and 14.4 ms. A bad value takes 14.5 ms |
 | hug.local at least 10x faster with one rule before and one after | 2.0 µs, from 183 to 185 µs today: about 90x |
-| Rules must not slow simple commands noticeably | Three rules add about 1 ms |
+| Rules must not slow simple commands noticeably | Three rules add about 0.5 ms |
 | An interface outside Hug with public names only | `examples/outside_interface`: a text form and a function wrapper |
 | Every interface applies the same rules | No difference between the four new interfaces in the corpus |
 
-Bare Python starts and exits in 10.3 ms on the same machine, so isort's help
+Bare Python starts and exits in 10.6 ms on the same machine, so isort's help
 costs about 5 ms more than that.
 
 ## Starting a command
@@ -25,19 +25,19 @@ Medians of 30 samples, in milliseconds. Each answer was compared with today's.
 
 | Case | Today | Shared core |
 | --- | --- | --- |
-| isort help | 97.0 | 16.0 |
-| isort version | 93.5 | 14.3 |
-| isort, unknown option | 96.2 | 14.6 |
-| isort, bad value | 95.8 | 14.0 |
-| isort, sort stdin | 101.5 | 93.7 |
-| isort, check a file | 101.7 | 93.7 |
-| Small command, read live from its function | 43.5 | 36.3 |
-| Small command, saved | | 14.8 |
-| The same, in a guarded group | | 14.5 |
-| The same, in an application that imports typing | | 23.2 |
-| The same, with three rules | | 24.2 |
+| isort help | 94.9 | 16.1 |
+| isort version | 93.1 | 14.3 |
+| isort, unknown option | 93.9 | 14.4 |
+| isort, bad value | 93.9 | 14.5 |
+| isort, sort stdin | 99.6 | 93.1 |
+| isort, check a file | 101.8 | 93.0 |
+| Small command, read live from its function | 43.9 | 37.3 |
+| Small command, saved | | 14.0 |
+| The same, in a guarded group | | 14.2 |
+| The same, in an application that imports typing | | 23.6 |
+| The same, with three rules | | 24.1 |
 
-**Real isort runs gain about 8 ms, not 80.** isort's own imports take the rest.
+**Real isort runs gain about 7 to 9 ms, not 80.** isort's own imports take the rest.
 Only answers that never reach the application are fast.
 
 **The Command belongs in a light module of its own.** The saved rows above have
@@ -45,7 +45,7 @@ it there, with the function in another. A saved command imports that module befo
 it runs, and so pays for everything the module imports.
 
 **A saved command must be saved.** Editable installs, and commands nobody saved,
-read the function live and take 36 ms.
+read the function live and take 37 ms.
 
 ## Same answers
 
@@ -93,8 +93,9 @@ from a cold disk.
 ## Review
 
 Gemini Neon reviewed the first version, commit 922897357, and advised against
-building Stage 2 on it. It later advised on the design of hug.Group. The fixes
-and the group have not been reviewed.
+building Stage 2 on it. It advised on the design of hug.Group and then reviewed
+the fixes and the group, commit 058797889. It found the design sound and asked
+for one more round of fixes. Nobody has reviewed that last round.
 
 - **Confirmed and fixed:** saved commands that missed eight kinds of change, policy
   set above hug.local, rules on a result that were dropped, `supplied()` in saved
@@ -102,6 +103,14 @@ and the group have not been reviewed.
   value in the saved file, and smaller faults. Every fix has a test that fails on
   the first version. Checking them showed one more: `functools.wraps` above
   hug.local let hug.prepare skip that decorator.
+- **Confirmed and fixed in the second review:** `group.cli(function, requires=...)`
+  dropped the check, and is now refused. A saved command missed six unusual
+  changes, because the comparison flattened annotations and trusted reprs. It now
+  keeps their structure. Enumerations in a saved group, empty files that `hug
+  save` replaced, and mistakes in a group that did not name the command.
+- **Left as it is:** a check that raises SystemExit ends the command with that
+  status, and the function does not run. A type alias that refers to itself is
+  refused with RecursionError.
 - **Kept as today's hug-cli and argparse:** `--size -1e3` needs `--size=-1e3`, and a
   final `--` with nothing after it is a mistake.
 - **For Stage 2, in Python and Rust together:** an integer too large for a float,

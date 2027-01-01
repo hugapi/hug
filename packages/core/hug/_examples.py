@@ -123,7 +123,9 @@ class Example:
         return function
 
     def describe(self) -> "dict[str, object]":
-        found = {"inputs": {n: wire(v) for n, v in sorted(self.inputs.items())}}
+        found: dict[str, object] = {
+            "inputs": {n: wire(v) for n, v in sorted(self.inputs.items())}
+        }
         if self.name:
             found["name"] = self.name
         if self.kind == "returns":

@@ -92,7 +92,10 @@ def raw(function):
         return function
     if getattr(function, "__wrapped__", None) is not inner:
         # functools.wraps copied the name. Going on would skip that decorator.
-        raise TypeError("Put hug.local above every other decorator.")
+        raise TypeError(
+            "Hug calls the function that hug.local holds and would skip the "
+            "decorator above it. Remove that decorator, or use hug.require."
+        )
     return inner
 
 

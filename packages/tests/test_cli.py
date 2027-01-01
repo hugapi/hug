@@ -3,6 +3,7 @@
 python -I packages/tests/test_cli.py
 """
 
+import functools
 import io
 import subprocess
 import sys
@@ -164,9 +165,9 @@ class Live(unittest.TestCase):
             seen.append((options, command.supplied()))
 
         command = hug.Command(work, section_starts={"quiet": "Output"}, abbreviate=True)
-        self.assertEqual(
-            run(command, "-qj", "a", "b"), (2, "", run(command, "-qj", "a", "b")[2])
-        )
+        code, out, err = run(command, "-qj", "a", "b")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("argument -j/--jobs: invalid int value: 'a'", err)
         self.assertEqual(run(command, "a", "b", "-qj")[0], 0)
         given = {"files": ["a", "b"], "quiet": True, "jobs": -1}
         self.assertEqual(seen, [(given, given)])
@@ -198,6 +199,8 @@ class Live(unittest.TestCase):
             {"options": {"count": hug.Argument()}},
             {"options": {"on": hug.Option(implicit=1)}},
             {"error_format": "{other}"},
+            {"error_format": 1},
+            {"options": {"count": hug.Option(choices=(10**5000,))}},
             {"options": {"on": hug.Option(names=("--count",))}},
             {"options": {"count": "-c"}},
             {"repeat": "first"},
@@ -224,10 +227,12 @@ class Live(unittest.TestCase):
 
         with self.assertRaises(TypeError):
             hug.Command(result)
-        hug.Command(add, options={"on": hug.Option(negative=["--off"])})
+        off = hug.Command(add, options={"on": hug.Option(negative=["--off"])})
+        self.assertEqual(off.parse_args(["--count=1", "--off"])["on"], False)
         for make in (
             lambda: hug.Option("-h"),
             lambda: hug.Option("--long"),
+            lambda: hug.Option(choices={1, 2}),
             lambda: hug.Option(names=("no-dash",)),
             lambda: hug.Option(names="--one"),
             lambda: hug.Option(names=("--a", "--a")),
@@ -277,6 +282,8 @@ class Groups(unittest.TestCase):
             lambda g: g.cli("two words"),
             lambda g: g.cli("-x"),
             lambda g: g.cli(requires="admin")(work),
+            lambda g: g.cli(work, requires=lambda: True),
+            lambda g: g.cli(work, result="print"),
             lambda g: g.cli("work")(work) and g.cli("work")(work),
         ):
             with self.assertRaises((TypeError, ValueError)):
@@ -285,10 +292,23 @@ class Groups(unittest.TestCase):
         def needs(request):
             return True
 
-        guarded = hug.Group(requires=needs)
-        guarded.cli(work)
-        with self.assertRaisesRegex(TypeError, "cannot give request"):
-            guarded.main(["work"])
+        class Needs:
+            def __call__(self, request):
+                return True
+
+        for check in (needs, Needs(), functools.partial(needs)):
+            guarded = hug.Group(requires=check)
+            guarded.cli(work)
+            with self.assertRaisesRegex(TypeError, "work: .*needs|Needs|partial"):
+                guarded.main(["work"])
+        for fine in (functools.partial(needs, 1), functools.partial(Needs(), 1)):
+            guarded = hug.Group(requires=fine)
+            guarded.cli(work)
+            self.assertEqual(run(guarded, "work")[0], 0)
+        broken = hug.Group()
+        broken.cli("bad-one")(lambda x: x)
+        with self.assertRaisesRegex(TypeError, "bad-one: x: add a type"):
+            broken.main([])
         # A command and a group, or two groups, cannot share a name.
         group, flat, inner = hug.Group(), hug.Group(), hug.Group("work")
         inner.cli(work)
@@ -472,6 +492,31 @@ class Saved(unittest.TestCase):
                 status=status,
             )
         self.differ(one.format("int"), one.format("set[int]"), "--x=2", status=1)
+        # An empty implicit value, how a switch ends, a union and a second help.
+        text = "def go(*, x: {} = {}): return repr(x)\n"
+        switch = text.format("Annotated[bool, hug.Option(names=('--x',))]", "{}")
+        for before, after, words, status in (
+            (
+                text.format("Annotated[str, hug.Option(implicit='')]", "'a'"),
+                text.format("Annotated[str, hug.Option()]", "'a'"),
+                ["--x"],
+                2,
+            ),
+            (switch.format(True), switch.format(False), ["--no-x"], 2),
+            (
+                text.format("list[int] | None", None),
+                text.format("list[int | None]", None),
+                ["--x=1"],
+                1,
+            ),
+            (
+                text.format("Annotated[int, 'a']", 1),
+                text.format("Annotated[int, 'a', 'b']", 1),
+                ["--x=1"],
+                1,
+            ),
+        ):
+            self.differ(before, after, *words, status=status)
         # The live command cannot be made any more, and nothing else runs.
         self.write(APP)
         self.save()
@@ -601,6 +646,63 @@ main = app.main
         self.assertEqual((code, out), (2, "imported\n"))
         self.assertIn("Unknown command", err)
 
+    def test_a_name_that_something_else_took_is_noticed(self):
+        words = ["admin", "old", "purge"]
+        for add in (
+            'app.cli("admin")(work.purge)',
+            'admin.cli("old")(work.purge)',
+            """
+flat, twin = hug.Group(), hug.Group("admin")
+twin.cli(work.purge)
+flat.include(twin)
+app.include(flat)
+""",
+        ):
+            self.nested()
+            self.save()
+            self.nested(add=add)
+            code, out, err = self.python("launch.py", *words)
+            self.assertEqual((code, "purged" in out), (1, False), add)
+            self.assertIn("two of these have the same name", err)
+
+    def test_settings_that_hide_their_content(self):
+        (self.folder / "work.py").write_text("def go(*, x: int = 1): return x\n")
+        text = """
+import hug, work
+class Quiet(dict):
+    def __repr__(self): return {}
+main = hug.Command(work.go, options=Quiet(x=hug.Option(choices={})), result="print").main
+"""
+        for shown in ("'Quiet()'", "object.__repr__(self)"):
+            (self.folder / "orders.py").write_text(text.format(shown, (1, 2)))
+            self.save()
+            self.assertEqual(self.python("launch.py", "--x=2"), (0, "2\n", ""))
+            (self.folder / "orders.py").write_text(text.format(shown, (1,)))
+            self.assertEqual(self.python("launch.py", "--x=2")[0], 2)
+
+    def test_a_command_that_starts_another_while_it_is_imported(self):
+        self.save()
+        (self.folder / "outer.py").write_text(
+            "import contextlib, io, hug, launch\n"
+            "def work() -> None: print('outer')\n"
+            "with contextlib.redirect_stdout(io.StringIO()):\n"
+            "    launch.launch(launch.PLAN, ['tea'], source='orders:main')\n"
+            "command = hug.Command(work)\nlazy = command._built is None\n"
+        )
+        code, _, err = self.python("-m", "hug", "save", "outer:command", "go.py")
+        self.assertEqual(code, 0, err)
+        (self.folder / "probe.py").write_text(
+            "import go, outer_probe\n"
+            "go.launch(go.PLAN, [], source='outer:command')\n"
+            "import outer; print(outer.lazy)\n"
+            "import hug\n"
+            "try: hug.Command(lambda x: x)\n"
+            "except TypeError: print('checked at once')\n".replace(", outer_probe", "")
+        )
+        self.assertEqual(
+            self.python("probe.py"), (0, "outer\nTrue\nchecked at once\n", "")
+        )
+
     def test_a_changed_schema_is_noticed(self):
         text = (
             "class Base(TypedDict{}):\n    x: {}\n"
@@ -655,6 +757,9 @@ main = app.main
         code, _, err = self.python("-m", "hug", "save", "orders:main", "orders.py")
         self.assertEqual((code, path.read_bytes()), (2, before))
         self.assertIn("was not written by hug save", err)
+        (self.folder / "launch.py").touch()
+        self.assertEqual(self.save()[0], 2)  # An empty file is somebody's too.
+        (self.folder / "launch.py").unlink()
         self.assertEqual(self.save()[0], 0)
         self.assertEqual(self.save()[0], 0)
         code, _, err = self.python("-m", "hug", "save", "orders:main", "no/where.py")
@@ -668,9 +773,12 @@ main = app.main
                 "def big(*, n: int = 10**5000) -> int: return n\n"
                 "large = hug.Command(big)\n"
                 'globals()[\'x"""\'] = named\n'
+                "inner = hug.Group('inner')\n"
+                "inner.cli(help={T.A: {'text': T.A}}, description=T.A)(note)\n"
+                "outer = hug.Group()\nouter.include(inner)\n"
             )
         self.assertEqual(self.save('orders:x"""')[0], 2)
-        for source in ("orders:named", "orders:large"):
+        for source in ("orders:named", "orders:large", "orders:outer"):
             self.assertEqual(self.save(source)[0], 0)
             self.assertEqual(self.python("launch.py", "--help")[0], 0)
 

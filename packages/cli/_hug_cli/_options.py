@@ -19,12 +19,9 @@ def _flag(name, *, slash=False):
 
 
 def _sequence(values, what):
-    if isinstance(values, str):
+    if isinstance(values, (str, set, frozenset)):  # A set has no order to show.
         raise TypeError(f"Use a sequence of {what}.")
     return tuple(values)
-
-
-_UNSET = (None, "", ())
 
 
 class _Marker:
@@ -32,8 +29,11 @@ class _Marker:
 
     def __repr__(self):
         given = ((name, getattr(self, name)) for name in self.__slots__)
+        # A saved command compares this, so leave out only what was not given.
         text = ", ".join(
-            f"{name}={value!r}" for name, value in given if value not in _UNSET
+            f"{name}={value!r}"
+            for name, value in given
+            if value is not None and (name == "implicit" or value not in ("", ()))
         )
         return f"hug.{type(self).__name__}({text})"
 

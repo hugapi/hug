@@ -8,6 +8,7 @@ more than the whole run.
 
 import os
 import sys
+from contextvars import ContextVar
 
 from hug._check import GuaranteeError, Prepared, read_text
 from hug._errors import InputError, _safe_message
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
 
 PLAN = 1
 # True while a saved command imports the live one, which then builds no plan.
-starting = False
+starting: "ContextVar[bool]" = ContextVar("starting", default=False)
 DIGITS = frozenset("0123456789")
 
 
@@ -485,7 +486,6 @@ def launch(
     supplies the function, its rules and the checks of its group, and it takes
     over where the plan no longer fits.
     """
-    global starting
     given, prog = list(sys.argv[1:] if argv is None else argv), program()
     if plan["plan"] != PLAN:  # Saved for another version of Hug.
         return _main(resolve(source), given)
@@ -497,13 +497,13 @@ def launch(
     values = parse(plan, words, prog)
     from ._command import find
 
-    starting = True
+    token = starting.set(True)
     try:
         live = resolve(source)
         entry, command = find(live, path) or (None, None)
         prepared = _fitted(plan, command)
     finally:
-        starting = False
+        starting.reset(token)
     if prepared is None:
         print(
             f"{_diagnostic(prog)}: {source} changed after this command was saved. "

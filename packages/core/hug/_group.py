@@ -35,6 +35,14 @@ def _word(name):
     return name
 
 
+def _called(check):
+    """The function that runs, behind a partial, a method or an object."""
+    while type(check).__name__ == "partial" and hasattr(check, "func"):
+        check = check.func
+    check = getattr(check, "__func__", check)
+    return check if type(check) is _FUNCTION else type(check).__call__
+
+
 def _checks(requires):
     """One check or several, none of which could pass by accident."""
     if requires is None:
@@ -43,8 +51,7 @@ def _checks(requires):
     for check in checks:
         if not callable(check):
             raise TypeError("Use functions that return a bool in requires=.")
-        called = check if type(check) is _FUNCTION else type(check).__call__
-        code = getattr(called, "__code__", None)
+        code = getattr(_called(check), "__code__", None)
         if code is not None and code.co_flags & _DEFERRED:
             raise TypeError("Use synchronous functions in requires=.")
     return checks
@@ -124,7 +131,7 @@ class Group:
     ) -> None:
         if type(description) is not str or type(version) not in (str, type(None)):
             raise TypeError("Use text for description and version.")
-        self.name = _word(name) if name else ""
+        self.name = _word(name) if name != "" else ""
         self.description, self.version = description, version
         self.tags = _tags(tags)
         self._requires = _checks(requires)
@@ -173,9 +180,11 @@ class Group:
         if group._holds(self):
             raise ValueError("A group cannot be inside itself.")
         name = group.name if name is None else name
-        if name and any(name == other for other, _ in self._children):
-            raise ValueError(f"{name}: this group has that name already.")
-        self._children.append((_word(name) if name else "", group))
+        if name != "":
+            _word(name)
+            if any(name == other for other, _ in self._children):
+                raise ValueError(f"{name}: this group has that name already.")
+        self._children.append((name, group))
 
     def _holds(self, group):
         return self is group or any(child._holds(group) for _, child in self._children)
@@ -187,7 +196,7 @@ class Group:
                 entry.interface,
                 entry.name,
                 entry.function,
-                entry.settings,
+                dict(entry.settings),
                 _merged(self._requires, entry.requires),
                 tuple(dict.fromkeys((*self.tags, *entry.tags))),
             )

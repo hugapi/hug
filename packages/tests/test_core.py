@@ -566,6 +566,9 @@ class Groups(unittest.TestCase):
         entry.permit()
         self.assertEqual(self.asked, ["a", "b", "c"])
         # Reading it twice adds nothing, and a group on its own keeps its checks.
+        entry.settings["a"] = 2
+        self.assertEqual(app.entries("mine")[0].settings, {"a": 1})
+        self.assertIsInstance(entry, hug.Entry)
         self.assertEqual(app.entries("mine")[0].requires, entry.requires)
         self.assertEqual(flat.entries()[0].requires, (third,))
 
@@ -602,12 +605,23 @@ class Groups(unittest.TestCase):
             async def __call__(self):
                 return True
 
-        for check in (later, endless, Later(), "admin", 1, [True]):
+        class Guard:
+            async def later(self):
+                return True
+
+        partial = functools.partial
+        for check in (
+            *(later, endless, Later(), Guard().later, "admin", 1, [True]),
+            *(partial(later), partial(partial(Guard().later)), partial(Later())),
+        ):
             with self.subTest(check), self.assertRaises(TypeError):
                 hug.Group(requires=check)
-        for name in ("two words", "-x", "_x", "a/b", 1):
+        for name in ("two words", "-x", "_x", "a/b", 1, 0, None, False, []):
             with self.subTest(name), self.assertRaises(ValueError):
                 hug.Group(name)
+            if name is not None:
+                with self.assertRaises(ValueError):
+                    hug.Group().include(hug.Group("a"), name=name)
         for settings in ({"tags": "a"}, {"description": 1}, {"version": 2}):
             with self.assertRaises(TypeError):
                 hug.Group(**settings)

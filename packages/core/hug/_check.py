@@ -342,11 +342,22 @@ def _required(function):
     return (*placed[: len(placed) - count], *(n for n in named if n not in kept))
 
 
-def _marks(hint, names):
-    """List everything an annotation says about checks, without importing typing.
+def _defaults(function):
+    """The live default values by name."""
+    found = dict(function.__kwdefaults__ or {})
+    if function.__defaults__:
+        placed = names(function)[: function.__code__.co_argcount]
+        count = len(function.__defaults__)
+        found |= zip(placed[-count:], function.__defaults__, strict=True)
+    return found
 
-    The words have to come out the same on every Python version, because a plan
-    saved on one starts on another. Anything unknown has to leave a word too.
+
+def _marks(hint, names):
+    """Say everything an annotation means for checks, without importing typing.
+
+    The answer has to be the same on every Python version, because a plan saved
+    on one starts on another. It keeps the structure, and anything unknown leaves
+    a word too, so two annotations that mean different things never look alike.
     """
     if hasattr(hint, "__forward_arg__"):
         owner = getattr(hint, "__forward_module__", None)
@@ -356,33 +367,35 @@ def _marks(hint, names):
         # As typing.get_type_hints does, so that no alias hides a change.
         return _marks(eval(hint, names), names)
     if hint is None:
-        return ["builtins.NoneType"]
+        return "builtins.NoneType"
     if type(hint).__name__ == "TypeAliasType":
         return _marks(hint.__value__, vars(modules[hint.__module__]))
     if hasattr(hint, "__required_keys__"):
         names = vars(modules[hint.__module__])
-        return [sorted(hint.__required_keys__)] + [
-            f"{name}: {mark}"
-            for name, part in hint.__annotations__.items()
-            for mark in _marks(part, names)
+        fields = hint.__annotations__.items()
+        return [
+            "TypedDict",
+            sorted(hint.__required_keys__),
+            [[name, _marks(part, names)] for name, part in fields],
         ]
     if hasattr(hint, "__metadata__"):
-        # Text here is help. It says nothing about checks.
-        found = [repr(mark) for mark in hint.__metadata__ if not isinstance(mark, str)]
-        return found + _marks(hint.__origin__, names)
+        # Text here is help. Only how often it is given matters.
+        rules = [repr(mark) for mark in hint.__metadata__ if not isinstance(mark, str)]
+        helps = len(hint.__metadata__) - len(rules)
+        return ["Annotated", _marks(hint.__origin__, names), helps, rules]
     origin, parts = getattr(hint, "__origin__", None), getattr(hint, "__args__", ())
     if type(hint).__name__ == "_LiteralGenericAlias":
-        return [f"Literal{list(parts)}"]
+        return ["Literal", list(parts)]
     if type(hint).__name__ in ("UnionType", "_UnionGenericAlias", "Union"):
-        found = []
+        kind = "Union"
     elif origin is not None:
-        found = [getattr(origin, "__qualname__", None) or repr(origin)]
+        kind = getattr(origin, "__qualname__", None) or repr(origin)
     elif isinstance(hint, type):
         # Python moves classes between the files of one package.
-        return [f"{hint.__module__.partition('.')[0]}.{hint.__qualname__}"]
+        return f"{hint.__module__.partition('.')[0]}.{hint.__qualname__}"
     else:
-        return [repr(hint)]
-    return found + [mark for part in parts for mark in _marks(part, names)]
+        return repr(hint)
+    return [kind, *(_marks(part, names) for part in parts)]
 
 
 def fingerprint(function):
@@ -393,9 +406,8 @@ def fingerprint(function):
     function = raw(function)
     code = function.__code__
     marks = [
-        [name, mark]
+        [name, _marks(hint, function.__globals__)]
         for name, hint in function.__annotations__.items()
-        for mark in _marks(hint, function.__globals__)
     ]
     shape = [
         code.co_posonlyargcount,
@@ -403,8 +415,16 @@ def fingerprint(function):
         code.co_kwonlyargcount,
         code.co_flags & 0x0C,  # *args and **kwargs
     ]
-    required = list(_required(function))
-    return [list(names(function)), shape, required, marks, _rules(function)]
+    # A switch that starts on is turned off by another word.
+    on = [name for name, value in _defaults(function).items() if value is True]
+    return [
+        list(names(function)),
+        shape,
+        list(_required(function)),
+        on,
+        marks,
+        _rules(function),
+    ]
 
 
 def _rules(function):
@@ -445,14 +465,10 @@ class Prepared:
         # An interface may change the description it shows, and never the checks.
         self._items = [_own(item) for item in description["inputs"]]
         self._needed = [item["name"] for item in self._items if item["required"]]
-        self._readers = {}
+        self._readers: dict[str, dict[str, Any]] = {}
         self._require = function.__dict__.get("__hug_require__", ())
         self._ensure = function.__dict__.get("__hug_ensure__", ())
-        self.defaults = dict(function.__kwdefaults__ or {})
-        if function.__defaults__:
-            count = len(function.__defaults__)
-            placed = names(function)[: function.__code__.co_argcount]
-            self.defaults |= zip(placed[-count:], function.__defaults__, strict=True)
+        self.defaults = _defaults(function)
         self._defaults = self.defaults.copy()
         result = description["result"]
         self._result = _reader(_own(result), "python") if result else None

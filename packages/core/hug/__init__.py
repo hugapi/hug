@@ -16,6 +16,7 @@ _CORE = {
     "Duration": "_rules",
     "Email": "_rules",
     "Group": "_group",
+    "Entry": "_group",
     "GuaranteeError": "_check",
     "InputError": "_errors",
     "Length": "_rules",
@@ -54,6 +55,7 @@ if TYPE_CHECKING:
     from ._errors import Busy as Busy
     from ._errors import InputError as InputError
     from ._examples import example as example
+    from ._group import Entry as Entry
     from ._group import Group as Group
     from ._local import local as local
     from ._rules import Duration as Duration
