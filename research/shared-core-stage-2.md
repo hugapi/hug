@@ -108,6 +108,8 @@ absent without it.
   or NaN. `hug.local`, commands, HTTP and MCP refuse both.
 - A blank number in a form means the default when that default is infinite, because
   the form cannot show it. Any other blank number is refused.
+- `hug.Option(choices=)` on a command of a group works with hug-cli alone. With
+  hug-dev installed the group refuses it and points to Literal.
 - The TUI explorer and the desktop app still ask for a finite number.
 - `abbreviate=` of one command stops working in `group.main` when another command
   needs the runner of hug-dev. This is older than the stage.
@@ -214,6 +216,11 @@ group. It did not sign off, for three edges that are fixed and have tests: what
 wrapper, a default outside `hug.Option(choices=)` passed in a saved command or
 under a sensitive name, and a group that was filled after another one with
 `provide=` included it did not mark its functions.
+
+A seventh review found the same two faults in other combinations of decorators
+and groups. Marks were copied from a function to its wrapper, case by case. Now
+each reader looks through all layers of a function, so a copy is not needed, and a
+test goes through the combinations.
 
 ## Reproduce
 

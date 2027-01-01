@@ -69,21 +69,48 @@ def hooks(value):
     )
 
 
+def layers(fn):
+    """A callable and everything that it wraps, whoever wrote the wrapper.
+
+    A mark can stand on any of these, so nobody has to copy it outward.
+    """
+    seen = []
+    while fn is not None and all(fn is not known for known in seen):
+        seen.append(fn)
+        fn = getattr(fn, "__wrapped__", None)
+    return seen
+
+
 def function_checks(fn):
     """The function's own checks, which come with it on every interface.
 
     The check of a group, or of one entry in it, stays on that entry.
     """
-    return getattr(fn, "__hug_checks__", ())
+    return _distinct(c for f in layers(fn) for c in getattr(f, "__hug_checks__", ()))
+
+
+def _distinct(checks):
+    found = []
+    for check in checks:
+        if all(check is not seen for seen in found):
+            found.append(check)
+    return tuple(found)
+
+
+def provider_inputs(fn):
+    """The names that only a provider may give, wherever they were declared."""
+    marked = (getattr(f, "__hug_provider_inputs__", ()) for f in layers(fn))
+    return frozenset(name for names in marked for name in names)
 
 
 def add_checks(fn, checks):
     target = getattr(fn, "__func__", fn)
-    distinct = []
-    for check in (*function_checks(target), *checks):
-        if all(check is not seen for seen in distinct):
-            distinct.append(check)
-    target.__hug_checks__ = tuple(distinct)
+    try:
+        target.__hug_checks__ = _distinct((*function_checks(target), *checks))
+    except AttributeError:  # A built-in, or an object with slots or frozen.
+        raise TypeError(
+            "Use a Python function for a check, or give it to a group."
+        ) from None
 
 
 def raw(fn):
@@ -225,7 +252,7 @@ def _invocation(
     raise_on_invalid,
     map_params,
 ):
-    if getattr(fn, "__hug_provider_inputs__", False):
+    if provider_inputs(fn):
         raise PermissionError("Use hug.use.Local for routes with providers.")
     sig = composed_signature or signature(fn)
     require_shared_args(fn, sig)
@@ -468,7 +495,7 @@ def managed(
             from ._composition import Plan
             from ._registry import protected
 
-            if getattr(fn, "__hug_provider_inputs__", False) or protected(fn):
+            if provider_inputs(fn) or protected(fn):
                 raise PermissionError(
                     "Use the registered adapter to enforce its policies."
                 )
@@ -537,8 +564,6 @@ def managed(
 
         if requires is not None:
             add_checks(fn, hooks(requires))
-        if checks := function_checks(fn):
-            wrapper.__hug_checks__ = checks  # For whatever wraps this again.
         wrapper.__hug_local__ = fn
         wrapper.__hug_local_binding__ = mapping, options["directives"]
         wrapper.raw = fn
@@ -558,8 +583,8 @@ def call(fn, /, *args, **kwargs):
         # Let Python combine prefilled values, overrides and placeholders.
         # Bind and check the full signature once, on the original operation.
         return partial(call, fn.func, *fn.args, **fn.keywords)(*args, **kwargs)
-    if not hasattr(fn, "__hug_local_binding__"):
-        fn = managed()(raw(fn))
+    if raw(fn) is fn:  # Also when functools.wraps copied the marks of another.
+        fn = managed()(fn)
     return fn(*args, **kwargs)
 
 

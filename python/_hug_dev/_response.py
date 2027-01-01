@@ -285,8 +285,10 @@ def command_bindings(entries):
             return entry
         inputs = set(required.get(key, ()))
 
+        from ._local_calls import provider_inputs
+
         def collect(fn):
-            inputs.update(getattr(fn, "__hug_provider_inputs__", ()))
+            inputs.update(provider_inputs(fn))
             return False
 
         # A wrapper may predate the route or opt out of copying __dict__.

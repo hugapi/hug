@@ -3,6 +3,7 @@
 import asyncio
 import functools
 import io
+import itertools
 import subprocess
 import sys
 import tempfile
@@ -18,13 +19,16 @@ from typing import Annotated
 
 import hug
 
+NUMBERS = itertools.count()
+
 
 def offer(function):
     """List a function as an MCP tool, or say what the list would refuse."""
     if find_spec("mcp") is None:
+        from hug._local_calls import provider_inputs
         from hug._registry import protected
 
-        if protected(function) or hasattr(function, "__hug_provider_inputs__"):
+        if protected(function) or provider_inputs(function):
             raise ValueError("cannot preserve binding policy")
         return []
     app = hug.MCP("tools")
@@ -170,31 +174,69 @@ class StrictChecks(unittest.TestCase):
         async with hug.MCPClient(app) as client:
             await client.call_tool(function.__name__, {})
 
-    def test_a_wrapper_keeps_what_the_check_declares(self):
-        check = hug.auth.bearer(lambda token: token == "ok")
+    def guarded(self, check):
+        """A function with its own check, declared in each way, and called `show`."""
 
-        @hug.managed(requires=check)
-        def show() -> str:
-            return "shown"
+        def copied(function):
+            return functools.wraps(function)(lambda: function())
 
-        @functools.wraps(show)
-        def wrapped() -> str:
-            return show()
+        def linked(function):
+            return functools.wraps(function, updated=())(lambda: function())
 
-        group = hug.Group()
-        group.get("/show")(wrapped)
-        found = group.openapi()["paths"]["/show"]["get"]
-        self.assertTrue(found["security"])
-        self.assertIn("401", found["responses"])
+        def route(function):
+            return hug.get(f"/own-{next(NUMBERS)}", requires=check)(function)
 
-        @functools.wraps(hug.managed(requires=lambda: "denied")(lambda: "shown"))
-        def loose() -> str:
-            self.fail("called after an answer that is not True")
+        def command(function):
+            return hug.cli(f"own-{next(NUMBERS)}", requires=check)(function)
 
-        group = hug.Group()
-        group.get("/loose")(loose)
-        with hug.TestClient(group) as client:
-            self.assertEqual(client.get("/loose").status_code, 403)
+        managed = hug.managed(requires=check)
+        for outer in (lambda f: f, copied, linked, lambda f: copied(linked(f))):
+            for build in (
+                managed,
+                lambda f: route(hug.managed()(f)),
+                lambda f: command(hug.managed()(f)),
+                lambda f: route(managed(f)),
+            ):
+                yield outer(build(self.failing()))
+
+    def failing(self):
+        def show() -> list[Parcel]:
+            self.fail("called without its own check")
+
+        return show
+
+    def test_a_wrapper_keeps_the_check(self):
+        """Whoever wrapped it, and whichever decorator declared the check."""
+        bearer = hug.auth.bearer(lambda token: token == "ok")
+        for show in self.guarded(bearer):
+            group = hug.Group()
+            group.get("/show")(show)
+            found = group.openapi()["paths"]["/show"]["get"]
+            self.assertTrue(found["security"])
+            self.assertIn("401", found["responses"])
+        # No answer but True counts, and none becomes the result.
+        for show in self.guarded(lambda: [Parcel(1.0)]):
+            group = hug.Group()
+            group.get("/show")(show)
+            with hug.TestClient(group) as client:
+                self.assertEqual(client.get("/show").status_code, 403)
+            if find_spec("mcp") is not None:
+                with self.assertRaisesRegex(Exception, "Tool failed"):
+                    asyncio.run(self.use_tool(show))
+            module = ModuleType("guarded_reader")
+            module.hug, module.rows = hug, show
+            source = "@hug.page('/')\ndef home():\n    return hug.table(rows)\n"
+            exec(source, vars(module))  # noqa: S102
+            with (
+                redirect_stderr(io.StringIO()) as error,
+                hug.TestClient(module) as client,
+            ):
+                self.assertEqual(client.get("/").status_code, 500)
+            self.assertIn("a table cannot ask the check", error.getvalue())
+        for show in self.guarded(lambda: False):
+            self.assertRaises(PermissionError, hug.call, show)
+        with self.assertRaisesRegex(TypeError, "Use a Python function"):
+            hug.managed(requires=bool)(len)
 
     def test_a_table_refuses_a_reader_with_a_check(self):
         def rows() -> list[Parcel]:
@@ -227,23 +269,28 @@ class StrictChecks(unittest.TestCase):
             exec("hug.get('/x', requires=bool)(function)", vars(module))  # noqa: S102
         self.assertFalse(vars(module).get("__hug_bindings__"))
 
-    def test_providers_reach_a_group_that_is_filled_later(self):
-        for late in (False, True):
+    def test_providers_reach_every_group_inside(self):
+        """In whatever order they are put together, and through a wrapper."""
+        for order in itertools.permutations(range(3)):
+            for wrap in (lambda f: f, hug.managed()):
 
-            def show(*, _actor: str = "nobody") -> str:
-                return _actor
+                def show(*, _actor: str = "nobody") -> str:
+                    return _actor
 
-            inner = hug.Group("inner")
-            outer = hug.Group(provide={"_actor": lambda: "somebody"})
-            if late:
-                outer.include(inner)
-            inner.get("/show")(show)
-            if not late:
-                outer.include(inner)
-            with self.subTest(late=late):
-                self.assertRaisesRegex(ValueError, "binding policy", offer, show)
-                with self.assertRaises(PermissionError):
-                    hug.call(show, _actor="forged")
+                show = wrap(show)
+                inner, middle = hug.Group("inner"), hug.Group("middle")
+                outer = hug.Group(provide={"_actor": lambda: "somebody"})
+                steps = (
+                    lambda o=outer, m=middle: o.include(m),
+                    lambda m=middle, i=inner: m.include(i),
+                    lambda i=inner, f=show: i.get("/show")(f),
+                )
+                for step in order:
+                    steps[step]()
+                with self.subTest(order=order, wrap=wrap):
+                    self.assertRaisesRegex(ValueError, "binding policy", offer, show)
+                    with self.assertRaises(PermissionError):
+                        hug.call(show, _actor="forged")
 
     def test_entries_show_every_check(self):
         outer, inner = hug.Group(requires=lambda: True), hug.Group("inner")

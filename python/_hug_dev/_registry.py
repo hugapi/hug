@@ -1001,12 +1001,7 @@ def _register(
                 # registered when the function has no room for it.
                 from ._local_calls import add_checks
 
-                try:
-                    add_checks(function, checks)
-                except AttributeError:
-                    raise TypeError(
-                        "Use a Python function for a check, or give it to a group."
-                    ) from None
+                add_checks(function, checks)
             _extend(namespace, entries)
             if remember:
                 _declared_cli[id(target)] = target
@@ -1780,12 +1775,7 @@ def _append(group, entries, place):
         del found[len(found) - len(additions) :]
         raise
     group._flat_size = group._size()
-    _mark(additions)
-    for outer in _outward(group):
-        if outer.provide:
-            for registered in additions:
-                if registered.http:
-                    _remember_providers(registered.function, outer.provide)
+    _mark(additions, _outward(group))
     return additions
 
 
@@ -1858,17 +1848,17 @@ def protected(function):
 
     Another interface would lose that, also through a wrapper.
     """
-    seen = set()
-    while function is not None and id(function) not in seen:
-        if getattr(function, "__hug_protected__", False):
-            return True
-        seen.add(id(function))
-        function = getattr(function, "__wrapped__", None)
-    return False
+    from ._local_calls import layers
+
+    return any(getattr(fn, "__hug_protected__", False) for fn in layers(function))
 
 
-def _mark(additions):
+def _mark(additions, around=()):
     """Other ways to offer a function refuse one whose policy they would lose."""
+    for outer in around:  # A group further out gives its routes these too.
+        for registered in additions if outer.provide else ():
+            if registered.http:
+                _remember_providers(registered.function, outer.provide)
     for registered in additions:
         target = getattr(registered.function, "__func__", registered.function)
         if (
@@ -1932,7 +1922,7 @@ def group_include(group, inclusion):
     checked = {"__hug_bindings__": list(_operations(group))}
     additions = [_operation_in(group, entry) for entry in found]
     _extend(checked, additions)
-    _mark(additions)
+    _mark(additions, _outward(group))
 
 
 # Groups made here for functions that were included under one name.
