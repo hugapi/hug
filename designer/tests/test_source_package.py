@@ -161,6 +161,9 @@ class SourcePackage(unittest.TestCase):
         self.assertEqual(root["workspace"]["default-members"], ["designer"])
         self.assertEqual(root["workspace"]["members"], ["crates/*", "designer"])
         self.assertTrue(root["profile"]["release"]["strip"])
+        self.assertEqual(root["profile"]["dev"]["debug"], "line-tables-only")
+        self.assertIs(root["profile"]["dev"]["package"]["*"]["debug"], False)
+        self.assertNotIn("profile", manifest("designer/Cargo.toml"))
         self.assertNotIn("workspace", manifest("designer/Cargo.toml"))
         self.assertIn("tempfile", manifest("designer/Cargo.toml")["dev-dependencies"])
         self.assertEqual(

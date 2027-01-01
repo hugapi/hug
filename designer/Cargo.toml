@@ -29,6 +29,12 @@ base64 = "0.22.1"
 png = "0.18.1"
 rustix = { version = "1", features = ["fs", "process"] }
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 strip = true
 
