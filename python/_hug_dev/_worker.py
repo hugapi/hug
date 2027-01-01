@@ -232,6 +232,7 @@ def _fields(
                 ),
                 converters,
                 records,
+                descriptions=descriptions,
             )
             continue
         if records is not None and get_origin(annotation) is list:

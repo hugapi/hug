@@ -6,6 +6,7 @@ from typing import get_args, get_origin
 
 from hug._check import evaluate
 from hug._errors import InputError
+from hug._prose import help_text, without_help
 from hug._record import _plain_fields
 from hug._rules import Duration
 
@@ -65,7 +66,17 @@ class Rows:
                 evaluate(self.rules, submitted.__getitem__, f"{self.path}[{index}].")
 
 
-def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=None):
+def describe(
+    cls,
+    path,
+    scalar_fields,
+    converters,
+    records,
+    parents=(),
+    *,
+    row=None,
+    descriptions=None,
+):
     location = f"{row}[]" if row else path
     if cls in parents or len(parents) >= 16:
         raise ValueError(f"{location}: recursive or excessively deep input record")
@@ -115,12 +126,16 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
         members.append((name, key))
         hint = hints[name]
         factory = field.default_factory
-        item = row_type(hint)
+        bare = without_help(hint)
+        item = row_type(bare)
         if row and (
-            _hide_default(name) or item or is_dataclass(hint) or hint == list[str]
+            _hide_default(name) or item or is_dataclass(bare) or bare == list[str]
         ):
             raise ValueError(f"{row}[].{name}: use a public nonsensitive scalar field")
         if item:
+            text = help_text(hint, key)
+            if text and descriptions is not None and not _hide_default(key):
+                descriptions[key] = text
             if field.default is not MISSING or (
                 factory is not MISSING and factory is not list
             ):
@@ -136,12 +151,9 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
                 factory is MISSING,
             )
             continue
-        if factory is list and hint == list[str]:
-            # This empty list describes omission only. Python allocates a
-            # new list per construction and never receives our plan default.
-            yield (key, "strings", [], [], True, False, False)
-            continue
-        if isinstance(hint, type) and is_dataclass(hint):
+        if isinstance(bare, type) and is_dataclass(bare):
+            help_text(hint, key)
+            hint = bare
             if field.default is not MISSING or (
                 factory is not MISSING and factory is not hint
             ):
@@ -156,10 +168,17 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
                         f"{key}: give every nested input a default or omit default_factory"
                     ) from None
             yield from describe(
-                hint, key, scalar_fields, converters, records, (*parents, cls)
+                hint,
+                key,
+                scalar_fields,
+                converters,
+                records,
+                (*parents, cls),
+                descriptions=descriptions,
             )
             continue
-        if factory is not MISSING:
+        empty_list = factory is list and bare == list[str]
+        if factory is not MISSING and not empty_list:
             raise ValueError(
                 f"{key}: use a plain default, default_factory=list on list[str], "
                 "or init=False for a generated field"
@@ -193,6 +212,10 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
             "file",
         ):
             raise ValueError(f"{row}[].{name}: use a public scalar field")
+        if empty_list:
+            # Describe omission only. Python still allocates the list per instance.
+            yield (key, "strings", [], [], True, False, False)
+            continue
         if name in leaf:
             converters[key] = leaf[name]
         if description[0] not in ("strings", "integers", "floats", "booleans", "file"):
