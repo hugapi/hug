@@ -78,6 +78,10 @@ A style function runs during composition and must only describe appearance.
 - Connect only controls on this page. Remove a source from the tuple or
   omit both display options to disconnect. Both renders must contain the
   edge and the same action binding. Use a stable function or bound method.
+  For linked controls, bind only plain str, int, float, bool or None
+  arguments. Hug skips the read for other bound values, even the same
+  list instance, to avoid calling application equality. Keep mutable data
+  on the session state and bind a method such as `state.add` instead.
   Replacing a form under the same key cannot transfer success. Toggling
   a checkbox keeps its action when only the checked state changes.
   Closing a session retires every link. Stale revisions are rejected.
