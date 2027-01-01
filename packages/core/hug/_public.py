@@ -9,6 +9,7 @@ import dataclasses
 import sys
 import types
 import typing
+from collections.abc import Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, time
@@ -129,7 +130,7 @@ def _build(hint, records, wire):
         return _build(hint.__value__, records, wire)
     if hint is typing.Any:
         return _any
-    if typing.is_typeddict(hint):
+    if is_dictionary(hint):
         return _dictionary(hint, records, wire)
     if not wire and isinstance(hint, type) and issubclass(hint, _Content):
 
@@ -152,6 +153,12 @@ def _build(hint, records, wire):
         return _either(parts, [_build(part, records, wire) for part in parts])
     if hint in (list, dict, tuple, set):
         return _container(hint, _build(typing.Any, records, wire))
+    if (origin or hint) is Sequence:
+        if len(parts) > 1:
+            raise TypeError("Use Sequence[T] with one item type.")
+        return _container(
+            Sequence, _build(parts[0] if parts else typing.Any, records, wire)
+        )
     if origin in (list, set) or origin is tuple and parts[1:] == (...,):
         return _container(origin, _build(parts[0], records, wire))
     if origin is tuple:
@@ -252,7 +259,10 @@ def _either(hints, shows):
 
 def _container(kind, item):
     def show(value, where, depth, wire):
-        if type(value) is not kind:
+        if kind is Sequence:
+            if type(value) not in (list, tuple):
+                raise _wrong(where, "expected a list or tuple")
+        elif type(value) is not kind:
             raise _wrong(where, f"expected {kind.__name__}")
         if depth > _DEPTH:
             raise _wrong(where, "the result is nested too deeply")
@@ -380,6 +390,18 @@ def _record(kind, records, wire):
     return show
 
 
+def is_dictionary(kind):
+    """Recognize backported TypedDict declarations without importing a dependency."""
+    if typing.is_typeddict(kind):
+        return True
+    extension = sys.modules.get("typing_extensions")
+    return bool(
+        extension
+        and getattr(extension, "is_typeddict", None)
+        and extension.is_typeddict(kind)
+    )
+
+
 def dictionary_fields(kind):
     """Resolve presence markers after evaluating postponed annotations."""
     cache = _resolved.get()
@@ -423,7 +445,11 @@ def _dictionary(kind, records, wire):
     shows = {name: _build(hint, records, wire) for name, hint in hints.items()}
 
     def show(value, where, depth, wire):
-        if type(value) is not dict or not required <= value.keys():
+        if (
+            type(value) is not dict
+            or any(type(key) is not str for key in value)
+            or not required <= value.keys()
+        ):
             raise _wrong(where, "expected the declared dictionary")
         if depth > _DEPTH:
             raise _wrong(where, "the result is nested too deeply")

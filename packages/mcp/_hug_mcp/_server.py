@@ -425,7 +425,7 @@ class Tool:
 
     def _reply(self, value, human):
         content = []
-        if value is not None or self.wrapped:
+        if value is not None or self.wrapped or human is not None:
             text = value if type(value) is str else encoded(value)
             if type(value) in (dict, list):
                 value = json.loads(text)  # In the same order as the text.

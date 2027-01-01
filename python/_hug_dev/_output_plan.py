@@ -11,8 +11,10 @@ from hug._formats import (
     formats,
     human_projection,
     projection,
+    text_overrides,
 )
 from hug._json_schema import result
+from hug._public import is_dictionary
 
 http_choice = ContextVar("http_choice", default=None)
 mcp_text = ContextVar("mcp_text", default=None)
@@ -37,6 +39,14 @@ def choices_for(fn, hint, binding, to, host, include=None, explicit=False):
     # A wrapped Any still needs the core to resolve its declaration, even
     # when this representation has no converters (e.g. a text-only label).
     if dynamic_result(hint) and hint not in (typing.Any, inspect.Signature.empty):
+        return choices
+    # Keep the original mapping until both views have been projected.
+    if (
+        host == "mcp"
+        and to == "json"
+        and is_dictionary(hint)
+        and applies(hint, text_overrides(fn, groups), False)
+    ):
         return choices
     if applies(hint, choices, semantic):
         return choices
