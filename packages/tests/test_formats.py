@@ -5,6 +5,7 @@ import unittest
 from dataclasses import dataclass
 from decimal import Decimal
 from importlib.util import find_spec
+from typing import Annotated
 
 import hug
 
@@ -263,11 +264,15 @@ class Formats(unittest.TestCase):
             return "same"
 
         @app.get("/tokens")
-        def tokens() -> set[Token]:
+        def tokens() -> set[Annotated[Token, "Public token."]]:
             return {Token(1), Token(2)}
 
         media = app.openapi()["paths"]["/tokens"]["get"]["responses"]["200"]["content"]
         self.assertFalse(media["application/json"]["schema"].get("uniqueItems"))
+        self.assertEqual(
+            media["application/json"]["schema"]["items"],
+            {"type": "string", "description": "Public token."},
+        )
         with hug.TestClient(app) as client:
             self.assertEqual(client.get("/tokens").json(), ["same", "same"])
 
