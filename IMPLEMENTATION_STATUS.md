@@ -49,7 +49,8 @@ invalid records and file uploads, and the small HTTP, MCP and terminal hosts
 check guarantees on their public results. The follow-up to `4cce71ed` also
 rejects unsupported task record containers before submission and execution.
 The JSON adapter also checks Python type aliases for records and file uploads.
-Independent sign-off remains pending.
+A fresh Astra reviewer signed off on the alias and generic record fixes at
+`43e96a04`. See the Stage 3 evidence for scope and remaining limitations.
 
 **31 December 2026 · [Terminal composition](docs/terminal-composition.md).**
 The curses host renders portable sessions with optional Textual embedding,

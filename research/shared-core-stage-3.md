@@ -312,6 +312,18 @@ inputs. A scalar integer alias still converts successfully. The review of
 its class in the type origin. The adapter now checks that origin as well as
 the arguments, including inside aliases and lists.
 
+A fresh Astra reviewer signed off on the alias and generic record fixes at
+`43e96a04`. Four focused tests passed in each of three installed Python 3.12
+environments. Separate probes confirmed that invalid inputs reached neither
+the record constructor nor the handler. Valid ordinary records and scalar
+aliases still worked.
+
+On the same revision, all 469 Python test files and all 17 task test files
+passed with their environment-specific skips on Linux x86-64. The installed
+task parity tests passed with and without hug-dev on Python 3.11, 3.12 and
+3.14. The alias test requires 3.12 or later. Wheel and extension boundary
+checks passed.
+
 ## Still open
 
 - Case-insensitive `hug.Unique` records the Unicode version of Python. After an
@@ -329,5 +341,4 @@ the arguments, including inside aliases and lists.
 ## Not tested
 
 Windows, macOS, ARM, Python 3.13, the changed CI workflows, and hug-http under load
-or behind a proxy. A screen reader or another terminal than xterm. The latest fixes have not
-received independent sign-off.
+or behind a proxy. A screen reader or another terminal than xterm.
