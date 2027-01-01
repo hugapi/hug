@@ -106,13 +106,18 @@ def override(
     return declare(scope, kinds, to, interface, opaque)
 
 
+class _HasLabel(Exception):
+    """Stop the projection probe at the first applicable text converter."""
+
+
 class Plan(dict):
     """Record recursion cache for one projection and its immutable choices."""
 
-    def __init__(self, converters, semantic, source=False, active=()):
+    def __init__(self, converters, semantic, source=False, active=(), *, probe=None):
         super().__init__()
         self.converters, self.semantic = converters, semantic
         self.source, self.active = source, active
+        self.probe = probe
 
     def select(self, hint, wire):
         if hint is typing.Any:
@@ -148,6 +153,16 @@ class Plan(dict):
                 return value
         else:
             source = _build(hint, Plan({}, True, True), wire)
+        if self.probe is not None:
+            # Use the same declared fields, union branches and dynamic dispatch
+            # as actual projection, without invoking any application converter.
+            def check(value, where, depth, wire):
+                source(value, where, depth, wire)
+                if hint in self.probe:
+                    raise _HasLabel
+
+            return check
+
         target = _build(
             output, Plan(self.converters, True, active=(*self.active, hint)), wire
         )
@@ -251,37 +266,18 @@ def human_projection(function, hint, groups=()):
     # Keep the structured projection for siblings without a human view.
     choices = structured | labels
     show = projection(hint, choices)
-    if _unwrapped(hint) not in (
-        typing.Any,
-        inspect.Signature.empty,
-        list,
-        tuple,
-        set,
-        dict,
-        Page,
-    ):
-        return show
+    if hint is inspect.Signature.empty:
+        hint = typing.Any
+    probe = _build(hint, Plan(choices, True, probe=labels), True)
 
-    def has_label(value, seen, depth=0):
-        if depth > 64 or id(value) in seen:
-            return False  # Structured projection rejects cycles and excess depth.
-        seen.add(id(value))
-        for kind in type(value).__mro__:
-            if kind in choices:
-                return kind in labels
-        if type(value) in (list, tuple, set):
-            return any(has_label(item, seen, depth + 1) for item in value)
-        if type(value) is dict:
-            return any(
-                has_label(item, seen, depth + 1)
-                for key, item in value.items()
-                if type(key) is str and not key.startswith("_")
-            )
-        if type(value) is Page:
-            return has_label(value.items, seen, depth + 1)
-        return applies(type(value), labels, False)
+    def human(value):
+        try:
+            probe(value, "result", 0, True)
+        except _HasLabel:
+            return show(value)
+        return None
 
-    return lambda value: show(value) if has_label(value, set()) else None
+    return human
 
 
 def applies(hint, choices, semantic, parents=()):

@@ -300,8 +300,16 @@ class Formats(unittest.TestCase):
         for hint in hints:
             with self.subTest(hint=hint):
                 self._check_redaction(hint)
+        for hint, wrap in (
+            (list[typing.Any], list),
+            (tuple[typing.Any, ...], tuple),
+            (dict[str, list[typing.Any]], lambda items: {"items": items}),
+            (hug.Page[typing.Any], hug.Page),
+        ):
+            with self.subTest(hint=hint):
+                self._check_redaction(hint, wrap)
 
-    def _check_redaction(self, hint):
+    def _check_redaction(self, hint, wrap=None):
         @dataclass
         class Entry:
             name: str
@@ -311,6 +319,8 @@ class Formats(unittest.TestCase):
 
         def read(many: bool = False):
             entry = Entry("shown", "omitted")
+            if wrap:
+                return wrap([entry])
             return [entry] if many else entry
 
         if hint is not None:
