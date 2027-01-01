@@ -122,14 +122,15 @@ def _plan(
     dispatch=None,
 ):
     try:
-        return _describe(
-            fn,
-            bridge,
-            inputs=inputs,
-            resource=resource,
-            prompt=prompt,
-            dispatch=dispatch,
-        )
+        with _worker.planning():
+            return _describe(
+                fn,
+                bridge,
+                inputs=inputs,
+                resource=resource,
+                prompt=prompt,
+                dispatch=dispatch,
+            )
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - withhold application exceptions
         # An annotation or default can run application code during planning.
         # Only relay diagnostics raised at known framework sites.
@@ -210,32 +211,16 @@ def _mapping_result(fn, record):
     """Project a declared TypedDict without publishing arbitrary dictionary keys."""
     import inspect
     from functools import wraps
-    from types import SimpleNamespace
-    from typing import NotRequired, Required, get_args, get_origin, get_type_hints
+
+    from hug._public import dictionary_fields
 
     from ._projection import ProjectionError, compile_result
 
-    fields = {
-        name: hint
-        for name, hint in record.__annotations__.items()
-        if not name.startswith("_")
-    }
-    hints = get_type_hints(
-        SimpleNamespace(__annotations__=fields),
-        vars(sys.modules[record.__module__]),
-        include_extras=True,
-    )
-    required = []
+    hints, needed = dictionary_fields(record)
+    required = [name for name in hints if name in needed]
     checks = {}
     properties = {}
     for name, hint in hints.items():
-        origin = get_origin(hint)
-        if origin is Required or (
-            origin is not NotRequired and name in record.__required_keys__
-        ):
-            required.append(name)
-        if origin in (Required, NotRequired):
-            hint = get_args(hint)[0]
         checks[name] = compile_result(hint, declared_local_datetime=True)
         _, _, properties[name] = _shape(
             hint, None, choices=True, for_openapi=True, mcp=True
@@ -342,21 +327,20 @@ def _describe(fn, bridge, *, inputs=None, resource=False, prompt=False, dispatch
             output = list[args[0]] if args else list
             alternative = tuple[args[0], ...] if args else tuple
             sig = sig.replace(return_annotation=output | alternative)
-    with _worker.planning():
-        plan = _worker._handler(fn, sig, "mcp", None, bridge)
-        if converted is not None:
-            result = converted
-        else:
-            _, _, result = _shape(
-                output, None, choices=True, for_openapi=True, mcp=inputs is not None
-            )
-            if output is dict:
-                result = mapping or {"type": "object"}
-            elif inputs is not None:
-                from typing import get_args, get_origin
+    plan = _worker._handler(fn, sig, "mcp", None, bridge)
+    if converted is not None:
+        result = converted
+    else:
+        _, _, result = _shape(
+            output, None, choices=True, for_openapi=True, mcp=inputs is not None
+        )
+        if output is dict:
+            result = mapping or {"type": "object"}
+        elif inputs is not None:
+            from typing import get_args, get_origin
 
-                if get_origin(output) is list and get_args(output) == (dict,):
-                    result = {"type": "array", "items": {"type": "object"}}
+            if get_origin(output) is list and get_args(output) == (dict,):
+                result = {"type": "array", "items": {"type": "object"}}
     if any(_hide_default(field[0]) for field in plan[3]):
         raise ValueError(f"{name}: use a custom interface for sensitive fields.")
     operation = json.loads(_native.openapi_operation(plan, "post", "/", "{}", None))
@@ -776,7 +760,7 @@ def _server(
                             result.meta = {"fastmcp": {"wrap_result": True}}
                         else:
                             result.structuredContent = None
-                        if value is None:
+                        if value is None and not human:
                             result.content = []
                             return result
                     elif name in objects:

@@ -3,12 +3,13 @@
 import dataclasses
 import types
 import typing
+from collections.abc import Sequence
 from datetime import date, datetime, time
 from enum import Enum
 from pathlib import Path
 
 from ._meaning import Page
-from ._public import dictionary_fields, fields
+from ._public import dictionary_fields, fields, is_dictionary
 
 _TYPES = {
     "str": {"type": "string"},
@@ -183,19 +184,17 @@ def _result(hint, around, converters, semantic):
                 {} if applies(parts[0], converters, semantic) else {"uniqueItems": True}
             ),
         }
-    if origin in (list, tuple):
+    if origin in (list, tuple, Sequence) and parts:
         return {"type": "array", "items": result(parts[0], around)}
-    if hint in (list, tuple, set):
+    if (origin or hint) in (list, tuple, set, Sequence):
         return {"type": "array", "items": {}}
     if isinstance(hint, type) and issubclass(hint, Enum):
         return {"type": "string", "enum": [member.value for member in hint]}
-    if dataclasses.is_dataclass(hint) or typing.is_typeddict(hint):
+    if dataclasses.is_dataclass(hint) or is_dictionary(hint):
         if hint in around:
             return {"type": "object"}  # The record holds itself.
         parts, required = (
-            dictionary_fields(hint)
-            if typing.is_typeddict(hint)
-            else (fields(hint), None)
+            dictionary_fields(hint) if is_dictionary(hint) else (fields(hint), None)
         )
         shapes = {name: result(part, (*around, hint)) for name, part in parts.items()}
         return {

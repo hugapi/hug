@@ -179,3 +179,14 @@ and a set. Both hosts preserved converted strings, integer counts and an
 explicit array of unconstrained items in the advertised schema and actual
 structured reply. Three split-host cases were skipped. Core measured
 56,010 bytes.
+
+## Mapping, sequence and null contracts
+
+The batch review of ca2912ef identified four MCP gaps. Both hosts now
+project standard and backported TypedDict fields through the same converters,
+accept only concrete lists and tuples for Sequence results, and keep explicit
+human labels alongside a dynamic JSON null. Full MCP resolves annotations
+within the same planning context for schema and projection. An isolated
+core plus MCP install with typing_extensions passed the eight MCP probes.
+The full host passed 41 focused cases with three expected skips on split.
+Core measured 56,338 bytes. No new package dependency was added.

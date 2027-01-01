@@ -8,7 +8,15 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 from ._meaning import Page, _Content, _Image
-from ._public import ConversionError, _any, _build, _wrong, dictionary_fields, fields
+from ._public import (
+    ConversionError,
+    _any,
+    _build,
+    _wrong,
+    dictionary_fields,
+    fields,
+    is_dictionary,
+)
 
 _F = typing.TypeVar("_F", bound=Callable[..., typing.Any])
 
@@ -49,7 +57,7 @@ def declare(group, kinds, to, interface, opaque=False):
                 raise TypeError("Specify a concrete type or annotate the parameter.")
             if opaque and (
                 is_dataclass(kind)
-                or typing.is_typeddict(kind)
+                or is_dictionary(kind)
                 or issubclass(kind, (_Content, dict, list, set, tuple))
             ):
                 raise TypeError(
@@ -307,7 +315,7 @@ def applies(hint, choices, semantic, parents=()):
             return True
         if hint in parents:
             return False
-        if typing.is_typeddict(hint):
+        if is_dictionary(hint):
             children = dictionary_fields(hint)[0].values()
         elif is_dataclass(hint):
             children = fields(hint).values()
