@@ -222,6 +222,10 @@ and groups. Marks were copied from a function to its wrapper, case by case. Now
 each reader looks through all layers of a function, so a copy is not needed, and a
 test goes through the combinations.
 
+**The eighth review signed off Stage 2.** Its four small follow-ups are done,
+except that a check on the `__call__` method of a class is not seen when an
+object of the class is registered. Put the check on a function.
+
 ## Reproduce
 
 ```sh

@@ -1848,9 +1848,11 @@ def protected(function):
 
     Another interface would lose that, also through a wrapper.
     """
-    from ._local_calls import layers
+    from ._local_calls import layers, provider_inputs
 
-    return any(getattr(fn, "__hug_protected__", False) for fn in layers(function))
+    return bool(provider_inputs(function)) or any(
+        getattr(fn, "__hug_protected__", False) for fn in layers(function)
+    )
 
 
 def _mark(additions, around=()):
@@ -2147,7 +2149,10 @@ def group_rich(group):
     groups, rich = [group], False
     for entry in group.entries("cli"):
         groups += (item.group for item in entry.within)
-        function = raw(entry.function)
+        try:
+            function = raw(entry.function)
+        except TypeError:  # A wrapper around hug.local or hug.managed.
+            return True
         rich |= entry.record is not None and entry.record.command_rich
         rich |= any(
             known.get(id(function)) is function

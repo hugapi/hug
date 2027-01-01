@@ -7,7 +7,7 @@ from types import FunctionType
 from typing import Annotated, Literal, get_args, get_origin
 
 from ._components import Page, flatten_with_events, stable_function
-from ._local_calls import function_checks
+from ._local_calls import function_checks, layers
 from ._projection import _public_hints, _read, compile_result
 from ._signatures import signature as resolved_signature
 
@@ -170,9 +170,9 @@ def _destination(function, entries, arguments):
 
 
 def _table_reader(function, signature, names, call, *, local_datetime=False):
-    if inspect.isfunction(function) and "__hug_ensure__" in vars(function):
+    if any(hasattr(fn, "__hug_ensure__") for fn in layers(function)):
         raise ValueError("Use hug.ensure on a form action, not a table reader.")
-    if inspect.isfunction(function) and "__hug_require__" in vars(function):
+    if any(hasattr(fn, "__hug_require__") for fn in layers(function)):
         raise ValueError("Use hug.require on a form action, not a table reader.")
     if function_checks(getattr(function, "_function", function)):
         raise ValueError(

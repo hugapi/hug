@@ -265,12 +265,11 @@ def _mapping_result(fn, record):
 
 def _describe(fn, bridge, *, inputs=None, resource=False, prompt=False, dispatch=None):
     name = fn.__name__
-    from ._local_calls import provider_inputs
     from ._registry import protected
 
     # A group in another module may own the protected binding. Its
     # providers and output restrictions are absent from the tool plan.
-    if provider_inputs(fn) or protected(fn):
+    if protected(fn):
         raise ValueError(
             f"{name}: cannot preserve binding policy. Register separate wrappers around a plain core."
         )

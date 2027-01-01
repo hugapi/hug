@@ -495,7 +495,7 @@ def managed(
             from ._composition import Plan
             from ._registry import protected
 
-            if provider_inputs(fn) or protected(fn):
+            if protected(fn):
                 raise PermissionError(
                     "Use the registered adapter to enforce its policies."
                 )

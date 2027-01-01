@@ -25,10 +25,9 @@ NUMBERS = itertools.count()
 def offer(function):
     """List a function as an MCP tool, or say what the list would refuse."""
     if find_spec("mcp") is None:
-        from hug._local_calls import provider_inputs
         from hug._registry import protected
 
-        if protected(function) or provider_inputs(function):
+        if protected(function):
             raise ValueError("cannot preserve binding policy")
         return []
     app = hug.MCP("tools")
@@ -235,6 +234,13 @@ class StrictChecks(unittest.TestCase):
             self.assertIn("a table cannot ask the check", error.getvalue())
         for show in self.guarded(lambda: False):
             self.assertRaises(PermissionError, hug.call, show)
+        # A wrapper that both runners can use, and one that allows the call.
+        group = hug.Group()
+        group.cli("show")(
+            functools.wraps(hug.managed(requires=lambda: True)(lambda: 1))(lambda: "ok")
+        )
+        self.assertEqual(run(group, "show"), 0)
+        self.assertEqual(hug.CliRunner(group).invoke(["show"]).exit_code, 0)
         with self.assertRaisesRegex(TypeError, "Use a Python function"):
             hug.managed(requires=bool)(len)
 
@@ -289,6 +295,7 @@ class StrictChecks(unittest.TestCase):
                     steps[step]()
                 with self.subTest(order=order, wrap=wrap):
                     self.assertRaisesRegex(ValueError, "binding policy", offer, show)
+                    self.assertEqual(hug.CliRunner(show).invoke([]).exit_code, 2)
                     with self.assertRaises(PermissionError):
                         hug.call(show, _actor="forged")
 
