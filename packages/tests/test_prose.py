@@ -429,6 +429,35 @@ class Prose(unittest.TestCase):
                 self.assertEqual(reply.status_code, 307)
                 self.assertEqual(reply.content, b"")
 
+    @unittest.skipIf(hug._dev is None, "needs response envelopes")
+    def test_primary_body_help_precedes_docstrings(self):
+        app = hug.Group()
+
+        @app.get("/old", status=307)
+        def moved() -> hug.Response[Annotated[None, "Moved."]]:
+            return hug.redirect("/new")
+
+        @app.get("/new")
+        def current() -> hug.Response[Annotated[int, "Current."]]:
+            """Value.
+
+            Returns:
+                Stale.
+            """
+            return hug.Response(1)
+
+        paths = app.openapi()["paths"]
+        redirect = paths["/old"]["get"]["responses"]["307"]
+        self.assertEqual(redirect["description"], "Moved.")
+        self.assertNotIn("content", redirect)
+        response = paths["/new"]["get"]["responses"]["200"]
+        self.assertEqual(response["description"], "Current.")
+        schema = response["content"]["application/json"]["schema"]
+        self.assertEqual(schema["description"], "Current.")
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/old").content, b"")
+            self.assertEqual(client.get("/new").json(), 1)
+
     @unittest.skipIf(hug._dev is None, "needs repeated row plans")
     def test_repeated_row_descriptions_keep_their_paths(self):
         @dataclass
