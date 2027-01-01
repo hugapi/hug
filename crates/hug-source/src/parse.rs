@@ -751,7 +751,7 @@ fn parameter(
         } else {
             aliases
                 .records
-                .row_annotation(expr)
+                .row_annotation(expr, aliases)
                 .or_else(|| annotation(expr))
                 .or_else(|| {
                     let name = annotation(base?)?;
@@ -964,7 +964,9 @@ fn parameter(
     });
     if required && !redact {
         if let Some(ty) = ty {
-            aliases.records.apply_rows(ty, fields.last_mut().unwrap());
+            aliases
+                .records
+                .apply_rows(ty, fields.last_mut().unwrap(), aliases);
         }
     }
 }
