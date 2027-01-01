@@ -7,6 +7,9 @@ on:
       - python/hug/**
       - pyproject.toml
       - runtimes/**
+      - packages/**
+      - examples/outside_interface/**
+      - tests/test_core_rules.py
       - packaging/runtimes/**
       - tools/*runtime*.py
       - tests/test_standalone_command.py
@@ -41,6 +44,18 @@ jobs:
           python -m venv target/small-corpus
           target/small-corpus/bin/python -m pip install --no-index --find-links target/runtimes --pre hug-cli hug-http hug-mcp
           target/small-corpus/bin/python -I tests/corpus/run.py --rounds 150
+      - name: Test the shared core and hug-cli on it
+        run: |
+          for name in core cli; do
+            python -m build --no-isolation -o target/shared packages/$name
+          done
+          python -m venv target/shared-env
+          target/shared-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-cli
+          target/shared-env/bin/python -I packages/tests/test_core.py
+          target/shared-env/bin/python -I packages/tests/test_cli.py
+          target/shared-env/bin/python -I tests/corpus/run.py --rounds 150
+          python -m pip install mypy
+          python -m mypy --strict --python-executable target/shared-env/bin/python packages/tests/typed_app.py
       - if: matrix.python != '3.12'
         run: python tools/check_runtimes.py target/runtimes
       - if: matrix.python == '3.12'

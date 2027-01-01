@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hug"
+version = "3.0.0a3"
+description = "Say what a Python function means once, for every interface"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.optional-dependencies]
+cli = ["hug-cli==3.0.0a3"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["hug"]

@@ -22,14 +22,27 @@ from adapters import ADAPTERS
 from cases import CASES, TYPES
 from differences import DIFFERENCES
 
-NEEDS = {"hug-cli": "hug_cli", "hug-http": "hug_http", "hug-mcp": "hug_mcp"}
+NEEDS = {
+    "hug-cli": "hug_cli",
+    "hug-http": "hug_http",
+    "hug-mcp": "hug_mcp",
+    "core": "hug._describe",
+    "core-json": "hug._describe",
+    "core-cli": "_hug_cli",
+    "core-saved": "_hug_cli",
+}
 
 
 def installed():
-    """Full Hug supplies five adapters. MCP also needs its optional SDK."""
+    """Full Hug supplies five adapters. MCP also needs its optional SDK.
+
+    Full Hug and the shared core are both named hug, so one is installed.
+    """
     found = []
     for name in ADAPTERS:
-        module = NEEDS.get(name, "hug")
+        module = NEEDS.get(name, "hug._native")
+        if "hug." in module and not find_spec("hug"):
+            continue
         if find_spec(module) and (name != "mcp" or find_spec("mcp")):
             found.append(name)
     return found

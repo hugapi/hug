@@ -16,7 +16,8 @@ priorities below describe individual workstreams.
 [Stage 0](research/shared-core.md) measured a small core that every interface
 would depend on. The maintainer chose Python for the core and the interfaces,
 and Rust for reading source and serving HTTP. The [goal](SHARED_CORE_GOAL.md)
-lists the stages and their gates. Stage 1 is the core and hug-cli. The
+lists the stages and their gates. [Stage 1](research/shared-core-stage-1.md),
+the core and hug-cli, is built and measured on Linux. Stage 2 has not begun. The
 [proposed HOPE 321 amendment](docs/shared-core.patch) follows that choice.
 
 ## Draft · Level Zero

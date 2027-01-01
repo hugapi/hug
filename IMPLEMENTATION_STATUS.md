@@ -8,7 +8,15 @@ both parsers. The native command parser and the package layout are prototypes in
 `research/shared-core` and ship nowhere. A Python launcher with the same saved
 plan started as fast as the native one. Rust does gain in serving HTTP, reading
 source and answering help without Python. The core and the interfaces will be
-Python, with Rust for reading source and serving HTTP. Stage 1 is under way.
+Python, with Rust for reading source and serving HTTP.
+
+**Shared core, Stage 1.** `packages/core` and `packages/cli` build a 22 KB
+`hug` and a 16 KB `hug-cli`, both Python only. The [guide](docs/shared-core.md)
+covers them and the [evidence](research/shared-core-stage-1.md) records each
+gate. Every gate is met on Linux x86-64 with CPython 3.12. Other platforms,
+CPython 3.13 and the new CI step have not run. Today's full package and the
+older runtime packages are unchanged and keep their own copies. Nothing is
+published. Stage 2 waits for the maintainer.
 
 **Standalone runtimes (HOPE 306, 309, 321, 336).** The [local runtime
 guide](docs/standalone-runtimes.md) describes five Python distributions

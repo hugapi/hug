@@ -1,0 +1,174 @@
+"""The Python core and the Rust binder read and judge the same values alike.
+
+The corpus compares whole interfaces. This compares the rules themselves, on
+many more spellings. Both packages are named hug, so the core is loaded from
+its source folder under another name.
+"""
+
+import importlib.util
+import json
+import random
+import sys
+import unittest
+from datetime import date, datetime, time
+from pathlib import Path
+from typing import Annotated
+
+import hug
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "packages/core/hug"
+
+
+def load():
+    spec = importlib.util.spec_from_file_location(
+        "hug_shared_core",
+        SOURCE / "__init__.py",
+        submodule_search_locations=[str(SOURCE)],
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+core = load()
+SPACES = ("\x1c", "\x85", "\xa0", "\u200b", "\u2003", "\ufeff", "\t", " ", "\x00")
+
+
+def function(hint):
+    def probe(*, value) -> str:
+        return repr(value)
+
+    probe.__annotations__["value"] = hint
+    return probe
+
+
+class SameRules(unittest.TestCase):
+    """Each side says only whether it took the value, and what it became."""
+
+    def compare(self, native, python, values, *, command=False):
+        group = hug.Group()
+        if command:
+            group.cli("probe", output="json")(function(native))
+            runner = hug.CliRunner(group)
+        else:
+            group.post("/probe")(function(native))
+            runner = hug.TestClient(group)
+            runner.__enter__()
+            self.addCleanup(runner.__exit__, None, None, None)
+        mine = core.prepare(function(python))
+        for value in values:
+            try:
+                expected = mine.call({"value": value}, "text" if command else "json")
+            except core.InputError:
+                expected = None
+            if command:
+                result = runner.invoke(["probe", f"--value={value}"])
+                self.assertIn(result.exit_code, (0, 2), (value, result.stderr))
+                found = json.loads(result.stdout) if result.exit_code == 0 else None
+            else:
+                result = runner.post("/probe", json={"value": value})
+                self.assertIn(result.status_code, (200, 400), value)
+                found = result.data if result.status_code == 200 else None
+            self.assertEqual(found, expected, ascii(value))
+
+    def test_addresses(self):
+        rng = random.Random(1)
+        pieces = ["a", "B9", ".", "..", "-", "@", "é", "+", "_", " ", "example", ".org"]
+        values = ["".join(rng.choices(pieces, k=rng.randint(1, 7))) for _ in range(400)]
+        values += ["a@b.co", "a.b+c@x-y.example.org", "a@-b.co", "a@b-.co", "a@b"]
+        values += ["a" * 64 + "@b.co", "a" * 65 + "@b.co", "a@" + "b" * 63 + ".co"]
+        values += ["a@" + "b" * 64 + ".co", "a@" + ".".join(["b" * 50] * 5)]
+        mark = Annotated[str, hug.Email()], Annotated[str, core.Email()]
+        self.compare(*mark, values)
+
+    def test_blank_text(self):
+        rng = random.Random(2)
+        values = [*SPACES, "", "a"]
+        values += ["".join(rng.choices(SPACES, k=3)) for _ in range(60)]
+        mark = Annotated[str, hug.NonEmpty()], Annotated[str, core.NonEmpty()]
+        self.compare(*mark, values)
+
+    def test_length_counts_code_points(self):
+        rng = random.Random(3)
+        values = ["".join(rng.choices("aé👋\u0301 ", k=n % 9)) for n in range(60)]
+        for limits in ({"min": 2}, {"max": 5}, {"min": 2, "max": 5}):
+            self.compare(
+                Annotated[str, hug.Length(**limits)],
+                Annotated[str, core.Length(**limits)],
+                values,
+            )
+
+    def test_numbers(self):
+        values = [-3, 0, 1, 2, 9, 10, 11, 2**53, 2**63 - 1, True, None, "1", 1.5, [1]]
+        for limits in ({"ge": 1}, {"gt": 1, "lt": 10}, {"le": 9}, {"ge": -3, "le": 0}):
+            for kind in (int, float):
+                with self.subTest(limits=limits, kind=kind):
+                    self.compare(
+                        Annotated[kind, hug.Range(**limits)],
+                        Annotated[kind, core.Range(**limits)],
+                        values,
+                    )
+
+    def test_calendar(self):
+        rng = random.Random(4)
+        days = [f"{rng.choice((0, 1, 1900, 2000, 2024, 2100)):04}-{rng.randint(0, 13):02}"
+                f"-{rng.randint(0, 32):02}" for _ in range(250)]  # fmt: skip
+        days += ["2024-2-3", "20240203", "2024-W05-1", "2024-02-03 ", "٢٠٢٤-02-03", ""]
+        clocks = ["09:30", "24:00", "9:30", "09:30:15", "09:30:60", "09:30:15.5"]
+        clocks += ["09:30:15.123", "09:30:15.1234", "09", "0930", "09:30Z", "09:30:"]
+        clocks += ["09:30+01:00", "23:59:59.999", "09:30:15.", "09:30:15,5"]
+        both = [f"{day}T{clock}" for day in days[:12] for clock in clocks]
+        both += ["2024-02-03 09:30", "2024-02-03", "2024-02-03t09:30"]
+        self.compare(date, date, days)
+        self.compare(time, time, clocks)
+        zones = ["Z", "z", "+01:00", "-00:00", "+24:00", "+0100", "+01:60", "+1:00"]
+        both += [f"2024-02-03T{c}{z}" for c in ("09:30", "09:30:15.5") for z in zones]
+        both += ["2024-02-03T09:30:15.123456", "2024-02-03T09:30:15.1234567"]
+        self.compare(datetime, datetime, both)
+        # A typed datetime is local. Neither side accepts an offset there.
+        self.compare(datetime, datetime, both, command=True)
+        self.compare(time, time, clocks, command=True)
+
+    def test_typed_words(self):
+        words = ["true", "YES", "on", "1", "t", "y", "No", "off", "0", "f", "n", "",
+                 " true ", "2", "maybe", "TRUE", "ß", "+1", "1e3", "1_0", ".5", "5.",
+                 "nan", "inf", "-inf", "1e999", "0x1", "٣", "--1", "1 "]  # fmt: skip
+        self.compare(float, float, words, command=True)
+        self.compare(bool | None, bool | None, [w for w in words if w], command=True)
+
+
+class Copies(unittest.TestCase):
+    """Until Stage 2 removes one of each, the two copies must not drift."""
+
+    def test_shared_files_are_equal(self):
+        for name in ("_errors.py", "_sensitive.py"):
+            self.assertEqual(
+                (SOURCE / name).read_bytes(),
+                (ROOT / "python/hug" / name).read_bytes(),
+                name,
+            )
+        for name in ("core", "cli"):
+            self.assertEqual(
+                (ROOT / "packages" / name / "LICENSE").read_bytes(),
+                (ROOT / "LICENSE").read_bytes(),
+            )
+
+    def test_one_version(self):
+        import tomllib
+
+        def version(path):
+            return tomllib.loads((ROOT / path).read_text("utf-8"))["project"]["version"]
+
+        expected = version("pyproject.toml")
+        cli = ROOT / "packages/cli"
+        self.assertEqual(version("packages/core/pyproject.toml"), expected)
+        self.assertEqual(version("packages/cli/pyproject.toml"), expected)
+        self.assertEqual(core.__version__, expected)
+        self.assertIn(f'"{expected}"', (cli / "_hug_cli/__init__.py").read_text())
+        self.assertIn(f"hug=={expected}", (cli / "pyproject.toml").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

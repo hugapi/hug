@@ -1,0 +1,500 @@
+"""Check inputs, call the function, check the result. Every interface uses this.
+
+It works from a description, which is plain data. A live function and a plan
+saved at build time therefore go through the same checks. Nothing here imports
+typing, inspect or re, because a saved command starts through this module.
+"""
+
+from ._errors import InputError
+from ._rules import _DEFERRED, _FUNCTION, Dependency, Mark, names, raw
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import Any
+
+MAX_DIGITS = 4300  # CPython refuses to read a longer decimal integer by default.
+_DIGITS = frozenset("0123456789")
+# What Rust calls whitespace. str.strip() alone also drops four control codes.
+_SPACE = "\t\n\x0b\x0c\r \x85\xa0\u1680\u2028\u2029\u202f\u205f\u3000" + "".join(
+    map(chr, range(0x2000, 0x200B))
+)
+_LOCAL = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.!#$%&'*+/=?^_`{|}~-"
+)
+_HOST = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
+_TRUE = ("true", "yes", "on", "1", "t", "y")
+_FALSE = ("false", "no", "off", "0", "f", "n")
+EXPECTED = {
+    "bool": "true or false",
+    "int": "a whole number",
+    "float": "a finite number",
+    "str": "text",
+    "path": "a path",
+    "date": "a date such as 2027-01-31",
+    "time": "a time such as 09:30",
+    "datetime": "a date and time such as 2027-01-31T09:30",
+}
+_KNOWN = frozenset(("__hug_require__", "__hug_ensure__", "__hug_examples__"))
+
+
+class RuleError(RuntimeError):
+    """A rule could not be evaluated. The function did not run."""
+
+
+class GuaranteeError(RuntimeError):
+    """The function ran and broke its promise about the result."""
+
+
+def plain(function):
+    """Refuse what these checks cannot hold, instead of leaving it out."""
+    function = raw(function)
+    if (
+        type(function) is not _FUNCTION
+        or function.__code__.co_flags & _DEFERRED
+        or "__wrapped__" in function.__dict__
+    ):
+        raise TypeError("Use an ordinary, synchronous Python function.")
+    for key in function.__dict__:
+        if key.startswith("__hug_") and key not in _KNOWN:
+            raise TypeError(
+                "This function declares a policy that the core cannot enforce. "
+                "Run it with the interface that owns the policy."
+            )
+    return function
+
+
+def _integer(text):
+    digits = text[1:] if text[:1] in ("+", "-") else text
+    if not digits or len(digits) > MAX_DIGITS or not _DIGITS.issuperset(digits):
+        raise ValueError("Use whole digits for an integer.")
+    return int(text)
+
+
+def _number(text):
+    # float() also reads 1_0, other alphabets and surrounding space.
+    if not text.isascii() or "_" in text or text != text.strip():
+        raise ValueError("Use an ordinary decimal number.")
+    value = float(text)
+    if value - value != 0:
+        raise ValueError("Use a finite number.")
+    return value
+
+
+def _digits(text, *widths):
+    return len(text) in widths and _DIGITS.issuperset(text)
+
+
+def _clock(text, decimals=3):
+    """HH:MM, with optional seconds and a few decimals."""
+    hour, _, rest = text.partition(":")
+    minute, seconds, rest = rest.partition(":")
+    second, dot, part = rest.partition(".")
+    return (
+        _digits(hour, 2)
+        and _digits(minute, 2)
+        and (not seconds or _digits(second, 2))
+        and (not dot or _digits(part, *range(1, decimals + 1)))
+    )
+
+
+def _calendar(text):
+    return (
+        len(text) == 10
+        and [len(p) for p in text.split("-")] == [4, 2, 2]
+        and (_DIGITS.issuperset(text.replace("-", "")))
+    )
+
+
+def _offset(clock):
+    """Split a time from Z or a +HH:MM offset, which only JSON may carry."""
+    if clock.endswith("Z"):
+        return clock[:-1], "+00:00"
+    at = len(clock) - 6
+    if at > 0 and clock[at] in "+-" and _clock(clock[at + 1 :]):
+        hour, minute = clock[at + 1 : at + 3], clock[at + 4 :]
+        if hour < "24" and minute < "60":
+            return clock[:at], clock[at:]
+    return clock, ""
+
+
+def read_text(kind, text, *, wire=False):
+    """Read one typed word. Raise ValueError when it does not spell the kind.
+
+    wire is for text inside JSON, where a program wrote the datetime.
+    """
+    if kind == "str":
+        return text
+    if kind == "int":
+        return _integer(text)
+    if kind == "bool":
+        word = text.strip(_SPACE).lower()
+        if word in _TRUE or word in _FALSE:
+            return word in _TRUE
+    elif kind == "float":
+        return _number(text)
+    elif kind == "path":
+        from pathlib import Path
+
+        return Path(text)
+    else:
+        import datetime
+
+        # Python versions accept different ISO spellings. Hug accepts these.
+        day, _, clock = text.partition("T")
+        if kind == "date" and _calendar(text):
+            return datetime.date.fromisoformat(text)
+        if kind == "time" and _clock(text):
+            return datetime.time.fromisoformat(_padded(text))
+        clock, zone = _offset(clock) if wire else (clock, "")
+        if kind == "datetime" and _calendar(day) and _clock(clock, 6 if wire else 3):
+            return datetime.datetime.fromisoformat(f"{day}T{_padded(clock)}{zone}")
+    raise ValueError(f"Expected {EXPECTED[kind]}.")
+
+
+def _padded(clock):
+    """Python 3.11 and later read any decimals. Keep the value explicit."""
+    whole, dot, part = clock.partition(".")
+    return f"{whole}.{part:0<6}" if dot else whole
+
+
+def _typed(kind):
+    """Return a reader for Python values. It never turns text into anything."""
+    if kind in ("int", "str", "bool"):
+        exact = {"int": int, "str": str, "bool": bool}[kind]
+
+        def read(value):
+            if type(value) is not exact:
+                raise ValueError
+            return value
+
+    elif kind == "float":
+
+        def read(value):
+            if type(value) is int:
+                value = float(value)
+            if type(value) is not float or value - value != 0:
+                raise ValueError
+            return value
+
+    elif kind == "path":
+
+        def read(value):
+            from pathlib import PurePath
+
+            if not isinstance(value, PurePath):
+                raise ValueError  # noqa: TRY004 - one answer for any wrong value
+            return value
+
+    else:
+
+        def read(value):
+            import datetime
+
+            # A datetime is a date in Python, but it does not mean the same.
+            if type(value) is not getattr(datetime, kind):
+                raise ValueError
+            return value
+
+    return read
+
+
+def email(address):
+    """A pragmatic syntax check, the same as in the native binder."""
+    user, at, host = address.partition("@")
+    labels = host.split(".")
+    return bool(
+        at
+        and len(address.encode("utf-8", "surrogatepass")) <= 254
+        and user
+        and len(user) <= 64
+        and user[0] != "."
+        and user[-1] != "."
+        and ".." not in user
+        and _LOCAL.issuperset(user)
+        and len(labels) > 1
+        and all(
+            label
+            and len(label) <= 63
+            and label[0] != "-"
+            and label[-1] != "-"
+            and _HOST.issuperset(label)
+            for label in labels
+        )
+    )
+
+
+def requirement(item):
+    """Say what the rule on one value asks for, in the words of every interface."""
+    if item.get("format") == "email":
+        return "Must be an email address such as name@example.org."
+    if item.get("format") == "nonempty":
+        return "Must be more than whitespace."
+    limits = item.get("limits")
+    if not limits:
+        return ""
+    words = {"ge": "at least", "min": "at least", "gt": "greater than"}
+    words |= {"le": "at most", "max": "at most", "lt": "less than"}
+    parts = [f"{text} {limits[key]}" for key, text in words.items() if key in limits]
+    unit = " characters long" if item["kind"] == "str" else ""
+    return f"Must be {' and '.join(parts)}{unit}."
+
+
+def _rule(item):
+    """Return a test for the rule on one value, or None."""
+    if item.get("format") == "email":
+        return email
+    if item.get("format") == "nonempty":
+        return lambda value: bool(value.strip(_SPACE))
+    limits = item.get("limits")
+    if not limits:
+        return None
+    low, high = limits.get("ge", limits.get("min")), limits.get("le", limits.get("max"))
+    above, below = limits.get("gt"), limits.get("lt")
+    size = item["kind"] == "str"
+
+    def test(value):
+        if size:
+            value = len(value)
+        return (
+            (low is None or value >= low)
+            and (high is None or value <= high)
+            and (above is None or value > above)
+            and (below is None or value < below)
+        )
+
+    return test
+
+
+def _reader(item, source):
+    """Compile the checks for one input or result."""
+    kind, many = item["kind"], item.get("many")
+    typed, rule = _typed(kind), _rule(item)
+    nullable, choices = item.get("nullable"), item.get("choices")
+    wanted = f"Must be {EXPECTED[kind]}."
+    if many:
+        wanted = f"Must be a list. Each item must be {EXPECTED[kind]}."
+    listed = f"Must be one of {', '.join(map(str, choices))}." if choices else ""
+    asked = requirement(item)
+    # JSON has no spelling of its own for these, so they arrive as text.
+    spelled = source == "json" and kind in ("path", "date", "time", "datetime")
+    spelled = spelled or source == "text" and kind != "str"
+
+    def one(value):
+        if spelled and type(value) is str:
+            return read_text(kind, value, wire=source == "json")
+        return typed(value)
+
+    def read(value):
+        """Return the value and no message, or a message that says what to fix."""
+        if value is None and nullable:
+            return None, None
+        try:
+            if many:
+                if type(value) is not list:
+                    return None, wanted
+                value = [one(part) for part in value]
+            else:
+                value = one(value)
+        except (ValueError, OverflowError):
+            return None, wanted
+        if choices:
+            for part in value if many else (value,):
+                if part not in choices:
+                    return None, listed
+        if rule is not None and not rule(value):
+            return None, asked
+        return value, None
+
+    return read
+
+
+def _required(function):
+    """Parameters without a default, in order."""
+    code, count = function.__code__, len(function.__defaults__ or ())
+    given = names(function)
+    placed, named = given[: code.co_argcount], given[code.co_argcount :]
+    kept = function.__kwdefaults__ or {}
+    return (*placed[: len(placed) - count], *(n for n in named if n not in kept))
+
+
+def _marks(hint):
+    """List what an annotation says about checks, without importing typing.
+
+    The words have to come out the same on every Python version, because a plan
+    saved on one starts on another.
+    """
+    if isinstance(hint, str):
+        return [hint]
+    if hint is None:
+        return ["NoneType"]
+    if isinstance(hint, Mark) or type(hint).__module__ == "annotated_types":
+        return [repr(hint)]
+    if hasattr(hint, "__forward_arg__"):
+        return [hint.__forward_arg__]
+    if hasattr(hint, "__required_keys__"):
+        return [
+            f"{name}: {mark}"
+            for name, part in hint.__annotations__.items()
+            for mark in _marks(part)
+        ]
+    found, parts = [], getattr(hint, "__args__", ())
+    if hasattr(hint, "__metadata__"):
+        # Text here is help. It says nothing about checks.
+        given = (mark for mark in hint.__metadata__ if not isinstance(mark, str))
+        found += [mark for part in given for mark in _marks(part)]
+        parts = (hint.__origin__,)
+    elif type(hint).__name__ == "_LiteralGenericAlias":
+        return [repr(list(parts))]
+    elif getattr(hint, "__origin__", None) is list:
+        found.append("list")
+    elif isinstance(hint, type):
+        return [hint.__qualname__]
+    return found + [mark for part in parts for mark in _marks(part)]
+
+
+def fingerprint(function):
+    """What the checks depend on and a saved plan could have missed.
+
+    It is cheap enough for every start. It reads a stringized annotation as
+    written, so a change behind a type alias there needs the build time check.
+    """
+    function = raw(function)
+    marks = [
+        [name, mark]
+        for name, hint in function.__annotations__.items()
+        for mark in _marks(hint)
+    ]
+    return [list(names(function)), list(_required(function)), marks, _rules(function)]
+
+
+def _rules(function):
+    """Every rule on the function in a form that a saved plan can hold."""
+    own = function.__dict__
+    return [
+        *(
+            [
+                rule.text() if isinstance(rule, Dependency) else "",
+                list(given),
+                field,
+                message,
+            ]
+            for rule, given, field, message in own.get("__hug_require__", ())
+        ),
+        *([list(given)] for _, given in own.get("__hug_ensure__", ())),
+    ]
+
+
+class Prepared:
+    """A function with its checks, prepared once and called many times.
+
+    description is plain data for showing the function. markers holds what
+    Annotated said that the core does not understand, for an interface to read.
+    defaults holds the live default values, including any the description hides.
+    """
+
+    def __init__(
+        self,
+        function: "Callable[..., Any]",
+        description: "dict[str, Any]",
+        markers: "dict[str, tuple[Any, ...]] | None" = None,
+    ) -> None:
+        self.function = function = plain(function)
+        self.description = description
+        self.markers = markers or {}
+        self._items = description["inputs"]
+        self._needed = [item["name"] for item in self._items if item["required"]]
+        self._readers = {}
+        self._require = function.__dict__.get("__hug_require__", ())
+        self._ensure = function.__dict__.get("__hug_ensure__", ())
+        self.defaults = dict(function.__kwdefaults__ or {})
+        if function.__defaults__:
+            count = len(function.__defaults__)
+            placed = names(function)[: function.__code__.co_argcount]
+            self.defaults |= zip(placed[-count:], function.__defaults__, strict=True)
+        result = description["result"]
+        self._result = _reader(result, "python") if result else None
+
+    def read(
+        self, values: "dict[str, Any]", source: str = "python"
+    ) -> "dict[str, Any]":
+        """Return checked inputs, or raise InputError. Never call the function.
+
+        source says what the values are. Use python for values that already have
+        their type, json for decoded JSON and text for typed words.
+        """
+        readers = self._readers.get(source)
+        if readers is None:
+            if source not in ("python", "json", "text"):
+                raise ValueError("Use python, json or text as the source.")
+            readers = {item["name"]: _reader(item, source) for item in self._items}
+            self._readers[source] = readers
+        checked = {}
+        for name, value in values.items():
+            reader = readers.get(name)
+            if reader is None:
+                known = ", ".join(readers) or "none"
+                raise InputError("", f"Unknown input. The inputs are: {known}.")
+            value, problem = reader(value)
+            if problem is not None:
+                raise InputError(name, problem)
+            checked[name] = value
+        for name in self._needed:
+            if name not in checked:
+                raise InputError(name, "Required.")
+        for rule, given, field, message in self._require:
+            try:
+                accepted = rule(**self._inputs(given, checked))
+            except Exception:  # noqa: BLE001 - its details may be private
+                raise RuleError("A rule could not be checked.") from None
+            if type(accepted) is not bool:
+                raise RuleError("A rule must return a bool.")
+            if not accepted:
+                raise InputError(field, message)
+        return checked
+
+    def _inputs(self, given, checked):
+        defaults = self.defaults
+        return {n: checked[n] if n in checked else defaults[n] for n in given}
+
+    def call(self, values: "dict[str, Any]", source: str = "python") -> "Any":
+        """Check the inputs, call the function and check its result."""
+        function = self.function
+        own = function.__dict__
+        if not _KNOWN.issuperset(own):
+            plain(function)
+        if (
+            own.get("__hug_require__", ()) != self._require
+            or own.get("__hug_ensure__", ()) != self._ensure
+        ):
+            raise RuleError("The rules changed after the function was prepared.")
+        checked = self.read(values, source)
+        result = function(**checked)
+        if self._result is not None:
+            _, problem = self._result(result)
+            if problem is not None:
+                raise GuaranteeError(
+                    "Output guarantee failed: the result does not fit its declared "
+                    "type. Result withheld. Check for saved changes before trying "
+                    "again."
+                )
+        for rule, given in self._ensure:
+            try:
+                accepted = rule(result=_copy(result), **self._inputs(given, checked))
+            except Exception:  # noqa: BLE001 - never mistake this for a refusal
+                accepted = None
+            if accepted is not True:
+                reason = "failed" if accepted is False else "could not be checked"
+                raise GuaranteeError(
+                    f"Output guarantee {reason} after the function returned. "
+                    "Result withheld. Check for saved changes before trying again."
+                ) from None
+        return result
+
+
+def _copy(value):
+    if value is None or type(value) in (bool, int, float, str):
+        return value
+    from copy import deepcopy
+
+    return deepcopy(value)

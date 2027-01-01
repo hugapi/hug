@@ -1,0 +1,378 @@
+"""hug-cli on the hug core, live and saved. Run where both wheels are installed.
+
+python -I packages/tests/test_cli.py
+"""
+
+import io
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import date
+from pathlib import Path
+from typing import Annotated, Literal, TypedDict, Unpack
+
+import hug
+
+APP = '''
+from typing import Annotated
+import hug
+
+print("imported")
+
+@hug.require(lambda units: units != 13, field="units", message="Not thirteen.")
+@hug.ensure(lambda result: result < 90)
+def quote(item: str, *, units: Annotated[int, hug.Range(ge=1)] = 1, pin: int = 4321) -> int:
+    """Price an order."""
+    print("called")
+    return len(item) * units
+
+def note(*, text: str) -> None:
+    """Keep a note."""
+    print(text)
+'''
+COMMANDS = """
+quoting = hug.Command(quote, result="print", version="1.0")
+main = quoting.main
+group = hug.Group()
+group.command("quote", result="print")(quote)
+group.command("note")(note)
+"""
+
+
+def run(command, *words):
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        try:
+            status = command.main(list(words))
+        except SystemExit as stop:
+            status = stop.code
+    return status, out.getvalue(), err.getvalue()
+
+
+class Live(unittest.TestCase):
+    def test_a_required_input_has_a_place_and_a_name(self):
+        def move(source: str, target: str, *, force: bool = False) -> str:
+            return f"{source}>{target} {force}"
+
+        command = hug.Command(move, result="print")
+        for words in (
+            ("a", "b"),
+            ("--target=b", "a"),
+            ("--target", "b", "--source", "a"),
+            ("a", "--target=b"),
+            ("--source=a", "b"),
+        ):
+            self.assertEqual(run(command, *words), (0, "a>b False\n", ""), words)
+        for words in (("a",), ("a", "b", "c"), ("a", "--source=b", "c"), ()):
+            self.assertEqual(run(command, *words)[0], 2, words)
+        self.assertIn("usage: ", command.format_help("move"))
+        self.assertIn("move [options] source target", command.format_help("move"))
+
+    def test_every_type_a_word_can_spell(self):
+        def show(
+            *,
+            on: date,
+            size: float = 1.0,
+            where: Path = Path("."),
+            sure: bool,
+            level: Literal[1, 2] = 1,
+            days: list[date] | None = None,
+        ) -> str:
+            return repr((on, size, where.name, sure, level, days))
+
+        command = hug.Command(show, result="print")
+        status, out, _ = run(
+            command, "--on=2027-01-31", "--size=-2.5", "--where=a/b", "--sure=no",
+            "--level=+2", "--days=2027-01-01",
+        )  # fmt: skip
+        self.assertEqual(
+            (status, out.strip()),
+            (0, repr((date(2027, 1, 31), -2.5, "b", False, 2, [date(2027, 1, 1)]))),
+        )
+        for word, message in (
+            ("--on=2027-02-30", "invalid date value"),
+            ("--size=nan", "invalid float value"),
+            ("--sure", "expected one argument"),
+            ("--level=3", "invalid choice"),
+        ):
+            status, out, err = run(command, "--on=2027-01-31", "--sure=1", word)
+            self.assertEqual((status, out), (2, ""), word)
+            self.assertIn(message, err)
+        self.assertEqual(run(command, "--on=x", "--sure=1")[0], 2)
+
+    def test_rules_read_like_any_other_mistake(self):
+        calls = []
+
+        @hug.required_if("gift", field="note", message="Write a note.")
+        def wrap(
+            *,
+            size: Annotated[str, hug.Length(max=3)] = "s",
+            gift: bool = False,
+            note: str = "",
+        ) -> None:
+            calls.append(size)
+            if note == "late":
+                raise hug.InputError("note", "Too late.")
+            if note == "odd":
+                raise ValueError("private")
+
+        command = hug.Command(wrap)
+        for words, message in (
+            (("--size=large",), "argument --size: Must be at most 3 characters long."),
+            (("--gift",), "argument --note: Write a note."),
+            (("--note=late",), "argument --note: Too late."),
+        ):
+            status, _, err = run(command, *words)
+            self.assertEqual(status, 2)
+            self.assertIn(message, err)
+        self.assertEqual(calls, ["s"])
+        with self.assertRaisesRegex(ValueError, "private"):
+            command.main(["--note=odd"])
+        page = command.format_help("wrap")
+        self.assertIn("Must be at most 3 characters long.", page)
+        self.assertIn("note is required when gift is true.", " ".join(page.split()))
+
+    def test_results(self):
+        def give(*, what: str) -> None:
+            return {"none": None, "three": 3, "text": "a", "list": ["a", "b"]}[what]
+
+        def check(policy, what):
+            return run(hug.Command(give, result=policy), f"--what={what}")
+
+        give.__annotations__.pop("return")
+        self.assertEqual(check("status", "none"), (0, "", ""))
+        self.assertEqual(check("status", "three"), (3, "", ""))
+        self.assertEqual(check("print", "three"), (0, "3\n", ""))
+        self.assertEqual(check("print", "none"), (0, "", ""))
+        self.assertEqual(check("print", "list"), (0, "a\nb\n", ""))
+        self.assertEqual(check("silent", "text"), (0, "", ""))
+        with self.assertRaisesRegex(TypeError, 'result="print"'):
+            check("status", "text")
+
+    def test_options_and_sections(self):
+        class Options(TypedDict, total=False):
+            files: Annotated[list[str], hug.Argument(), "Files to read."]
+            quiet: Annotated[bool, hug.Option("-q", exclusive="talk")]
+            loud: Annotated[bool, hug.Option("-l", exclusive="talk")]
+            jobs: Annotated[int, hug.Option("-j", implicit=-1)]
+
+        seen = []
+
+        def work(**options: Unpack[Options]) -> None:
+            seen.append((options, command.supplied()))
+
+        command = hug.Command(work, section_starts={"quiet": "Output"}, abbreviate=True)
+        self.assertEqual(
+            run(command, "-qj", "a", "b"), (2, "", run(command, "-qj", "a", "b")[2])
+        )
+        self.assertEqual(run(command, "a", "b", "-qj")[0], 0)
+        given = {"files": ["a", "b"], "quiet": True, "jobs": -1}
+        self.assertEqual(seen, [(given, given)])
+        self.assertIsNone(command.supplied())
+        self.assertEqual(command.parse_as(Options, ["--qui"]), {"quiet": True})
+        self.assertIn("not allowed with", run(command, "-ql")[2])
+        self.assertIn("Output:\n  -q, --quiet", command.format_help("work"))
+        with self.assertRaises(TypeError):
+            command.parse_as(dict, [])
+
+    def test_control_characters_cannot_reach_the_terminal(self):
+        def add(*, count: int) -> None: ...
+
+        for word in ("--count=\x1b[31m", "--\x1b[31m", "\x9b1m"):
+            status, _, err = run(hug.Command(add), word)
+            self.assertEqual(status, 2)
+            self.assertTrue(err.replace("\n", "").isprintable(), ascii(err))
+
+    def test_mistakes_in_a_declaration(self):
+        def add(*, count: int = 1, on: bool = False) -> None: ...
+
+        def marked(*, count: Annotated[int, hug.Option("-c"), object()]) -> None: ...
+
+        for settings in (
+            {"options": {"other": hug.Option()}},
+            {"options": {"count": hug.Option(implicit="x")}},
+            {"options": {"count": hug.Option(choices=("x",))}},
+            {"options": {"count": hug.Option(negative="--off")}},
+            {"options": {"count": hug.Argument()}},
+            {"options": {"on": hug.Option(implicit=1)}},
+            {"options": {"on": hug.Option(names=("--count",))}},
+            {"options": {"count": "-c"}},
+            {"repeat": "first"},
+            {"result": "json"},
+            {"help": {"A": {"other": "x"}}},
+            {"section_starts": {"other": "x"}},
+        ):
+            with self.subTest(settings), self.assertRaises((TypeError, ValueError)):
+                hug.Command(add, **settings)
+        with self.assertRaises(TypeError):
+            hug.Command(marked)
+        for make in (
+            lambda: hug.Option("-h"),
+            lambda: hug.Option("--long"),
+            lambda: hug.Option(names=("no-dash",)),
+            lambda: hug.Option(names="--one"),
+            lambda: hug.Option(names=("--a", "--a")),
+            lambda: hug.Option("-a", names=("--a",)),
+            lambda: hug.Option(negative=True),
+        ):
+            with self.assertRaises((TypeError, ValueError)):
+                make()
+
+
+class Saved(unittest.TestCase):
+    """The launch module stands beside an application that changes under it."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.write(APP)
+
+    def write(self, text):
+        (self.folder / "orders.py").write_text(text + COMMANDS, "utf-8")
+
+    def python(self, *words):
+        result = subprocess.run(
+            # Two versions of a file within a second would share cached bytecode.
+            [sys.executable, "-B", *words],
+            cwd=self.folder,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+        return result.returncode, result.stdout, result.stderr
+
+    def save(self, source="orders:main", *more):
+        return self.python("-m", "hug", "save", source, "launch.py", *more)
+
+    def test_help_and_mistakes_never_import_the_application(self):
+        self.assertEqual(self.save()[0], 0)
+        for words, status, text in (
+            (("--help",), 0, "Price an order."),
+            (("--version",), 0, "1.0"),
+            (("tea", "--units=x"), 2, "invalid int value"),
+            (("--nope", "tea"), 2, "unrecognized"),
+            ((), 2, "required"),
+        ):
+            code, out, err = self.python("launch.py", *words)
+            self.assertEqual(code, status, err)
+            self.assertIn(text, out + err)
+            self.assertNotIn("imported", out)
+
+    def test_it_runs_with_every_rule(self):
+        self.save()
+        for words, status, text in (
+            (("tea", "--units=2"), 0, "called\n6\n"),
+            (("tea", "--units=0"), 2, "Must be at least 1."),
+            (("tea", "--units=13"), 2, "Not thirteen."),
+            (("tea", "--units=30"), 1, "Result withheld."),
+        ):
+            code, out, err = self.python("launch.py", *words)
+            self.assertEqual(code, status, err)
+            self.assertIn(text, out + err)
+            self.assertEqual("called" in out, status != 2)
+            self.assertNotIn("\n90\n", out)
+
+    def test_a_group(self):
+        self.save("orders:group")
+        code, out, _ = self.python("launch.py")
+        self.assertEqual((code, out), (0, "quote Price an order.\nnote Keep a note.\n"))
+        self.assertEqual(self.python("launch.py", "other")[0], 2)
+        code, out, _ = self.python("launch.py", "note", "--text=hi")
+        self.assertEqual((code, out), (0, "imported\nhi\n"))
+        code, out, _ = self.python("launch.py", "quote", "--help")
+        self.assertIn("usage: launch.py quote [options] item", out)
+
+    def test_check_fails_when_the_function_changed(self):
+        self.save()
+        self.assertEqual(self.save("orders:main", "--check")[0], 0)
+        self.write(APP.replace("Price an order.", "Price many orders."))
+        before = (self.folder / "launch.py").read_bytes()
+        code, _, err = self.save("orders:main", "--check")
+        self.assertEqual(code, 1)
+        self.assertIn("python -m hug save orders:main launch.py", err)
+        self.assertEqual((self.folder / "launch.py").read_bytes(), before)
+
+    def test_a_stale_plan_never_skips_a_rule(self):
+        """The live command takes over, with every rule it has by now."""
+        self.save()
+        ruled = APP.replace("hug.Range(ge=1)", "hug.Range(ge=5)")
+        for text, words, status, shown in (
+            (ruled, ("tea", "--units=2"), 2, "at least 5"),
+            (APP.replace("units != 13", "units != 2"), ("tea", "--units=2"), 2, "Not"),
+            (APP.replace("Not thirteen", "Never"), ("tea", "--units=13"), 2, "Never"),
+            (APP.replace("pin: int = 4321", "pin: int"), ("tea",), 2, "--pin"),
+            (APP.replace("pin: int = 4321", "pin: str = ''"), ("tea",), 0, "3"),
+            (APP.replace("item: str", "thing: str").replace("(item)", "(thing)"),
+             ("tea",), 0, "3"),
+        ):  # fmt: skip
+            self.write(text)
+            code, out, err = self.python("launch.py", *words)
+            self.assertEqual(code, status, (out, err))
+            self.assertIn(shown, out + err)
+            # A rule's own code is read live in any case, so it needs no warning.
+            changed = "units != 2" not in text
+            self.assertEqual("python -m hug save orders:main" in err, changed, err)
+        # The same holds where annotations are kept as text.
+        future = "from __future__ import annotations\n"
+        self.write(future + APP)
+        self.assertEqual(self.save()[0], 0)
+        self.assertEqual(self.python("launch.py", "tea")[2], "")
+        self.write(future + ruled)
+        self.assertEqual(self.python("launch.py", "tea", "--units=2")[0], 2)
+
+    def test_a_plan_of_another_hug_runs_live(self):
+        for source, words in (("orders:main", ()), ("orders:group", ("quote",))):
+            self.save(source)
+            path = self.folder / "launch.py"
+            text = path.read_text("utf-8")
+            path.write_text(text.replace("'plan': 1", "'plan': 99"), "utf-8")
+            code, out, err = self.python("launch.py", *words, "tea", "--units=2")
+            self.assertEqual((code, err), (0, ""))
+            self.assertTrue(out.endswith("6\n"))
+
+    def test_a_secret_value_is_not_repeated(self):
+        for words in (("tea", "--pin=hunter2"),):
+            self.save()
+            code, out, err = self.python("launch.py", *words)
+            self.assertEqual(code, 2)
+            self.assertIn("argument --pin: invalid int value", err)
+            self.assertNotIn("hunter2", out + err)
+
+    def test_a_secret_default_stays_out_of_the_file(self):
+        self.save()
+        self.assertNotIn("4321", (self.folder / "launch.py").read_text("utf-8"))
+
+    def test_what_cannot_be_saved(self):
+        for source in ("orders", "orders:", "orders:quote", "orders:none", "none:main"):
+            code, _, err = self.save(source)
+            self.assertEqual(code, 2, source)
+            self.assertTrue(err.startswith("hug: "), err)
+        self.assertFalse((self.folder / "launch.py").exists())
+        self.write(APP + "\ndef outer():\n    def inner(): ...\n    return inner\n")
+        text = (self.folder / "orders.py").read_text("utf-8")
+        (self.folder / "orders.py").write_text(text + "local = hug.Command(outer())\n")
+        self.assertIn("top of a module", self.save("orders:local")[2])
+
+    def test_it_starts_without_slow_modules(self):
+        self.save()
+        source = """
+import sys
+before = set(sys.modules)
+import launch
+try: launch.launch(launch.PLAN, ["--help"])
+except SystemExit: pass
+slow = {"typing", "inspect", "re", "dataclasses", "json", "datetime", "textwrap", "enum"}
+print("slow:", *(slow & (set(sys.modules) - before)))
+"""
+        (self.folder / "probe.py").write_text(source)
+        code, out, err = self.python("probe.py")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(out.endswith("slow:\n"), out)
+
+
+if __name__ == "__main__":
+    unittest.main()

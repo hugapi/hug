@@ -17,11 +17,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from isort import cli
-from saved_plan import describe
-
-from hug import _core, _launch
-
 PROG = "isort"
 WORDS = (
     "a.py", "-", "", " ", "--", "-3", "-.5", "-x", "/v", "x y", "-z 1", "é.py",
@@ -78,6 +73,11 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--pure", action="store_true", help="test the Python launcher")
     args = parser.parse_args()
+    from isort import cli
+    from saved_plan import describe
+
+    from hug import _core, _launch
+
     core = _launch if args.pure else _core
     rng = random.Random(args.seed)
     sys.argv[0] = PROG

@@ -59,7 +59,7 @@ modules = ["examples.shipping.file", "examples.six_interfaces.app", "examples.ex
 
 [tool.ruff]
 extend-exclude = ["python/hug/_typeshed"]
-src = ["python", "tests", "browser_tests"]
+src = ["python", "packages/core", "packages/cli", "tests", "browser_tests"]
 
 [tool.ruff.per-file-target-version]
 "ai/**/*.py" = "py312"

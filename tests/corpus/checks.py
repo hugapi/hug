@@ -80,6 +80,29 @@ def static_fields(function):
     }
 
 
+def core_fields(description):
+    """Read the plain data that the shared core gives every interface."""
+    words = {"int": "integer", "str": "string", "bool": "boolean"}
+    return {
+        item["name"]: field(
+            words[item["kind"]],
+            item["required"],
+            item.get("default"),
+            item.get("choices", ()),
+            item.get("limits"),
+        )
+        for item in description["inputs"]
+    }
+
+
+def core(module, function):
+    """A description must survive JSON and name no value the source hides."""
+    adapter = ADAPTERS["core"](adapters.implementation(ADAPTERS["core"]))
+    found = adapter.hug.describe(adapter.function(module, function))
+    assert json.loads(json.dumps(found)) == found
+    return found
+
+
 def published(name, module, function):
     """Return a schema and all public text about a function, or None if refused."""
     adapter = ADAPTERS[name](adapters.implementation(ADAPTERS[name]))
@@ -126,6 +149,8 @@ def descriptions(names):
         for name in ("http", "mcp", "hug-http", "hug-mcp"):
             if name in names and (found := published(name, *key)):
                 views[name] = json_fields(found[0])
+        if "core" in names:
+            views["core"] = core_fields(core(*key))
         if static:
             views["static"] = static_fields(static[key])
         for name, view in views.items():
@@ -133,8 +158,10 @@ def descriptions(names):
             if view != known:
                 problems.append(f"{name} describes {key[1]} as {view}, not {known}")
     for function, text in RULES.items():
-        for name in ("http", "mcp", "static"):
-            if name == "static" and static:
+        for name in ("http", "mcp", "static", "core"):
+            if name == "core" and name in names:
+                public = json.dumps(core("rules", function), ensure_ascii=False)
+            elif name == "static" and static:
                 public = json.dumps(static["rules", function], ensure_ascii=False)
             elif name in names:
                 public = published(name, "rules", function)[1]

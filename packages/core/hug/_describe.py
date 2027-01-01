@@ -1,0 +1,354 @@
+"""Read a live function into plain data. Never call it.
+
+This is the slow part, about 30 ms with its imports. A saved plan has the
+result already, so only live use and the build come here.
+"""
+
+import datetime
+import inspect
+from collections.abc import Callable
+from pathlib import Path
+from types import NoneType, UnionType
+from typing import (
+    Annotated,
+    Any,
+    Literal,
+    NotRequired,
+    Required,
+    Union,
+    Unpack,
+    get_args,
+    get_origin,
+    get_type_hints,
+    is_typeddict,
+)
+
+from ._check import Prepared, _reader, _required, plain, requirement
+from ._examples import wire
+from ._rules import Dependency, Duration, Email, Length, NonEmpty, Range
+from ._sensitive import _hide_default
+
+FORMAT = 1
+KINDS = {
+    bool: "bool",
+    int: "int",
+    float: "float",
+    str: "str",
+    Path: "path",
+    datetime.date: "date",
+    datetime.time: "time",
+    datetime.datetime: "datetime",
+}
+ACCEPTED = (
+    "bool, int, float, str, Path, date, time, datetime, Literal or a list of them"
+)
+
+
+def _limits(name, kind, given):
+    """Refuse bounds that no value can meet, as the native rule does."""
+    if (
+        not 1 <= len(given) <= 2
+        or {"ge", "gt"} <= set(given)
+        or {"le", "lt"} <= set(given)
+    ):
+        raise ValueError(f"{name}: use one or two bounds, one on each side.")
+    if kind == "float":
+        for value in given.values():
+            if type(value) not in (int, float) or value - value != 0:
+                raise ValueError(f"{name}: use finite bounds.")
+            if type(value) is int and int(float(value)) != value:
+                raise ValueError(f"{name}: a float cannot hold that bound exactly.")
+        low, high = given.get("ge", given.get("gt")), given.get("le", given.get("lt"))
+        empty = None not in (low, high) and (
+            low > high or low == high and ("gt" in given or "lt" in given)
+        )
+    else:
+        for value in given.values():
+            if type(value) is not int or not -(2**63) <= value < 2**63:
+                raise ValueError(f"{name}: use signed 64-bit integer bounds.")
+            if kind == "str" and value < 0:
+                raise ValueError(f"{name}: a length cannot be negative.")
+        low = given.get("ge", given.get("min", given.get("gt", -(2**63) - 1)))
+        high = given.get("le", given.get("max", given.get("lt", 2**63)))
+        empty = low + ("gt" in given) > high - ("lt" in given)
+    if empty:
+        raise ValueError(f"{name}: no value satisfies these bounds.")
+    return given
+
+
+def _foreign(name, mark, found):
+    """Translate annotated_types, which Pydantic and others share."""
+    module, kind = type(mark).__module__, type(mark).__name__
+    if module == "annotated_types":
+        if kind in ("Ge", "Gt", "Le", "Lt"):
+            key = kind.lower()
+            value = getattr(mark, key)
+        elif kind in ("MinLen", "MaxLen"):
+            key = kind[:3].lower()
+            value = getattr(mark, f"{key}_length")
+        elif kind in ("Interval", "Len"):
+            for part in mark:
+                _foreign(name, part, found)
+            return True
+        elif kind == "Doc":
+            return True
+        else:
+            raise TypeError(
+                f"{name}: the core cannot check {kind} from annotated_types."
+            )
+        if key in found:
+            raise ValueError(f"{name}: duplicate {kind} constraint.")
+        found[key] = value
+        return True
+    if module.split(".")[0] in ("pydantic", "pydantic_core"):
+        raise TypeError(f"{name}: the core cannot check Pydantic's {kind}.")
+    return False
+
+
+def _rule(name, item, marks):
+    """Add what Hug understands to the item. Return the markers it does not."""
+    limits, rest, rules = {}, [], []
+    for mark in marks:
+        if isinstance(mark, str):
+            if "help" in item:
+                raise TypeError(f"{name}: declare help only once.")
+            item["help"] = mark
+        elif isinstance(mark, (Range, Length, Duration, Email, NonEmpty)):
+            rules.append(mark)
+        elif not _foreign(name, mark, limits):
+            rest.append(mark)
+    if len(rules) + bool(limits) > 1:
+        raise ValueError(f"{name}: use one rule for each input.")
+    if not rules and not limits:
+        return tuple(rest)
+    kind = item["kind"]
+    wanted = {"min": ("str",), "max": ("str",)}
+    if limits:
+        allowed = wanted.get(next(iter(limits)), ("int", "float"))
+        if len({key in wanted for key in limits}) > 1:
+            raise ValueError(f"{name}: use one kind of bound.")
+    else:
+        mark = rules[0]
+        allowed = {Range: ("int", "float"), Duration: ("int",)}.get(
+            type(mark), ("str",)
+        )
+        if isinstance(mark, Duration):
+            item["unit"] = mark.unit
+            limits = {"ge": 0}
+        elif isinstance(mark, Email):
+            item["format"] = "email"
+        elif isinstance(mark, NonEmpty):
+            item["format"] = "nonempty"
+        else:
+            given = (
+                (key, getattr(mark, key))
+                for key in ("ge", "gt", "min", "le", "lt", "max")
+                if hasattr(mark, key)
+            )
+            limits = {key: value for key, value in given if value is not None}
+            if not limits:
+                raise ValueError(f"{name}: give the rule at least one bound.")
+    if kind not in allowed or item.get("many") or item.get("choices"):
+        raise ValueError(f"{name}: this rule needs a single {' or '.join(allowed)}.")
+    if limits:
+        item["limits"] = _limits(name, kind, limits)
+    item["requirement"] = requirement(item)
+    return tuple(rest)
+
+
+def _read_type(name, hint):
+    """Return what the annotation says as data, and the markers on it."""
+    item, marks = {"name": name}, []
+    while True:
+        origin = get_origin(hint)
+        if origin is Annotated and not item.get("many"):
+            hint, *more = get_args(hint)
+            marks = [*more, *marks]
+        elif origin in (Union, UnionType) and not item.get("many"):
+            kept = [part for part in get_args(hint) if part is not NoneType]
+            if len(kept) != 1:
+                raise TypeError(
+                    f"{name}: a union of several types has no single reading."
+                )
+            hint, item["nullable"] = kept[0], True
+        elif origin is list and not item.get("many"):
+            (hint,), item["many"] = get_args(hint), True
+        elif type(hint).__name__ == "TypeAliasType":
+            hint = hint.__value__
+        else:
+            break
+    if origin is Literal:
+        choices = get_args(hint)
+        if None in choices:
+            choices, item["nullable"] = [c for c in choices if c is not None], True
+        kinds = {type(choice) for choice in choices}
+        if len(kinds) != 1 or not kinds <= {str, int}:
+            raise TypeError(f"{name}: use choices that are all text or all integers.")
+        item["choices"] = list(choices)
+        (hint,) = kinds
+    if hint not in KINDS:
+        raise TypeError(f"{name}: expected {ACCEPTED}.")
+    item["kind"] = KINDS[hint]
+    return item, _rule(name, item, marks)
+
+
+def _parameters(function, hints):
+    """Every input a caller may name, as name, hint, parameter and required."""
+    parameters = inspect.signature(function).parameters
+    for name, parameter in parameters.items():
+        hint = hints.get(name)
+        if parameter.kind is parameter.VAR_KEYWORD:
+            schema = get_args(hint)[0] if get_origin(hint) is Unpack else None
+            if len(parameters) != 1 or not is_typeddict(schema):
+                raise TypeError("Use a sole **kwargs: Unpack[TypedDict] parameter.")
+            for key, field in get_type_hints(schema, include_extras=True).items():
+                required = key in schema.__required_keys__
+                if get_origin(field) in (Required, NotRequired):
+                    required = get_origin(field) is Required
+                    (field,) = get_args(field)
+                yield key, field, None, required
+            return
+        if parameter.kind not in (
+            parameter.POSITIONAL_OR_KEYWORD,
+            parameter.KEYWORD_ONLY,
+        ):
+            raise TypeError(f"{name}: use a parameter that can be given by name.")
+        yield name, hint, parameter, parameter.default is parameter.empty
+
+
+def _default(item, value):
+    """Show a default as data. Hide a sensitive one, and say when it is neither."""
+    if item.get("sensitive"):
+        return
+    try:
+        item["default"] = wire(value)
+    except (ValueError, UnicodeEncodeError):
+        item["computed"] = True
+
+
+def _rules(function, items):
+    """Explain ready-made rules in full, and say which others only run."""
+    scalar = {name for name, item in items.items() if not item.get("many")}
+    rules = []
+    for rule, given, field, message in function.__dict__.get("__hug_require__", ()):
+        if not scalar.issuperset(given):
+            raise ValueError(f"{field}: bind a rule to single, declared inputs.")
+        found = {"inputs": list(given), "field": field, "message": message}
+        if isinstance(rule, Dependency):
+            _dependency(rule, items)
+            found |= {"kind": rule.kind, "source": rule.source, "text": rule.text()}
+            if rule.equals is not None:
+                found["equals"] = rule.equals
+        else:
+            found |= {
+                "kind": "custom",
+                "text": "Checked only when the function is called.",
+            }
+        rules.append(found)
+    guarantees = []
+    for _, given in function.__dict__.get("__hug_ensure__", ()):
+        if "result" in items or not scalar.issuperset(given):
+            raise ValueError("Bind hug.ensure to result and single, declared inputs.")
+        guarantees.append(
+            {
+                "inputs": list(given),
+                "kind": "custom",
+                "text": "The result is checked before it is shown.",
+            }
+        )
+    used = {name for found in (*rules, *guarantees) for name in found["inputs"]}
+    for name in used:
+        if items[name].get("omitted"):
+            raise ValueError(f"{name}: a rule needs a value even when it is left out.")
+    return rules, guarantees
+
+
+def _dependency(rule, items):
+    """Refuse a relationship that could never hold, or never be broken."""
+    source, target = items[rule.source], items[rule.target]
+    problem = None
+    if source.get("nullable"):
+        problem = f"{rule.source} may be empty"
+    elif rule.kind == "requires_positive":
+        if (
+            source["kind"] != "int"
+            or target["kind"] != "bool"
+            or target.get("nullable")
+        ):
+            problem = "use an integer and a switch"
+    elif rule.kind == "not_before":
+        if source["kind"] not in ("date", "time", "datetime") or (
+            source["kind"] != target["kind"]
+        ):
+            problem = "use two dates, times or datetimes"
+    elif rule.equals is None and source["kind"] != "bool":
+        problem = f"{rule.source} must be a switch, or use equals="
+    elif rule.equals is not None and rule.equals not in source.get("choices", ()):
+        problem = f"equals must be a declared choice of {rule.source}"
+    elif target["kind"] != "str" and not target.get("nullable"):
+        problem = f"{rule.target} must be text or may be None"
+    if problem:
+        raise ValueError(f"{rule.target}: {problem}.")
+
+
+def prepare(function: Callable[..., Any]) -> Prepared:
+    """Return the function with its checks, for an interface to call."""
+    function = plain(function)
+    try:
+        hints = get_type_hints(function, include_extras=True)
+    except NameError as error:
+        raise TypeError(f"Import every name used in the annotations: {error}") from None
+    items, markers = {}, {}
+    for name, hint, parameter, required in _parameters(function, hints):
+        if not name.isidentifier() or name.startswith("_"):
+            raise TypeError(f"{name}: use a public parameter name.")
+        if hint is None:
+            raise TypeError(f"{name}: add a type. Expected {ACCEPTED}.")
+        item, markers[name] = _read_type(name, hint)
+        item["required"] = required
+        if parameter is None or parameter.kind is parameter.KEYWORD_ONLY:
+            item["by_name"] = True
+        if _hide_default(name):
+            item["sensitive"] = True
+        if not required:
+            if parameter is None:
+                item["omitted"] = True
+            else:
+                _default(item, parameter.default)
+        items[name] = item
+    if (
+        set(_required(function))
+        != {
+            name
+            for name, item in items.items()
+            if item["required"] and "omitted" not in item
+        }
+        and not function.__code__.co_flags & 0x08
+    ):
+        raise TypeError("Use a function whose signature was not replaced.")
+    rules, guarantees = _rules(function, items)
+    result = None
+    if hints.get("return", NoneType) is not NoneType:
+        try:
+            result, _ = _read_type("result", hints["return"])
+            _reader(result, "python")
+        except TypeError:
+            result = None  # A record or a page. The interface decides what to do.
+    description = {
+        "hug": FORMAT,
+        "function": f"{function.__module__}:{function.__qualname__}",
+        "text": inspect.getdoc(function) or "",
+        "inputs": list(items.values()),
+        "rules": rules,
+        "guarantees": guarantees,
+        "examples": [
+            case.describe() for case in function.__dict__.get("__hug_examples__", ())
+        ],
+        "result": result,
+    }
+    return Prepared(function, description, markers)
+
+
+def describe(function: Callable[..., Any]) -> dict[str, Any]:
+    """Say what a function means as plain data that JSON can hold."""
+    return prepare(function).description

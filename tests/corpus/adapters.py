@@ -386,9 +386,84 @@ class SmallMcp(Adapter):
         return Outcome("rejected", field, text)
 
 
+class Core(Adapter):
+    """The shared core through hug.local, with Python values."""
+
+    name = "core"
+
+    def bind(self, function):
+        return self.hug.local(function)
+
+    def run(self, bound, case):
+        return bound(**case.python)
+
+    def call(self, bound, function, case):
+        try:
+            return Outcome("ok", self.run(bound, case))
+        except self.hug.InputError as error:
+            return Outcome("rejected", error.field or None, error.message)
+        except self.hug.GuaranteeError as error:
+            self.public = str(error)
+            return Outcome("withheld", message=str(error))
+
+
+class CoreJson(Core):
+    """The same checks on decoded JSON, which HTTP and MCP will use."""
+
+    name = "core-json"
+
+    def bind(self, function):
+        return self.hug.prepare(function)
+
+    def run(self, bound, case):
+        return bound.call(case.inputs, "json")
+
+
+class CoreCommand(Command):
+    """hug-cli on the shared core."""
+
+    name = "core-cli"
+
+    def bind(self, function):
+        return self.hug.Command(function)
+
+    def call(self, bound, function, case):
+        try:
+            return super().call(bound, function, case)
+        except self.hug.GuaranteeError as error:
+            self.public = str(error)
+            return Outcome("withheld", message=str(error))
+
+    @staticmethod
+    def field(bound, found):
+        if not found:
+            return None
+        first = found[1].split("/")[0]
+        return bound.flags.get(first, first)
+
+
+class SavedCommand(CoreCommand):
+    """The same command from a plan that went through a saved file."""
+
+    name = "core-saved"
+
+    def bind(self, function):
+        from _hug_cli import _launch, _save
+
+        command = super().bind(function)
+        space = {}
+        text = _save.MODULE.format(source="corpus", plan=_save._literal(command.plan))
+        exec(text, space)  # noqa: S102 - written by the line above
+        command.plan = space["PLAN"]
+        # The corpus loads modules under names of its own, still importable.
+        command.prepared = _launch.handler(command.plan)
+        return command
+
+
 FULL = (Command, Native, Http, Mcp, Local)
 SMALL = (SmallCommand, SmallHttp, SmallMcp)
-ADAPTERS = {item.name: item for item in (*FULL, *SMALL)}
+CORE = (Core, CoreJson, CoreCommand, SavedCommand)
+ADAPTERS = {item.name: item for item in (*FULL, *SMALL, *CORE)}
 FIXED = ("hug-http", "hug-mcp")  # Closed scalar contracts, too narrow to fuzz.
 
 
@@ -396,7 +471,7 @@ def implementation(adapter):
     """Load the names an adapter needs, preferring full Hug when it is installed."""
     import importlib
 
-    if adapter in FULL:
+    if adapter in FULL or adapter in CORE:
         return importlib.import_module("hug")
     if adapter is SmallCommand:
         small = importlib.import_module("hug_cli")

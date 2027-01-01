@@ -3,6 +3,9 @@
 DELIBERATE differences follow from the medium and stay. The others name the
 stage of SHARED_CORE_GOAL.md that removes them. The runner fails when a listed
 difference stops happening, so fixing one means deleting it here.
+
+The shared core and hug-cli on top of it have no entry. What is listed belongs
+to today's full package and the older small ones.
 """
 
 from dataclasses import dataclass
@@ -11,7 +14,7 @@ from adapters import Outcome
 from cases import BIG, ok, rejected
 
 DELIBERATE = "deliberate"
-CORE = "stage 1"
+FULL = "stage 2"
 INTERFACES = "stage 3"
 REFUSED = Outcome("refused")
 
@@ -59,7 +62,7 @@ DIFFERENCES = [
         "rules",
         (*POLICIES, *LIMITS),
         REFUSED,
-        CORE,
+        FULL,
         "hug.Command and hug-cli cannot enforce rules or carry examples.",
     ),
     Difference(
@@ -86,13 +89,13 @@ DIFFERENCES = [
         INTERFACES,
         "HTTP and MCP accept text choices but not integer choices.",
     ),
-    # Command spelling. One parser cannot keep both, so Stage 1 has to choose.
+    # Command spelling. hug-cli on the shared core accepts both.
     Difference(
         COMMANDS,
         "plain",
         ("scale",),
         rejected("count"),
-        CORE,
+        FULL,
         "hug.Command takes a plain required parameter by name, never by position.",
         (("2", "--loud"),),
     ),
@@ -101,7 +104,7 @@ DIFFERENCES = [
         "plain",
         ("scale",),
         rejected(),
-        CORE,
+        FULL,
         "hug.CLI takes a plain required parameter by position, never by name.",
         (("--count=2", "--loud"),),
     ),
@@ -110,7 +113,7 @@ DIFFERENCES = [
         "plain",
         ("confirm",),
         rejected("sure"),
-        CORE,
+        FULL,
         "hug.Command cannot pass False to a required switch.",
         (("--sure=true",), ("--sure=no",)),
     ),
@@ -119,7 +122,7 @@ DIFFERENCES = [
         "plain",
         ("confirm",),
         ok("True"),
-        CORE,
+        FULL,
         "hug.Command reads a bare required switch as True. hug.CLI wants a value.",
         (("--sure",),),
     ),
@@ -128,7 +131,7 @@ DIFFERENCES = [
         "plain",
         ("confirm",),
         rejected(None, "Option '--sure' requires an argument"),
-        CORE,
+        FULL,
         "hug.CLI names the option in this message without a field code.",
         (("--sure",),),
     ),
@@ -137,7 +140,7 @@ DIFFERENCES = [
         "plain",
         ("workers",),
         REFUSED,
-        CORE,
+        FULL,
         "The native parser has no implicit values, so groups refuse them.",
     ),
     Difference(
@@ -145,7 +148,7 @@ DIFFERENCES = [
         "plain",
         ("greet",),
         ok("Dear -\N{ARABIC-INDIC DIGIT TWO}"),
-        CORE,
+        FULL,
         "hug.CLI sees an option only in a dash and an ASCII letter. hug.Command "
         "sees one in any dashed word that is not a number.",
         (("--name", "-\N{ARABIC-INDIC DIGIT TWO}"),),
@@ -155,7 +158,7 @@ DIFFERENCES = [
         "plain",
         ("unlock",),
         rejected(None, "No such option: --no-secret"),
-        CORE,
+        FULL,
         "hug.CLI adds no negative beside names=, even to a switch that starts on.",
         (("--no-secret",),),
     ),
@@ -191,7 +194,7 @@ DIFFERENCES = [
         "plain",
         ("scale",),
         Outcome("failed", None, "expected a signed 64-bit integer"),
-        CORE,
+        FULL,
         "hug.CLI limits a result to int64, and says so after the function ran.",
         ({"count": BIG},),
     ),
@@ -200,7 +203,7 @@ DIFFERENCES = [
         "plain",
         ("far",),
         Outcome("failed", None, "too large"),
-        CORE,
+        FULL,
         "hug.CLI cannot plan a default beyond int64.",
     ),
     Difference(
@@ -208,7 +211,7 @@ DIFFERENCES = [
         "plain",
         ("far",),
         REFUSED,
-        CORE,
+        FULL,
         "A default beyond int64 stops startup with a bare OverflowError.",
     ),
     Difference(
@@ -216,7 +219,7 @@ DIFFERENCES = [
         "plain",
         ("grade",),
         rejected("level"),
-        CORE,
+        FULL,
         "hug.CLI matches the spelling of a numeric choice, not its value.",
         (("--level=+2",),),
     ),
@@ -226,7 +229,7 @@ DIFFERENCES = [
         "rules",
         ("bounded",),
         rejected("count", "greater than or equal to 1"),
-        CORE,
+        FULL,
         "The message names the broken side only, where HTTP states both limits.",
         ({"count": 0},),
     ),
@@ -235,7 +238,7 @@ DIFFERENCES = [
         "rules",
         ("bounded",),
         rejected("count", "less than or equal to 10"),
-        CORE,
+        FULL,
         "The message names the broken side only, where HTTP states both limits.",
         ({"count": 11},),
     ),
@@ -246,7 +249,7 @@ DIFFERENCES = [
             "rules",
             (function,),
             Outcome("unnamed", None, message),
-            CORE,
+            FULL,
             "MCP passes on the message of a rule but not the field it corrects.",
             (inputs,),
         )
@@ -266,7 +269,7 @@ DIFFERENCES = [
         "rules",
         ("double",),
         Outcome("failed"),
-        CORE,
+        FULL,
         "MCP withholds the result but reports it like any other failure.",
         ({"count": 500},),
     ),
@@ -296,7 +299,7 @@ DIFFERENCES = [
             module,
             (function,),
             returned(field),
-            CORE,
+            FULL,
             "hug.local returns {'errors': ...} for a bad input instead of raising.",
             given,
         )
@@ -325,7 +328,7 @@ DIFFERENCES = [
             "plain",
             (function,),
             ok(value),
-            CORE,
+            FULL,
             "hug.local converts a value of the wrong type. It should refuse.",
             (inputs,),
         )
@@ -347,7 +350,7 @@ DIFFERENCES = [
             "rules",
             (function,),
             ok(value),
-            CORE,
+            FULL,
             "hug.local skips the ready-made Email and NonEmpty rules.",
             ({name: value},),
         )
@@ -369,16 +372,16 @@ PRESENTED = {
     "panel": {"cli": "failed", "http": "failed", "mcp": "failed"},
 }
 
-# Descriptions that leave out part of what the function says, all for stage 1.
+# Descriptions that leave out part of what the function says, all for stage 2.
 # The static reader reports an integer choice as text without its choices.
 DESCRIBED = {("static", "grade"): {"level": {"type": "string", "default": 1}}}
 
-# The public text of each rule and the interfaces that mention it. Today none
-# does. A caller learns about a rule only by breaking it.
+# The public text of each rule and the interfaces that mention it. Only the
+# shared core does. Elsewhere a caller learns about a rule by breaking it.
 RULES = {
     "double": "Thirteen is reserved.",
     "span": "End on or after the start.",
     "wrap": "Write a gift message.",
     "timer": "Set a duration first.",
 }
-RULE_TEXT: dict[str, tuple[str, ...]] = {}
+RULE_TEXT = dict.fromkeys(RULES, ("core",))

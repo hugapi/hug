@@ -6,6 +6,10 @@ Together they share one core. All names here are local proposals. Use the
 trusted wheelhouse below. Check existing project ownership on every intended
 index before choosing public names. No reservation or publication is implied.
 
+A second hug-cli, in `packages/cli`, builds on the [shared core](shared-core.md)
+and is meant to replace the one described here. Both stay until the other
+interfaces have moved. Their distributions share a name, so install one.
+
 ## Pick a distribution
 
 | Install | Import | Supported in this build | Use full Hug for |
