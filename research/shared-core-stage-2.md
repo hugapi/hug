@@ -94,6 +94,14 @@ absent without it.
 - `pip install --no-deps` over Hug 2.7 loses the `hug` command, because pip picks
   the order and may remove 2.7 last. Uninstall 2.7 first. Ordinary installs with
   pip and uv keep it.
+- **A check lives in two places.** The core keeps it on the group's entry. hug-dev
+  also keeps the check of a command or route on the function, and a check of a
+  whole group only on the entry. So `hug.call` asks the first and not the second.
+  Stage 3 should settle one rule before hug-http and hug-mcp stand alone.
+- Managed calls and `hug.types.float_number` accept infinity and NaN, as in Hug 2.
+  The core, commands, HTTP and MCP refuse them.
+- A built-in such as `print` cannot be marked, so MCP does not see that a guarded
+  group has it.
 - `hug check` does not see needs outside the interfaces, such as hug[templates].
 - pyright warns (reportMissingModuleSource) about `import hug.store`, though it knows the types.
 - The older hug-core, hug-http, hug-mcp and hug-tui builds are unchanged. Stage 3
@@ -130,6 +138,20 @@ After the review the maintainer decided two things. A float accepts any whole
 number, as Python does, so the refusal of 2**53 + 1 from this stage is gone. And
 upgrades are no concern, since hardly anyone uses Hug 2 and nobody Hug 3. The
 workflows for Hug 3 upgrades and the check from Hug 2.7 are removed.
+
+A second review by the same model did not sign off. It reproduced these, and each
+is fixed and has a test:
+
+- A check with an optional `context=None`, `module=None` or `**settings` got these
+  from `CliRunner` and not from `group.main`, so one could run what the other
+  refused. Now the runner of hug-dev handles such a group. hug-cli alone refuses
+  the check when it starts.
+- A function added with `Group.add` to a group that later joined a guarded one
+  was not marked, so MCP offered it. Neither was an object that can be called.
+- `Group.add("cli", ...)` did not pass its check to routes and managed calls, and
+  `CliRunner` ignored its settings. It now does what `group.cli` does.
+- `hug check` forgot a name before it read the decorators, defaults and values
+  that use it, and did not forget one that a loop or another import took.
 
 ## Reproduce
 

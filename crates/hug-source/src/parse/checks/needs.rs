@@ -134,6 +134,7 @@ impl Uses {
         match expr {
             Expr::Name(name) => self.names.groups.contains(name.id.as_str()),
             Expr::Call(call) => self.constructs(call) == Some("Group"),
+            Expr::Named(named) => self.is_group(&named.value),
             _ => false,
         }
     }
@@ -155,20 +156,36 @@ impl Uses {
         };
         for keyword in &call.arguments.keywords {
             let name = keyword.arg.as_deref().unwrap_or_default();
-            if tables.iter().any(|table| has(table, name)) {
+            // hug-cli prints a result or keeps it. Only hug-dev encodes one.
+            let encoded = shown == "Group.cli"
+                && name == "result"
+                && keyword
+                    .value
+                    .as_string_literal_expr()
+                    .is_some_and(|text| matches!(text.value.to_str(), "data" | "stdout"));
+            if encoded || tables.iter().any(|table| has(table, name)) {
                 self.need(Some("dev"), format!("{shown}({name}=)"), keyword.range());
             }
         }
     }
 
-    fn assign(&mut self, target: &Expr, value: &Expr) {
+    /// Bind a target after its value was read, as Python does.
+    fn assign(&mut self, target: &Expr, group: bool) {
         if let Expr::Name(name) = target {
-            let group = self.is_group(value);
             self.names.forget(name.id.as_str());
             if group {
                 self.names.groups.insert(name.id.to_string());
             }
+        } else {
+            self.visit_expr(target);
         }
+    }
+
+    /// Read something whose names mean nothing outside it.
+    fn inside(&mut self, read: impl FnOnce(&mut Self)) {
+        let outside = self.names.clone();
+        read(self);
+        self.names = outside;
     }
 }
 
@@ -221,35 +238,77 @@ impl<'a> Visitor<'a> for Uses {
             rest.into_iter().for_each(|stmt| self.visit_stmt(stmt));
             return;
         }
-        // A name bound in a function or class means nothing outside it.
-        if let Stmt::FunctionDef(_) | Stmt::ClassDef(_) = stmt {
-            let outside = self.names.clone();
-            if let Stmt::FunctionDef(function) = stmt {
-                for parameter in function.parameters.iter() {
-                    self.names.forget(parameter.name());
-                }
-            }
-            visitor::walk_stmt(self, stmt);
-            self.names = outside;
-            return;
-        }
         match stmt {
+            // Decorators, defaults and annotations belong to the code around.
+            Stmt::FunctionDef(function) => {
+                for decorator in &function.decorator_list {
+                    self.visit_decorator(decorator);
+                }
+                self.visit_parameters(&function.parameters);
+                if let Some(returns) = &function.returns {
+                    self.visit_annotation(returns);
+                }
+                self.inside(|this| {
+                    for parameter in function.parameters.iter() {
+                        this.names.forget(parameter.name());
+                    }
+                    this.visit_body(&function.body);
+                });
+                self.names.forget(&function.name);
+                return;
+            }
+            Stmt::ClassDef(class) => {
+                for decorator in &class.decorator_list {
+                    self.visit_decorator(decorator);
+                }
+                if let Some(arguments) = &class.arguments {
+                    self.visit_arguments(arguments);
+                }
+                self.inside(|this| this.visit_body(&class.body));
+                self.names.forget(&class.name);
+                return;
+            }
+            Stmt::Assign(assign) => {
+                let group = self.is_group(&assign.value);
+                self.visit_expr(&assign.value);
+                for target in &assign.targets {
+                    self.assign(target, group);
+                }
+                return;
+            }
+            Stmt::AnnAssign(assign) => {
+                self.visit_annotation(&assign.annotation);
+                if let Some(value) = &assign.value {
+                    let group = self.is_group(value);
+                    self.visit_expr(value);
+                    self.assign(&assign.target, group);
+                }
+                return;
+            }
             Stmt::Import(import) => {
                 for name in &import.names {
                     let (root, rest) = name.name.split_once('.').unwrap_or((&name.name, ""));
+                    let bound = name.asname.as_ref().map_or(root, |n| n.as_str());
+                    self.names.forget(bound);
                     if root != "hug" {
                         continue;
                     }
                     let member = rest.split('.').next().unwrap_or_default();
                     self.need(extra(member), format!("hug.{member}"), name.range());
                     if rest.is_empty() || name.asname.is_none() {
-                        let bound = name.asname.as_ref().map_or("hug", |n| n.as_str());
                         self.names.modules.insert(bound.to_owned());
                     }
                 }
             }
-            Stmt::ImportFrom(import) if import.level == 0 => {
+            Stmt::ImportFrom(import) => {
+                for name in &import.names {
+                    self.names
+                        .forget(name.asname.as_ref().unwrap_or(&name.name));
+                }
                 let module = import.module.as_deref().unwrap_or_default();
+                if import.level != 0 {
+                    return;
+                }
                 if module == "hug" {
                     for name in &import.names {
                         let member = name.name.as_str();
@@ -265,22 +324,42 @@ impl<'a> Visitor<'a> for Uses {
                     self.need(extra(member), format!("hug.{member}"), import.range());
                 }
             }
-            Stmt::Assign(assign) => {
-                for target in &assign.targets {
-                    self.assign(target, &assign.value);
-                }
-            }
-            Stmt::AnnAssign(assign) => {
-                if let Some(value) = &assign.value {
-                    self.assign(&assign.target, value);
-                }
-            }
             _ => {}
         }
         visitor::walk_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            // A loop, a with statement and others bind a name this way.
+            Expr::Name(name) if !name.ctx.is_load() => {
+                self.names.forget(name.id.as_str());
+                return;
+            }
+            Expr::Named(named) => {
+                let group = self.is_group(&named.value);
+                self.visit_expr(&named.value);
+                self.assign(&named.target, group);
+                return;
+            }
+            Expr::Lambda(lambda) => {
+                if let Some(parameters) = &lambda.parameters {
+                    self.visit_parameters(parameters);
+                }
+                self.inside(|this| {
+                    for parameter in lambda.parameters.iter().flat_map(|p| p.iter()) {
+                        this.names.forget(parameter.name());
+                    }
+                    this.visit_expr(&lambda.body);
+                });
+                return;
+            }
+            Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_) | Expr::Generator(_) => {
+                self.inside(|this| visitor::walk_expr(this, expr));
+                return;
+            }
+            _ => {}
+        }
         if let Some(name) = self.public(expr) {
             self.need(extra(name), format!("hug.{name}"), expr.range());
         } else if let Expr::Attribute(attribute) = expr {

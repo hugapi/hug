@@ -105,6 +105,31 @@ class DeclaredNeeds(unittest.TestCase):
                 "import hug\ng = hug.Group()\ndef a():\n    g.get('/a')\n",
                 [("dev", 4)],
             ),
+            # Decorators, defaults and annotations belong to the code around.
+            (
+                "import hug\ng = hug.Group()\n@g.get('/a')\ndef a(g: str):\n    g.get(1)\n",
+                [("dev", 3)],
+            ),
+            ("import hug\n@hug.get('/a')\ndef a(hug): ...\n", [("dev", 2)]),
+            ("import hug\ndef a(hug=hug.Option()): ...\n", [("cli", 2)]),
+            ("import hug\nf = lambda hug=hug.Option(): hug.get\n", [("cli", 2)]),
+            # A value is read before its name changes.
+            ("import hug\ng = hug.Group()\ng = g.get('/a')\n", [("dev", 3)]),
+            ("import hug\nhug = hug.Command(print)\nhug.get\n", [("cli", 2)]),
+            ("import hug\n(g := hug.Group()).get('/a')\ng.cli\n", [("dev", 2)]),
+            # Something else took the name.
+            ("import hug\nimport other as hug\nhug.Command(print)\n", []),
+            ("import hug\nfrom other import hug\nhug.Command(print)\n", []),
+            ("import hug\nfrom . import hug\nhug.Command(print)\n", []),
+            ("import hug\ng = hug.Group()\nfor g in [{}]:\n    g.get('k')\n", []),
+            ("import hug\ng = hug.Group()\n[g.get('k') for g in [{}]]\n", []),
+            ("import hug\ng = hug.Group()\ng, h = {}, 1\ng.get('k')\n", []),
+            ("import hug\ng = hug.Group()\nwith x as g:\n    g.get('k')\n", []),
+            ("import hug\ng = hug.Group()\ndef g(): ...\ng.get('k')\n", []),
+            (
+                "import hug\ng = hug.Group()\n[g for g in []]\ng.get('/a')\n",
+                [("dev", 4)],
+            ),
             # Another object may have a method of the same name.
             ("import hug\ng = dict()\ng.get('a')\n", []),
         ):
@@ -205,6 +230,10 @@ class DeclaredNeeds(unittest.TestCase):
             for name in names:
                 found = self.needs(f"import hug\n{call}({name}=1)\n", "hug[cli]")
                 self.assertEqual([extra for extra, _ in found], ["dev"], (call, name))
+        for result, missing in (("data", ["dev"]), ("stdout", ["dev"]), ("silent", [])):
+            source = f"import hug\nhug.Group().cli(result={result!r})(print)\n"
+            found = self.needs(source, "hug[cli]")
+            self.assertEqual([extra for extra, _ in found], missing, result)
         for name in sorted(_group._SETTINGS):
             found = self.needs(f"import hug\nhug.Group({name}=1)\n", "hug")
             self.assertEqual([extra for extra, _ in found], ["dev"], name)

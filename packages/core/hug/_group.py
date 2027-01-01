@@ -301,10 +301,15 @@ class Group:
             raise ValueError(f"{name}: this group has that name already.")
         given = dict(settings or {})
         checks, labels = _checks(requires), _tags(tags)
+        dev = _dev() if record is None else None
+        if dev and interface == "cli":
+            # Both runners then read the same settings and checks.
+            dev.group_command(self, name, function, given, checks, labels)
+            return
         self._items.append(
             Entry(interface, name, function, given, checks, labels, record)
         )
-        if record is None and (dev := _dev()):
+        if dev:
             dev.group_added(self, function, checks)
 
     def include(

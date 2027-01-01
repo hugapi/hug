@@ -471,22 +471,42 @@ def _settings(entry):
     return {"result": "print", **entry.settings}
 
 
-def _command(entry):
-    """One function of a group as a command."""
-    from inspect import signature
+# What the runner of hug-dev hands to a check that names it.
+_GIVEN = {"context", "module", "request", "response"}
 
-    for check in entry.requires:
+
+def _without_arguments(checks):
+    """Refuse a check that another runner would call differently."""
+    for check in checks:
+        if type(check) is type(_exact) and not check.__dict__:
+            code = check.__code__
+            named = code.co_argcount or code.co_kwonlyargcount
+            if not named and not code.co_flags & 8:  # No **settings either.
+                continue
+        from inspect import signature
+
         try:
             shape = signature(check)
         except ValueError:  # A built-in may not say.
             continue
+        shown = getattr(check, "__qualname__", type(check).__qualname__)
         try:
             shape.bind()
         except TypeError as error:
-            shown = getattr(check, "__qualname__", type(check).__qualname__)
             raise TypeError(
                 f"A command calls the check {shown} without arguments: {error}."
             ) from None
+        for name, item in shape.parameters.items():
+            if name in _GIVEN or item.kind is item.VAR_KEYWORD:
+                raise TypeError(
+                    f"The check {shown} takes {name}, which only hug-dev can give. "
+                    "Use a check without arguments."
+                )
+
+
+def _command(entry):
+    """One function of a group as a command."""
+    _without_arguments(entry.requires)
     return Command(entry.function, **_settings(entry))
 
 
@@ -541,6 +561,10 @@ def find(source: Any, path: tuple[str, ...]) -> tuple[Entry | None, Command] | N
                 at > len(groups) or group is not groups[at - 1]
             ):
                 return None
+    try:
+        _without_arguments(found[0].requires)
+    except TypeError:
+        return None  # The live command says what is wrong, or hug-dev runs it.
     return found[0], Command(found[0].function, **_settings(found[0]))
 
 
@@ -585,6 +609,8 @@ def group_cli(group, name=None, /, *functions, requires=None, **settings):  # ty
     _known(settings, dev._COMMAND if dev else ())
     if name is not None and not callable(name):
         _word(name)
+    if not all(map(callable, functions)):
+        raise TypeError("Use group.cli(first, second) with functions.")
     if dev:
         return dev.group_cli(
             group, name, functions, requires=requires, settings=settings

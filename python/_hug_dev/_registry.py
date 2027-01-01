@@ -1803,9 +1803,21 @@ def _protect_all(entries, groups):
             _protect(entry.function, guard=True)
 
 
+def group_command(group, name, function, settings, checks, tags):
+    """group.add("cli", ...) means what group.cli does."""
+    group.cli(name, requires=checks or None, **settings)(function)
+    if tags:
+        group._items[-1].tags = tags
+        group._flat_size = -1  # Read the operations again, with the tags.
+
+
 def group_added(group, function, checks):
     """Mark what an interface recorded without hug-dev's own methods."""
+    from ._local_calls import add_checks
+
     groups = [group, *_outward(group)]
+    if checks:
+        add_checks(function, checks, entry=True)
     if checks or any(outer.requires for outer in groups):
         _protect(function, guard=True)
     if any(outer.callbacks or outer.finish is not None for outer in groups):
@@ -1824,6 +1836,8 @@ def _protect(function, *, guard=False):
             target._hug_guarded = True
         else:
             target.__hug_protected__ = True
+    elif guard and hasattr(target, "__dict__") and not inspect.ismodule(target):
+        target._hug_guarded = True  # An object that can be called.
 
 
 def protected(function):
@@ -1931,7 +1945,8 @@ def group_include(group, inclusion):
     additions = [_operation_in(group, entry) for entry in found]
     _extend(checked, additions)
     _mark(additions)
-    _protect_all(additions, [group, *_outward(group)])
+    # Also what another interface added, which has no operation here.
+    _protect_all(group._included(inclusion), [group, *_outward(group)])
 
 
 # Groups made here for functions that were included under one name.

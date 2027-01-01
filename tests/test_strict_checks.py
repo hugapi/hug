@@ -116,6 +116,74 @@ class StrictChecks(unittest.TestCase):
         # Filled later, with another interface, in a group of a guarded one.
         self.assertRaisesRegex(ValueError, "binding policy", offer, added)
 
+    def test_both_runners_call_a_check_alike(self):
+        """One that names what hug-dev hands out gets it, however it starts."""
+        for check, status in (
+            (lambda: True, 0),
+            (lambda answer=True: answer, 0),
+            (lambda context=None: context is not None, 0),
+            (lambda context=None: context is None, 1),
+            (lambda module=None: module is None, 1),
+            (lambda **given: "request" in given, 0),
+        ):
+            for around in (False, True):
+
+                def show() -> str:
+                    return "ok"
+
+                group = hug.Group(requires=check if around else None)
+                group.cli("show", requires=None if around else check)(show)
+                with self.subTest(status=status, around=around):
+                    self.assertEqual(run(group, "show"), status)
+                    result = hug.CliRunner(group).invoke(["show"])
+                    self.assertEqual(result.exit_code, status)
+
+    def test_add_means_what_the_method_does(self):
+        def show() -> str:
+            return "shown"
+
+        group, other = hug.Group(), hug.Group()
+        group.add("cli", "say", show, {"result": "silent"}, tags=["quiet"])
+        group.add("cli", "admin", show, requires=lambda: False)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(group.main(["say"]), 0)
+        result = hug.CliRunner(group).invoke(["say"])
+        self.assertEqual((out.getvalue(), result.stdout, result.exit_code), ("", "", 0))
+        self.assertEqual(group.entries()[0].tags, ("quiet",))
+        for interface in ("cli", "other"):
+
+            def guarded() -> str:
+                return "secret"
+
+            hug.Group().add(interface, "admin", guarded, requires=lambda: False)
+            other = hug.Group()
+            other.get("/open")(guarded)
+            with self.subTest(interface=interface), hug.TestClient(other) as client:
+                self.assertEqual(client.get("/open").status_code, 403)
+                self.assertRaises(PermissionError, hug.call, guarded)
+                self.assertRaisesRegex(ValueError, "binding policy", offer, guarded)
+
+    def test_a_guarded_group_marks_what_it_receives(self):
+        """Whether it was filled before or after, and whatever can be called."""
+
+        class Callable:
+            __name__ = "callable"
+
+            def __call__(self) -> str:
+                return "secret"
+
+        def added() -> str:
+            return "secret"
+
+        inner, called = hug.Group("inner"), Callable()
+        inner.add("other", "added", added)
+        outer = hug.Group(requires=lambda: False)
+        outer.include(inner)
+        outer.cli("called")(called)
+        for function in (added, called):
+            self.assertRaisesRegex(ValueError, "binding policy", offer, function)
+
     def test_managed_calls(self):
         for answer in (None, False, 0, ""):
             managed = hug.managed(requires=lambda answer=answer: answer)(lambda: "ran")

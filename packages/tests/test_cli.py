@@ -284,6 +284,7 @@ class Groups(unittest.TestCase):
         for make in (
             lambda g: g.cli(nonsense=1),
             lambda g: g.cli(123),
+            lambda g: g.cli(work, 123),
             lambda g: g.cli("two words"),
             lambda g: g.cli("-x"),
             lambda g: g.cli(requires="admin")(work),
@@ -291,8 +292,10 @@ class Groups(unittest.TestCase):
             lambda g: g.cli(work, result="print"),
             lambda g: g.cli("work")(work) and g.cli("work")(work),
         ):
+            group = hug.Group()
             with self.assertRaises((TypeError, ValueError)):
-                make(hug.Group())
+                make(group)
+            self.assertLessEqual(len(group.entries()), 1)
 
         def needs(request):
             return True
@@ -302,11 +305,17 @@ class Groups(unittest.TestCase):
                 return True
 
         # hug-dev can give a check the request, and has its own runner for that.
-        refused = () if hug._dev else (needs, Needs(), functools.partial(needs))
+        def may(context=None):
+            return True
+
+        refused = (needs, Needs(), functools.partial(needs), may, lambda **needs: True)
+        refused = () if hug._dev else refused
         for check in refused:
             guarded = hug.Group(requires=check)
             guarded.cli(work)
-            with self.assertRaisesRegex(TypeError, "work: .*needs|Needs|partial"):
+            with self.assertRaisesRegex(
+                TypeError, "work: .*(needs|Needs|partial|may|lambda)"
+            ):
                 guarded.main(["work"])
         for fine in (functools.partial(needs, 1), functools.partial(Needs(), 1)):
             guarded = hug.Group(requires=fine)

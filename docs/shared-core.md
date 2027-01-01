@@ -95,6 +95,7 @@ and fill it later. `hug.mount` closes it, since the module has its commands then
 
 `requires` guards every function in the group and in the groups inside it, on
 every interface. A check takes no arguments and returns True to allow the call.
+With hug-dev it may also name `request`, `response`, `context` or `module`.
 Anything else refuses it, including an error or a forgotten `return`. Outer
 checks run first, after the words are read and before any rule or the function.
 Help asks nobody. `group.cli(requires=...)` adds a check for one command. Another

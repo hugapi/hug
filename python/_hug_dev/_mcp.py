@@ -169,11 +169,16 @@ def _plan(
             and tb.tb_frame.f_code is _runtime_signature.__code__
         ):
             reason = str(exc)
-        path = Path(fn.__code__.co_filename)
+        # An object that can be called has its code on the class.
+        code = getattr(fn, "__code__", None) or getattr(
+            type(fn).__call__, "__code__", None
+        )
+        path = Path(code.co_filename if code else type(fn).__module__)
         location = (
             path.relative_to(root) if root and path.is_relative_to(root) else path.name
         )
-        raise _RegistrationError(f"{location}:{fn.__name__}: {reason}") from None
+        shown = getattr(fn, "__name__", type(fn).__name__)
+        raise _RegistrationError(f"{location}:{shown}: {reason}") from None
 
 
 def _json_schema(schema, refs=None):
