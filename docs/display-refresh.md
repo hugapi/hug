@@ -7,7 +7,7 @@ invalidation and optional peer notices. Keep those pages for semantic HTML
 forms, guarded routes and tabular data.
 
 Use a linked display when a particular success should request public text.
-For example, the [bakery counter](../examples/order_counter/app.py) reads
+For example, the bakery counter (`examples/order_counter/app.py`) reads
 its total and its three latest orders only after placing an order or
 requesting Refresh. It uses an ordinary scalar form and local SQLite.
 From a disposable copy of that directory try these commands separately.
@@ -54,7 +54,7 @@ Before, each key repeated its label, argument and identity.
 pad = [ui.button(k, press, k, key=k, style=style(k)) for k in "123"]
 ```
 
-The [calculator](../examples/composed_calculator/app.py) now uses the same
+The calculator (`examples/composed_calculator/app.py`) now uses the same
 button descriptions as this smaller example. Each shortcut stays explicit.
 
 ```python
@@ -98,5 +98,5 @@ A style function runs during composition and must only describe appearance.
 The design borrows grouped sources, selection and mapping from
 [connectable](https://github.com/timothycrosley/connectable) and limits
 delivery to successful actions and synchronous text reads under HOPE 310.
-See [installed regressions](../tests/test_display_refresh.py) and
-[desktop and web interaction checks](../flutter/check_order_counter.py).
+See installed regressions (`tests/test_display_refresh.py`) and
+desktop and web interaction checks (`flutter/check_order_counter.py`).
