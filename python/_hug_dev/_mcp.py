@@ -11,6 +11,7 @@ from pathlib import Path
 from types import ModuleType
 
 from hug._examples import wire
+from hug._formats import text_overrides
 
 from . import _native, _worker
 from ._async import AsyncBridge
@@ -583,6 +584,7 @@ def _server(
                     result.get("type") == "array"
                     and result.get("items") == {}
                     and "prefixItems" not in result
+                    and not text_overrides(app._tools[name])
                 )
             )
             output = app._outputs.get(name, ...)
@@ -762,9 +764,15 @@ def _server(
                     if name in schemaless:
                         # Text-only is explicit. Without a schema, projected
                         # objects can still travel without an artificial wrapper.
-                        result.structuredContent = (
-                            value if type(value) is dict and schemaless[name] else None
-                        )
+                        if not schemaless[name]:
+                            result.structuredContent = None
+                        elif type(value) is dict:
+                            result.structuredContent = value
+                        elif human:
+                            # Keep the checked result when a label replaces JSON text.
+                            result.meta = {"fastmcp": {"wrap_result": True}}
+                        else:
+                            result.structuredContent = None
                         if value is None:
                             result.content = []
                             return result

@@ -320,7 +320,9 @@ class Tool:
     def _gives(self):
         """Structured content is an object, so anything else goes under result."""
         self.wrapped = False
-        if self.hint in (typing.Any, None, type(None), list, tuple, set):
+        if self.hint in (typing.Any, None, type(None)) or (
+            self.hint in (list, tuple, set) and not self.human
+        ):
             return None
         schema = _adapted(
             result(
@@ -434,7 +436,7 @@ class Tool:
                 text = human if type(human) is str else encoded(human)
             content = [{"type": "text", "text": text}]
         reply = {"content": content, "isError": False}
-        if self.wrapped:
+        if self.wrapped or (human is not None and type(value) is not dict):
             reply["structuredContent"] = {"result": value}
             reply["_meta"] = {"fastmcp": {"wrap_result": True}}
         elif type(value) is dict:

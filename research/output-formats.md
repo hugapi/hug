@@ -139,3 +139,14 @@ offer through those wrappers while validating the original annotation.
 The installed regression checks JSON, text and OpenAPI together, including
 an alias of an Annotated type. All 34 focused cases passed on the full host
 and three were skipped on the split host. Core measured 55,829 bytes.
+
+## Dynamic MCP results
+
+Review of 2c3ce5a0 identified a lost structured value when a label replaced
+JSON text for unconstrained arrays. The installed regression now checks
+bare lists, lists of Any, untyped scalars and an explicit text-only tool.
+A second integration probe found duplicate JSON conversion through
+Annotated[Any] and aliases of Any. The two adapters now use the unwrapped
+type for fallback selection and the original annotation for projection.
+The 35 focused cases passed on the full host with three expected skips
+on the split installation. Core measured 55,927 bytes.
