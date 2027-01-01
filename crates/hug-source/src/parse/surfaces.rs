@@ -274,6 +274,19 @@ pub(super) fn registrations<'a>(
                 if !callback_groups.is_empty() {
                     for decorator in &f.decorator_list {
                         let expression = &decorator.expression;
+                        if let Expr::Call(call) = expression {
+                            let converter = index > import
+                                && (matches!(member(call), Some("output_format" | "override"))
+                                    || matches!(call.func.as_ref(), Expr::Attribute(attr) if attr.attr.as_str()=="json_convert"
+                                    && matches!(attr.value.as_ref(),Expr::Attribute(base) if base.attr.as_str()=="output_format"
+                                        && matches!(base.value.as_ref(),Expr::Name(n) if n.id.as_str()=="hug"))));
+                            if converter
+                                || group_attribute(&call.func, "format")
+                                    .is_some_and(|name| groups.contains_key(name))
+                            {
+                                result.callbacks.insert(f.name.as_str());
+                            }
+                        }
                         if group_attribute(expression, "callback")
                             .and_then(|name| callback_groups.get(name))
                             .is_some_and(|start| *start <= expression.start())

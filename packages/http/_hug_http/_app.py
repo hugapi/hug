@@ -227,17 +227,39 @@ class App:
             raise _Refused(428, [issue])
         values, places = self._collect(operation, path, query, given)
         checked = self._check(operation, values, places)
+        accept = request.get_header("accept", "*/*")
+        offered = [] if operation.output else ["application/json"]
+        if operation.human or operation.output or operation.hint is Any:
+            offered.append("text/plain")
+        try:
+            choice = _choose(accept, offered)
+        except ValueError:
+            raise _Refused(400) from None
+        if not choice and operation.status not in EMPTY:
+            raise _Refused(406)
         text = False
+        human = None
 
         def publish(result):
-            nonlocal text
+            nonlocal text, human
             if (
-                operation.hint is Any
+                not operation.output
+                and operation.hint is Any
                 and operation.status not in EMPTY
                 and isinstance(result, _Content)
             ):
                 text = True
                 return str(result)
+            if (
+                operation.human
+                and choice == "text/plain"
+                and not operation.output
+                and (operation.hint is not Any or operation.runtime_text(result))
+            ):
+                text = True
+                human = operation.human(result)
+                if not operation.prepared.description["guarantees"]:
+                    return human
             return operation.publish(result)
 
         try:
@@ -249,7 +271,23 @@ class App:
             place = places.get(correction[0]) or self._place(operation, correction[0])
             issue = issue_of(place, correction[0], "input_error", correction[1])
             raise _Refused(400, [issue]) from None
+        if operation.status not in EMPTY:
+            actual = "text/plain" if text or operation.output else "application/json"
+            if not _choose(accept, [actual]):
+                raise _Refused(406)
+        if human is not None:
+            shown = human
+        if operation.output:
+            try:
+                shown = operation.output(shown)
+            except Exception:  # noqa: BLE001 - withhold application details
+                raise RuntimeError(
+                    "Output formatting failed. Check the outcome."
+                ) from None
+            text = True
         if text:
+            if type(shown) is not str:
+                raise TypeError("Return text from the HTTP formatter.")
             return (
                 operation.status,
                 shown.encode(),
@@ -407,3 +445,27 @@ def _length(data):
 def local(target):
     """Whether this can be the target of a request to one server."""
     return target.startswith("/") and not target.startswith("//") and "#" not in target
+
+
+def _choose(accept, offered):
+    """A more specific range overrides a wildcard, including a refusal."""
+    candidates = []
+    for index, part in enumerate(accept.lower().split(",")):
+        media, *params = map(str.strip, part.split(";"))
+        q = 1.0
+        for param in params:
+            if param.startswith("q="):
+                q = float(param[2:])
+                if not 0 <= q <= 1:
+                    raise ValueError
+        candidates.append((media, q, -index))
+    matches = []
+    for index, key in enumerate(offered):
+        ranges = ("*/*", key.split("/")[0] + "/*", key)
+        best = max(
+            ((ranges.index(m), q, i) for m, q, i in candidates if m in ranges),
+            default=None,
+        )
+        if best and best[1]:
+            matches.append((best[1], best[0], best[2], -index, key))
+    return max(matches)[-1] if matches else None

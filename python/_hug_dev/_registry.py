@@ -231,6 +231,7 @@ class Registration:
     # Settings that only one of the two command runners has.
     command_rich: bool = False
     command_elsewhere: tuple[str, ...] = ()
+    format_groups: tuple = field(default=(), repr=False, compare=False)
 
     @property
     def version_prefix(self):
@@ -1725,7 +1726,12 @@ def _operation_in(group, entry, label=""):
 
             routes = [e for e in _operations(owner) if e.function is found.function]
             found = command_bindings([found, *(e for e in routes if e.http)])[0]
-    return replace(found, group_checks=entry.requires, tags=entry.tags)
+    return replace(
+        found,
+        group_checks=entry.requires,
+        tags=entry.tags,
+        format_groups=tuple(g for g, _, _ in around),
+    )
 
 
 def _recorded(entry):

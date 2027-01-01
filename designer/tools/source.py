@@ -57,18 +57,25 @@ def stage_workspace(paths):
     members = b'members = ["crates/*"]'
     profile = b'[profile.release]\nstrip = "debuginfo"'
     nested = b"[workspace]\n\n"
+    dev = (
+        b'[profile.dev]\ndebug = "line-tables-only"\n\n'
+        b'[profile.dev.package."*"]\ndebug = false\n\n'
+    )
     release = b"[profile.release]\nstrip = true"
     if (
         root.count(members) != 1
         or root.count(profile) != 1
         or not editor.startswith(nested)
-        or editor.count(release) != 1
+        or root.count(dev) != 1
+        or editor.count(dev + release) != 1
     ):
-        raise ValueError("Review the editor workspace and release profile.")
+        raise ValueError("Review the editor workspace and build profiles.")
     paths["Cargo.toml"] = root.replace(
         members, b'members = ["crates/*", "designer"]\ndefault-members = ["designer"]'
     ).replace(profile, release)
-    paths["designer/Cargo.toml"] = editor.removeprefix(nested).replace(release, b"")
+    paths["designer/Cargo.toml"] = editor.removeprefix(nested).replace(
+        dev + release, b""
+    )
     paths["Cargo.lock"] = paths.pop("designer/Cargo.lock")
     # These crates ship as libraries. Their own test-only edges are absent
     # from the editor lock. Never drop a subsequent production section.

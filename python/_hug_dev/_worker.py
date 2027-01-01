@@ -1551,6 +1551,7 @@ def _handler(
     *,
     destinations=(),
     local_form=False,
+    interface=None,
     telemetry=None,
     command_files=None,
     object_defaults=None,
@@ -1742,6 +1743,7 @@ def _handler(
         scoped=bool(asynchronous),
         telemetry=telemetry,
         local_form=local_form,
+        interface=interface,
         destinations=destinations,
     )
     if command_files:
@@ -1896,6 +1898,7 @@ def _adapter(
     codec_context=None,
     destinations=(),
     local_form=False,
+    interface=None,
 ):
     from ._registry import _HTTP
 
@@ -2291,9 +2294,22 @@ def _adapter(
             await_result,
             telemetry,
             mcp=action == "mcp",
+            function=function,
         )
     else:
-        project = compile_result(
+        from ._output_plan import selected
+
+        host = interface or (
+            "desktop" if local_form else "web" if action in ("form", "ui") else "cli"
+        )
+        project = selected(
+            function,
+            signature.return_annotation,
+            binding,
+            "text" if host == "cli" else "ui",
+            host,
+            include,
+        ) or compile_result(
             signature.return_annotation, include=include, local_datetime=local_form
         )
 

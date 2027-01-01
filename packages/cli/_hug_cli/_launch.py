@@ -417,7 +417,9 @@ def parse(plan, argv, prog):
 
 def inputs(values):
     """What was typed for the function itself."""
-    return {name: value for name, value in values.items() if name != AGREED}
+    return {
+        name: value for name, value in values.items() if name not in (AGREED, "--json")
+    }
 
 
 def agreed(text, prog):
@@ -456,17 +458,28 @@ def _watched(call):
             sys.stderr.flush()
 
 
-def _printer(prepared):
+def _printer(prepared, groups=(), target="text"):
     """Prepare public record output before a command can have effects."""
     result = prepared.description["result"]
-    if result and result["kind"] in ("bool", "str", "int", "float"):
+    if (
+        not any(group._formats for group in groups)
+        and target == "text"
+        and not (
+            getattr(prepared.function, "__hug_formats__", None)
+            or prepared.function.__globals__.get("__hug_formats__")
+        )
+        and result
+        and result["kind"] in ("bool", "str", "int", "float")
+    ):
         return None  # Already checked by the core, including scalar lists.
     from typing import Any, get_type_hints
 
-    from hug._public import publisher
+    from hug._formats import formats, projection
 
     hint = get_type_hints(prepared.function, include_extras=True).get("return", Any)
-    return publisher(hint, wire=False)
+    return projection(
+        hint, formats(prepared.function, target, "cli", groups), wire=target == "json"
+    )
 
 
 def invoke(plan, prepared, values, prog, *, publish=None):
@@ -498,6 +511,10 @@ def invoke(plan, prepared, values, prog, *, publish=None):
 def finish(plan, result):
     """Present a result as the command declares, and return its exit status."""
     policy = plan["result"]
+    if policy == "json":
+        import json
+
+        show(json.dumps(result, ensure_ascii=False, allow_nan=False))
     if policy == "print" and result is not None:
         show(*result if type(result) is list else (result,))
     if policy != "status" or result is None:
@@ -510,10 +527,17 @@ def finish(plan, result):
     return result
 
 
-def run(plan, prepared, values, prog):
+def run(plan, prepared, values, prog, *, groups=()):
     """Call, present and turn a withheld result into a failure without details."""
 
-    publish = _printer(prepared) if plan["result"] == "print" else None
+    if values.get("--json") and plan["result"] == "print":
+        plan = {**plan, "result": "json"}
+    policy = plan["result"]
+    publish = (
+        _printer(prepared, groups, "json" if policy == "json" else "text")
+        if policy in ("json", "print")
+        else None
+    )
     try:
         result = invoke(plan, prepared, values, prog, publish=publish)
     except GuaranteeError as error:
@@ -607,7 +631,8 @@ def run_saved(
         )
         return _main(live, given)
     permit = entry.permit if entry is not None else None
-    return int(command._run(plan, prepared, values, prog, permit))
+    groups = (live, *(i.group for i in entry.within)) if entry else ()
+    return int(command._run(plan, prepared, values, prog, permit, groups))
 
 
 def check_defaults(plan, defaults):

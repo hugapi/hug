@@ -261,7 +261,11 @@ def _responses(entry, op, result, annotation):
         }
     elif 300 <= status < 400 and result == {"type": "null"}:
         success.pop("content", None)
-    if content_fallback(annotation, entry) and "content" in success:
+    from ._output_plan import offers_text
+
+    if (
+        content_fallback(annotation, entry) or offers_text(entry, annotation)
+    ) and "content" in success:
         success["content"]["text/plain"] = {"schema": {"type": "string"}}
     if entry.media_type and "content" in success:
         success["content"] = {

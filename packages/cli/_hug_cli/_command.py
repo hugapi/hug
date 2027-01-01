@@ -42,6 +42,7 @@ if TYPE_CHECKING:
         repeat: Literal["error", "last"]
         error_format: str
         result: _Policy
+        output: Literal["json"]
 
     class _GroupSettings(TypedDict, total=False):
         """What group.cli takes: the settings above, and the rest with hug-dev."""
@@ -147,6 +148,12 @@ class Command:
         handler: Callable[..., Any],
         **settings: Unpack[_Settings],
     ) -> None:
+        if "output" in settings:
+            if settings.pop("output") != "json" or "result" in settings:
+                raise ValueError("Choose output='json' or a result policy.")
+            settings["result"] = "json"
+        elif settings.get("result") == "json":
+            raise ValueError("Use output='json' for JSON.")
         _known(settings)
         self.handler = handler
         self._settings = settings
@@ -211,8 +218,8 @@ class Command:
         _unclaimed(handler)
         if repeat not in ("last", "error"):
             raise ValueError("Use repeat='last' or repeat='error'.")
-        if result not in ("status", "print", "silent"):
-            raise ValueError("Use result='status', 'print' or 'silent'.")
+        if result not in ("status", "print", "json", "silent"):
+            raise ValueError("Use result='status', 'print', 'json' or 'silent'.")
         if not isinstance(error_format, str):
             raise TypeError("Use text for error_format.")
         try:
@@ -300,6 +307,10 @@ class Command:
             "describes": described,
             "stamp": self.stamp(),
         }
+        if getattr(
+            handler, "__hug_formats__", None
+        ) or prepared.function.__globals__.get("__hug_formats__"):
+            _offer_json(plan)
         _launch.check_defaults(plan, prepared.defaults)
         self._built = prepared, plan
 
@@ -402,6 +413,7 @@ class Command:
         """Read the words once. An input left out keeps its Python default."""
         values = self._parse(argv, prog or _launch.program())
         values.pop(_launch.AGREED, None)
+        values.pop("--json", None)
         return values
 
     def _parse(self, argv, prog):
@@ -444,14 +456,14 @@ class Command:
         values = self._parse(argv, prog)
         return self._run(self.plan, self.prepared, values, prog)
 
-    def _run(self, plan, prepared, values, prog, permit=None):
+    def _run(self, plan, prepared, values, prog, permit=None, groups=()):
         """The one way to run, for a live or saved plan."""
         _unclaimed(self.handler)
         if permit is not None and not _launch.permitted(permit, prog):
             return 1
         token = self._supplied.set(_launch.inputs(values))
         try:
-            return _launch.run(plan, prepared, values, prog)
+            return _launch.run(plan, prepared, values, prog, groups=groups)
         finally:
             self._supplied.reset(token)
 
@@ -478,7 +490,11 @@ def _exact(value):
 
 def _settings(entry):
     """In a group a command prints its result. hug.Command replaces a main()."""
-    return {"result": "print", **entry.settings}
+    return (
+        dict(entry.settings)
+        if "output" in entry.settings
+        else {"result": "print", **entry.settings}
+    )
 
 
 # What the runner of hug-dev hands to a check that names it.
@@ -514,6 +530,21 @@ def _without_arguments(checks):
                 )
 
 
+def _offer_json(plan):
+    items = plan["items"]
+    if plan["result"] == "print" and not any(
+        "--json" in item.get("flags", ()) for item in items
+    ):
+        items.append(
+            _builtin(
+                "--json",
+                ["--json"],
+                "print the public result as JSON",
+                items[0]["section"],
+            )
+        )
+
+
 def _command(entry):
     """One function of a group as a command."""
     _without_arguments(entry.requires)
@@ -547,6 +578,8 @@ def _tree(group):
         except (TypeError, ValueError) as error:
             kind = TypeError if isinstance(error, TypeError) else ValueError
             raise kind(f"{' '.join(path)}: {error}") from error
+        if group._formats or any(i.group._formats for i in entry.within):
+            _offer_json(command.plan)
         node["commands"][entry.name] = command.plan
         commands[path] = entry, command
     return root, commands
@@ -622,7 +655,7 @@ def group_cli(group, name=None, /, *functions, requires=None, **settings):  # ty
     a word.
     """
     dev = _dev()
-    _known(settings, dev._COMMAND if dev else ())
+    _known(settings, dev._COMMAND if dev else ("output",))
     if name is not None and not callable(name):
         _word(name)
     if not all(map(callable, functions)):
@@ -689,4 +722,11 @@ def group_main(group: Group, argv: Sequence[str] | None = None) -> int:
     entry, command = commands[path]
     prog = " ".join((_launch.program(), *path))
     values = _launch.parse(chosen, words, prog)
-    return command._run(chosen, command.prepared, values, prog, entry.permit)
+    return command._run(
+        chosen,
+        command.prepared,
+        values,
+        prog,
+        entry.permit,
+        (group, *(i.group for i in entry.within)),
+    )

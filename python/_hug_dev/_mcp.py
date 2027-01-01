@@ -317,7 +317,12 @@ def _describe(fn, bridge, *, inputs=None, resource=False, prompt=False, dispatch
             sig = sig.replace(return_annotation=MCP.Result)
     output = sig.return_annotation
     mapping = None
-    if inputs is not None and not resource and not prompt:
+    from ._output_plan import schema as public_schema
+
+    converted = (
+        public_schema(fn, output, None, "mcp") if not resource and not prompt else None
+    )
+    if converted is None and inputs is not None and not resource and not prompt:
         from collections.abc import Sequence
         from typing import get_args, get_origin
 
@@ -338,9 +343,12 @@ def _describe(fn, bridge, *, inputs=None, resource=False, prompt=False, dispatch
             sig = sig.replace(return_annotation=output | alternative)
     with _worker.planning():
         plan = _worker._handler(fn, sig, "mcp", None, bridge)
-        _, _, result = _shape(
-            output, None, choices=True, for_openapi=True, mcp=inputs is not None
-        )
+        if converted is not None:
+            result = converted
+        else:
+            _, _, result = _shape(
+                output, None, choices=True, for_openapi=True, mcp=inputs is not None
+            )
     if output is dict:
         result = mapping or {"type": "object"}
     elif inputs is not None:
@@ -687,8 +695,15 @@ def _server(
                 async with anyio.create_task_group() as group:
                     group.start_soon(observe_cancel)
                     try:
-                        with execution(report, stopped.is_set):
-                            result = await anyio.to_thread.run_sync(*args)
+                        from ._output_plan import mcp_text
+
+                        human = []
+                        token = mcp_text.set(human)
+                        try:
+                            with execution(report, stopped.is_set):
+                                result = await anyio.to_thread.run_sync(*args)
+                        finally:
+                            mcp_text.reset(token)
                     finally:
                         group.cancel_scope.cancel()
                 # The SDK already replied to a cancelled request.
@@ -771,6 +786,8 @@ def _server(
                         result.structuredContent = structured
                     else:
                         result.meta = {"fastmcp": {"wrap_result": True}}
+                    if human:
+                        value = human[0]
                     result.content[0].text = (
                         value
                         if isinstance(value, str)

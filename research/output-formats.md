@@ -1,0 +1,106 @@
+# Typed output verification
+
+The [guide](../docs/output-formats.md) describes the proposed contract.
+The [HOPE patch](../docs/output-formats.patch) applies to the separate proposals
+repository at 30f647b. No change to that repository or beta is required.
+
+## Design evidence
+
+The starting point is Stage 3 at 3087e5718. The first executable invoice checks
+failed before implementation, including disclosure of an image source in typed
+tool and terminal results. The regression uses a local path with a distinct
+alternative label. Only the label may cross these interfaces.
+
+Hug 2.7.3's JSON hook and Preconvert at 828a35998908 informed the design.
+Preserve the multiple-type shorthand, neutral conversions and overrides for
+specific serializers. Keep registrations atomic. Attach them to a defining
+module, explicit group or handler so that importing another provider cannot
+choose the output of an existing app. No Preconvert dependency or implicit
+protocol probes. Project converter inputs and check outputs at the same
+boundary as ordinary typed results. An explicitly trusted opaque provider
+takes responsibility for the exact foreign value passed to it.
+
+## Reproduction
+
+Build the package wheels, install into an empty environment, change to a
+temporary directory and run these checks with absolute paths. Repeat with
+only the core and one interface installed, then with hug-dev installed.
+The example scripts import each other, so keep them together.
+
+```sh
+python -IBm unittest discover -s "$root/packages/tests"
+python -IB "$root/tests/corpus/run.py" --rounds 150
+python -IB "$root/packages/tests/test_cli.py" Saved.test_it_starts_without_slow_modules
+python "$root/examples/output_formats/invoice.py"
+python "$root/examples/output_formats/shop.py"
+```
+
+The core-only and single-interface installations run the subset in
+`packages/tests/test_formats.py`. For the complete host use one fresh
+Python process per file in `tests/`, as in Stage 3. The MCP SDK can fail
+when another test has already replaced standard streams in a shared process.
+
+## Linux x86-64 observations
+
+- CPython 3.12, split packages and full host, seed 0. The corpus completed
+  10,800 and 14,400 calls respectively with no discrepancies.
+- Ran the invoice CLI, HTTP clients and both MCP stdio servers. The tool
+  returned structured total "19.90 USD" and human label "USD 19.90" without
+  the margin. Both terminal forms accepted Tab and Enter and restored the PTY.
+- Rendered the compiled Linux Flutter app under Xvfb and Flutter web in
+  Chromium. Submitted Total in each client and saw "Desktop total 19.90 USD"
+  and "Web total 19.90 USD" respectively. Fourteen Flutter form tests passed.
+  Other desktop and mobile targets were not exercised.
+- Rust workspace tests, formatting and Clippy passed. Extension boundary
+  checks and the offline distribution check passed. Static discovery skips
+  converter declarations without importing the application. Concrete output
+  schemas are built for live contracts.
+- A strict mypy example covering typed declarations, JSON shorthand and group scope
+  passed. The separate SDK typing suite still reports a storage result inferred
+  as Any and an unused ignore with mypy 2.5.0. The same two errors reproduce
+  from the unchanged Stage 3 sources.
+
+## Integration review and follow-up
+
+An independent Astra review of 721ad0ea requested changes. The follow-up
+at f2b1dad6 includes regression coverage for all five findings.
+
+- A converter failure inside a collection union withholds the result. It
+  cannot fall through to a broader branch that reveals additional fields.
+- An image in HTTP JSON uses its alternative text, including nested and
+  dynamically typed results. Nested ordinary text retains its JSON structure.
+- A converter for a constrained scalar changes the published schema while
+  the domain constraint still checks the original value. Both OpenAPI and
+  MCP report the converter's declared output.
+- Dynamic HTTP envelopes can choose a media type after invocation. Only then
+  can the host reject a mismatch. Such a 406 does not imply no effect occurred.
+- A known JSON-only result rejects incompatible requests before invocation.
+  This includes an application's own root route. A browser offering a
+  wildcard still receives JSON. A request accepting only HTML and XHTML
+  receives 406. Bodyless responses do not negotiate a representation.
+
+The native host reads only Accept when negotiation is the only reason for
+request metadata. This preserves existing handling of unrelated repeated
+headers. A shared planning cache keeps reused field annotations from being
+evaluated repeatedly during live inspection.
+
+Installed wheels measured 55,181 bytes for core, 23,573 for CLI, 21,669 for
+HTTP, 13,447 for MCP and 41,793 for terminal. The Linux development host
+measured 15,159,405 bytes. The 203 package cases ran with 10 expected skips
+in split installs on CPython 3.11, 3.12 and 3.14, and 19 on the 3.12 full
+host. All 852 Rust tests passed. The extension boundary scan covered the
+239 extension, designer and Flutter sources. Its archive mode enforces
+public APIs for third-party extensions and rejects the framework's own
+private imports. Use the offline wheel checker for the framework itself.
+
+All 469 top-level host test files ran in separate processes. The script
+cancellation case exceeded its three-second deadline under six-way parallel
+load. Its entire 14-test file passed on an isolated rerun. The optional
+strict SDK typing check described above ran separately with mypy installed.
+
+On the installed core plus CLI, median wall time across 31 fresh CPython
+3.12 processes with bytecode writes disabled was 10.11 ms for an empty
+process, 12.89 ms with import hug, 40.04 ms with Command access, 59.33 ms
+with output_format access and 63.09 ms for loading and presenting the invoice.
+These local timings include interpreter startup. The saved command import
+regression test passed.

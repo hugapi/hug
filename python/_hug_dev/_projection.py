@@ -2,40 +2,24 @@
 
 import inspect
 import sys
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime, time
 from enum import EnumType
 from types import (
     BuiltinMethodType,
     NoneType,
-    SimpleNamespace,
     UnionType,
 )
-from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
-from hug._meaning import Page
+from hug._meaning import Page, _Image
+from hug._public import (
+    planning,  # noqa: F401 - re-export for adapter plans
+    public_hints,
+)
 from hug._record import ProjectionError, _read, _scalar
 
 from ._models import is_model, public_fields, wire_name
-
-_resolved = ContextVar("hug_record_hints", default=None)
-
-
-@contextmanager
-def planning():
-    """Reuse selected fields only while compiling the current application's plans."""
-    if _resolved.get() is not None:
-        yield
-        return
-    cache = {}
-    token = _resolved.set(cache)
-    try:
-        yield
-    finally:
-        cache.clear()
-        _resolved.reset(token)
 
 
 def _public_hints(cls, path, selection):
@@ -44,40 +28,7 @@ def _public_hints(cls, path, selection):
             if selection is None or name in selection:
                 yield name, hint
         return
-    # get_type_hints(cls) would also evaluate private annotations, even
-    # ones that exist only for a type checker. Resolve only public fields
-    # using the module of their declaring class, including inherited ones.
-    owners = {
-        field: base
-        for base in cls.__mro__
-        if is_dataclass(base)
-        for field in fields(base)
-    }
-    for field in fields(cls):
-        if field.name.startswith("_") or (
-            selection is not None and field.name not in selection
-        ):
-            continue
-        cache = _resolved.get()
-        if cache is not None and field in cache:
-            yield field.name, cache[field]
-            continue
-        owner = owners[field]
-        annotation = SimpleNamespace(__annotations__={field.name: field.type})
-        try:
-            hints = get_type_hints(
-                annotation,
-                vars(sys.modules[owner.__module__]),
-                vars(owner),
-                include_extras=True,
-            )
-        except (NameError, TypeError, KeyError, SyntaxError):
-            raise ProjectionError(
-                f"{path}.{field.name}: cannot resolve annotation"
-            ) from None
-        if cache is not None:
-            cache[field] = hints[field.name]
-        yield field.name, hints[field.name]
+    yield from public_hints(cls, path, selection)
 
 
 def _selection(annotation, include):
@@ -217,6 +168,8 @@ def compile_result(
             return containers[kind](value, path, active)
         if kind is datetime:
             return timestamp(value, path, active)
+        if kind is _Image:
+            return str(value)
         if kind is Page:
             return page(value, path, active)
         if isinstance(kind, EnumType):
@@ -443,6 +396,14 @@ def compile_result(
                 return value.isoformat()
 
             return temporal
+        if kind is _Image:
+
+            def image(value, path, active):
+                if type(value) is not _Image:
+                    raise ProjectionError(f"{path}: expected an image")
+                return str(value)
+
+            return image
         if kind is Page:
             item = build(args[0], path + ".items[]", records) if args else dynamic
 
