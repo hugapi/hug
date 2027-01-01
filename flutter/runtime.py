@@ -168,6 +168,8 @@ class Session:
         self, key, plan, settings, clear=(), focus=None, *, selected_text=(), file=None
     ):
         prepared, name, doc, fields = plan
+        if text := getattr(fields, "result_help", None):
+            settings = {"result_hint": text, **settings}
         controls = self._controls(key, fields, settings, selected_text, file)
         self.forms[key] = (
             prepared,
@@ -261,7 +263,7 @@ class Session:
                 )
             if kind == "bool" and required:
                 kind, choices = "str", ["true", "false"]
-            hint = options.get("hint")
+            hint = options.get("hint", getattr(fields, "descriptions", {}).get(field))
             if rule_hint:
                 hint = f"{rule_hint} {hint}" if hint else rule_hint
             if field in selected_text:

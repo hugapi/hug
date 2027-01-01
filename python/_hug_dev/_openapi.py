@@ -371,7 +371,12 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         ids.add(identifier)
         sig = signature(entry.function, entry)
         result = output_shape(sig, entry, for_openapi=True)[2]
+        text = getattr(plan[3], "result_help", None)
+        if text and not entry.streaming:
+            result = {**result, "description": text}
         op = _inputs(entry, plan, result)
+        if text and not entry.streaming:
+            op["responses"]["200"]["description"] = text
         if (
             entry.kind == "patch"
             and "requestBody" in op

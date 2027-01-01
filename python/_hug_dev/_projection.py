@@ -87,7 +87,9 @@ def _selection(annotation, include):
         type(name) is not str for name in include
     ):
         raise ProjectionError("result: include must be a list of public field names")
-    record = annotation
+    from hug._prose import without_help
+
+    record = without_help(annotation)
     if get_origin(record) is list and len(get_args(record)) == 1:
         record = get_args(record)[0]
     if is_model(record):
@@ -377,8 +379,13 @@ def compile_result(
 
             return choice
         if origin is Annotated:
+            from hug._prose import without_help
+
             from ._record_rules import bounds
 
+            bare = without_help(hint)
+            if bare is not hint:
+                return build(bare, path, records, selection)
             item = build(args[0], path, records)
             if get_origin(args[0]) in (list, set):
                 limits = array_limits(args[1:])

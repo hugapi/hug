@@ -104,6 +104,14 @@ def _shape(
                 "anyOf": [visit(a, None, parents, prefix)[1] for a in args]
             }
         if origin is Annotated:
+            from hug._prose import help_text, without_help
+
+            bare = without_help(hint)
+            if bare is not hint:
+                kind, schema = visit(bare, selected, parents, prefix)
+                if for_openapi and (text := help_text(hint)):
+                    schema = {**schema, "description": text}
+                return kind, schema
             if get_origin(args[0]) in (list, set):
                 from ._models import array_limits
 
