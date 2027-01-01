@@ -20,10 +20,10 @@ from enum import StrEnum
 from importlib import import_module
 from pathlib import Path
 
-from hug._progress import Progress as Progress  # noqa: PLC0414 - public API
-from hug._progress import check_cancelled as check_cancelled  # noqa: PLC0414
-from hug._progress import execution as execution  # noqa: PLC0414
-from hug._progress import progress as progress  # noqa: PLC0414
+from hug.running import Progress as Progress  # noqa: PLC0414 - public API
+from hug.running import check_cancelled as check_cancelled  # noqa: PLC0414
+from hug.running import execution as execution  # noqa: PLC0414
+from hug.running import progress as progress  # noqa: PLC0414
 
 from ._local_calls import validate_call as validate_call  # noqa: PLC0414 - public API
 

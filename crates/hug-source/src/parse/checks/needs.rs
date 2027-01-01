@@ -17,7 +17,7 @@ use std::{
 /// compares them.
 const CORE: &str =
     "Busy Duration Email Entry Group GuaranteeError InputError Length NonEmpty Page \
-Prepared Range RuleError describe ensure example local not_before prepare require required_if \
+Prepared Range RuleError describe ensure example local not_before prepare progress require required_if \
 requires_positive";
 const CLI: &str = "Argument Command Option run_saved";
 const HTTP: &str = "TestClient asgi wsgi";
@@ -42,7 +42,7 @@ echo effect effect_policy effect_worker effects exception exceptions extend_api 
 handle head heading html image inject input_format launch library lifespan link managed \
 markdown middleware middleware_class mount not_found openapi openapi_for_python_client \
 option options output_format page parse patch post preview preview_image preview_table \
-progress progressbar prompt prompts provider put pwa redirect refresh reqresp_middleware \
+progressbar prompt prompts provider put pwa redirect refresh reqresp_middleware \
 request_middleware response_middleware route row run schedule sink site startup static \
 stream style surface table test text type types use version_diff web";
 const GROUP_CLI: &str = "cli complete main";
@@ -576,6 +576,7 @@ impl Declared {
                             "mcp" => drop(extras.insert("mcp")),
                             "storage" => drop(extras.insert("storage")),
                             "tui" => drop(extras.insert("tui")),
+                            "tasks" => {} // A package of its own on the core.
                             "mcp-sdk" | "everything" | "all" => {
                                 extras.extend(ALL);
                                 extras.extend(["dev", "mcp-sdk"]);

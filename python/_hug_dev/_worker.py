@@ -1763,9 +1763,11 @@ def _handler(
     ):
         raise ValueError("Use provide= for page, stream and form identity.")
     if providers and binding.kind == "ui":
-        from ._local_calls import http_context_owner
+        from ._local_calls import NO_QUESTION, http_context_owner, stated
         from ._providers import protected_form
 
+        if stated(function)[1]:
+            raise ValueError(NO_QUESTION)
         http_context_owner(
             function, binding, getattr(await_result, "context_owner", None)
         )

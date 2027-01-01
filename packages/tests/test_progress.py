@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import hug
-from hug._progress import Progress, execution
+from hug.running import Progress, execution
 
 ALONE = hug._dev is None
 COMMAND = """

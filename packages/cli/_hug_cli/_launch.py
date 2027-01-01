@@ -427,9 +427,9 @@ def agreed(text, prog):
 
 def _watched(call):
     """Show hug.progress on one line of the terminal, which goes away at the end."""
-    from hug import _progress
+    from hug import running
 
-    if _progress._sink.get():  # Another interface runs this command.
+    if running._sink.get():  # Another interface runs this command.
         return call()
 
     shown = ""
@@ -444,7 +444,7 @@ def _watched(call):
             shown = text
 
     try:
-        with _progress.execution(report):
+        with running.execution(report):
             return call()
     finally:
         if shown:

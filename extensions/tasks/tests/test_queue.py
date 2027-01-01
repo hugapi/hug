@@ -204,7 +204,7 @@ class Jobs(unittest.TestCase):
 
     def test_calendar(self):
         def due(expression, after, zone="UTC"):
-            return hug.cron(expression, zone=zone)(lambda: None).__hug_next__(after)
+            return hug.cron(expression, zone=zone)(lambda: None).__queue_next__(after)
 
         start = datetime(2096, 2, 29, tzinfo=UTC)
         self.assertEqual(due("0 0 29 2 *", start), datetime(2104, 2, 29, tzinfo=UTC))

@@ -131,6 +131,31 @@ class Commands(unittest.TestCase):
                 # After -- it is a value like any other.
                 self.assertEqual(run("--", "--yes").returncode, 2)
 
+    def test_a_forgotten_value(self):
+        """--yes in the place of a value neither agrees nor lets a later word in."""
+        for start, settings, words in self.starts():
+            path = self.script(start, settings)
+            text = path.read_text("utf-8")
+            text = text.replace("number: int", "*, number: int = 7, note: str = ''")
+            path.write_text(text, "utf-8")
+            for more, code in (
+                (["--note", "--yes", "x"], 2),
+                (["--note", "--yes"], 2),
+                (["--note=--yes"], 2),
+                (["--note", "x", "--yes"], 0),
+                (["--yes", "--note", "x"], 0),
+            ):
+                with self.subTest(start=start, settings=settings, more=more):
+                    done = subprocess.run(
+                        [sys.executable, "-I", path, *words, *more],
+                        input="",
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(done.returncode, code, done.stderr)
+                    self.assertEqual(done.stdout, "" if code else "deleted 7\n")
+
     @unittest.skipUnless(hasattr(os, "openpty"), "needs a terminal")
     def test_a_person(self):
         import pty

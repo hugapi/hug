@@ -147,7 +147,7 @@ jobs:
             "$RUNNER_TEMP/flutter-dist/hug_flutter-*.tar.gz" \
             "$RUNNER_TEMP/task-dist/hug_tasks-*.tar.gz" \
             "$RUNNER_TEMP/task-dist/hug_tasks-*.whl"
-          python -m pip install --no-index --find-links dist --find-links "$RUNNER_TEMP/task-dist" --pre 'hug[tasks]'
+          python -m pip install --no-index --find-links dist --find-links "$RUNNER_TEMP/task-dist" --pre 'hug[dev,tasks]'
           hug extensions check
           mkdir "$RUNNER_TEMP/task-source"
           tar -xzf "$RUNNER_TEMP"/task-dist/hug_tasks-*.tar.gz --strip-components=1 -C "$RUNNER_TEMP/task-source"

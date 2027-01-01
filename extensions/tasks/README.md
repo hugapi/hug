@@ -1,6 +1,11 @@
 # hug-tasks
 
-Install the matching development wheels together. This package requires
+The package needs only the core of Hug. Import what you use from
+`hug_tasks`, and use `python -m hug_tasks task`, `worker` and `tasks` where
+this text says `hug task`, `hug worker` and `hug tasks`. Async tasks, tasks
+without types, managed effects, project plans and named services need hug-dev.
+
+With hug-dev, install the matching development wheels together. This package requires
 Hug extension API 2 for validation before dispatch. Run `hug extensions
 check` after upgrading. In a trusted project add
 `[tool.hug.extensions]` with `enabled = ["hug-tasks"]` to pyproject.toml.
@@ -19,6 +24,8 @@ def double(number: int) -> int:
 Run `hug task double 21` or enqueue with `hug task double 21 --enqueue`.
 Run `hug worker . --once` in another process. Omit --once for a foreground
 poller. Use `hug tasks --ui`, `hug tasks logs ID` and `hug tasks cancel ID`.
+A task with `@hug.action(..., confirm=)` asks the person who runs `hug task`, or
+takes `--yes`. `Queue.submit` is a call of the program and does not ask.
 Use one private trusted directory per principal. The SQLite database includes
 plaintext JSON arguments, checkpoints and results. Never serve the directory.
 

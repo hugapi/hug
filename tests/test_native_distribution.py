@@ -57,7 +57,7 @@ class NativeDistribution(unittest.TestCase):
             "tui": ["hug-tui==3.0.0a3"],
             "dev": [dev, "hug-http==3.0.0a3", "hug-mcp==3.0.0a3"],
             "graphql": [*full, "hug-graphql==0.1.0a2"],
-            "tasks": [*full, "hug-tasks==0.1.0a2"],
+            "tasks": ["hug-tasks==0.1.0a2"],
             "app": [*full, "hug-flutter==0.1.0a2"],
             "ui": [*full, "hug-flutter==0.1.0a2"],
             "aws": [*full, "boto3[crt]<2,>=1.41"],

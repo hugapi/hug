@@ -104,8 +104,21 @@ def stated(fn):
     return next((said for said in found if said), ("", ""))
 
 
-# How the interface of this call asks a person. Without it nobody can agree.
-consent = ContextVar("hug_consent", default=None)
+NO_QUESTION = "A page, form or stream cannot ask hug.action(confirm=)."
+_ask = ContextVar("hug_ask", default=None)
+
+
+@contextmanager
+def asking(ask):
+    """How the interface of the next call asks a person. Without it nobody can agree.
+
+    The call takes it at its start, so a call that it makes cannot use it.
+    """
+    token = _ask.set(ask)
+    try:
+        yield
+    finally:
+        _ask.reset(token)
 
 
 def provider_inputs(fn):
@@ -657,7 +670,7 @@ def guard(
                 f"PATCH or DELETE for a function that says it {kind}s something."
             )
         if agree and (binding.streaming or binding.http_kind not in _HTTP):
-            raise ValueError("A page, form or stream cannot ask hug.action(confirm=).")
+            raise ValueError(NO_QUESTION)
     module = sys.modules.get(fn.__module__)
     context_module = http_context_owner(fn, binding, owner)
     http_hooks = context_module is not None
@@ -684,8 +697,11 @@ def guard(
             args = args[3:]
         else:
             request = None
+        ask = _ask.get()
+        if ask is not None:
+            _ask.set(None)
         try:
-            with authorized(request) as context:
+            with authorized(request, ask=ask) as context:
                 return execute(context, request, authorization, args, kwargs)
         except _Challenge as error:
             if not binding or binding.http_kind not in _HTTP:
@@ -701,7 +717,7 @@ def guard(
         return request
 
     @contextmanager
-    def authorized(request, issues=None):
+    def authorized(request, issues=None, ask=None):
         factory = (
             vars(context_module).get("__hug_context_factory__")
             if context_module
@@ -738,16 +754,15 @@ def guard(
                 stack.push(release)
             require(context, request)
             if agree:
-                confirmed(request)
+                confirmed(request, ask)
             yield context
 
-    def confirmed(request):
+    def confirmed(request, ask):
         """Ask after the checks, so a refused caller learns nothing."""
         if request is not None:
             if request.get_header(AGREED, "").lower() != "yes":
                 raise _Unconfirmed(agree)
             return
-        ask = consent.get()
         if ask is None or ask(agree) is not True:
             raise NotConfirmed(agree)
 

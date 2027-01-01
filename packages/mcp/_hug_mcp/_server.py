@@ -9,13 +9,13 @@ from collections.abc import Callable, Iterable, Mapping
 
 import hug
 from hug._check import GuaranteeError, _own, permit
-from hug._errors import public_correction
+from hug._errors import _safe_message, public_correction
 from hug._group import _checks
 from hug._json_schema import entry, result
-from hug._progress import execution
 from hug._public import publisher
 from hug._sensitive import _sensitive
 from hug._wire import examine
+from hug.running import execution
 
 from ._convert import convert, strictly
 
@@ -349,10 +349,13 @@ class Tool:
             if error.args:  # It may say more than the client should read.
                 return self._failed()
             return failed("The tool is busy and declined this call.")
-        except MCP.InvalidArguments:
-            return self._failed()  # The function ran, so this cannot be true.
         except MCP.Error as error:
-            return failed(str(error) or UNKNOWN)
+            # Only one line that the function wrote for the client. A subclass
+            # may say more, and InvalidArguments cannot be true after a call.
+            if type(error) is not MCP.Error or len(error.args) != 1:
+                return self._failed()
+            text = error.args[0]
+            return failed(text) if _safe_message(text) else self._failed()
         except GuaranteeError as error:
             if "finite number" in str(error):
                 return failed(

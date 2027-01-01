@@ -3085,6 +3085,58 @@
    "None"
   ],
   [
+   "gives_public_lines",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_public_more",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_public_empty",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_public_kind",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
    "gives_busy_reason",
    {},
    [
@@ -4620,6 +4672,90 @@
     "x-fastmcp-wrap-result": true
    },
    "title": "Gives Public"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_public_lines",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Public Lines"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_public_more",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Public More"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_public_empty",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Public Empty"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_public_kind",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Public Kind"
   },
   {
    "inputSchema": {

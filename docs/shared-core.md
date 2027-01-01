@@ -65,6 +65,29 @@ cannot see whether a person was asked. It makes sure that nobody forgets to say 
 Pages, forms in a page and streams of hug-dev refuse a function with `confirm`, and a
 table refuses one that changes something.
 
+## Say how far it is
+
+```python
+def load(files: list[str]) -> int:
+    for file in hug.progress(files, "Loading"):
+        read(file)
+    return len(files)
+```
+
+`hug.progress` counts the items, or takes a fraction such as `hug.progress(0.5, "Half")`.
+Each interface shows it in its own way, and without one it does nothing:
+
+| Interface | What it does |
+| --- | --- |
+| Command | One line on the terminal, gone at the end. Nothing when errors go to a file |
+| MCP | Sends the fraction to a client that asked for it |
+| Terminal form | Shows it below the form |
+| Task | Keeps the fraction with the job |
+| HTTP | Nothing. An answer is one piece |
+
+The words stay on your machine. Only the fraction leaves it. Where a caller can
+cancel, `hug.progress` is also the place where the function stops.
+
 ## Offer it as a command
 
 ```python
@@ -309,6 +332,30 @@ number = orders.add(Order("tea", 3))
 A record that breaks a rule is not saved, whoever calls. `orders.recent()` returns a
 `hug.Page`, which HTTP gives as `items` and `next_cursor`. See [records](records.md).
 
+## Do work later
+
+`hug-tasks` keeps work in a private SQLite file until a worker runs it, with the rules
+of the function. It needs nothing but the core:
+
+```python
+from hug_tasks import Queue, task
+
+
+@task(repeatable=True, retries=2)
+def load(files: list[str]) -> int: ...
+
+
+job = Queue(".hug-tasks/jobs.sqlite3").submit(load, ["a.csv"])
+```
+
+`python -m hug_tasks worker app.py` runs what is queued, and `python -m hug_tasks tasks`
+lists it. With hug-dev these are `hug worker` and `hug tasks`. `job.result()` waits for
+the result. See `extensions/tasks/README.md` for timers, graphs, retries
+and what happens when a worker dies.
+
+Async functions, project plans, named services and `@hug.task` in place of the import
+need `hug[dev]` as well.
+
 ## Say what you ship
 
 List the interface in your dependencies, and nothing you do not use:
@@ -320,6 +367,7 @@ List the interface in your dependencies, and nothing you do not use:
 | `group.get` and the like, `group.openapi`, `hug.TestClient`, `hug.asgi`, `hug.wsgi` | `hug[http]` |
 | `hug.tui.form`, `hug.tui.run` and pages with `hug.ui` | `hug[tui]` |
 | `hug.store`, `hug.Reference`, `hug.Unique` | `hug[storage]` |
+| `hug_tasks` | `hug[tasks]` |
 | Anything else, such as `hug.get` or `hug.table` | `hug[dev]` |
 | Tools with `hug.MCP`, and `hug.MCPClient` in tests | `hug[mcp]` |
 | `hug.mcp`, and resources, prompts, HTTP or sessions of MCP | `hug[mcp-sdk]` |
@@ -384,6 +432,9 @@ the result are under `return`. `hug.Command` raises ImportError, not
 AttributeError, when hug-cli is missing, so look for a name in `hug.__all__` and
 not with `hasattr`. The complete example in
 `examples/outside_interface` uses public names only.
+
+Run the call inside `hug.running.execution(report, cancelled)` to hear of its progress
+and to say when nobody wants the result any more.
 
 To work with groups, record a function with `group.add("mine", name, function,
 settings)` and read `group.entries("mine")`. Each `hug.Entry` has its function,

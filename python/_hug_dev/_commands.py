@@ -43,7 +43,7 @@ from ._argument import (
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
 from ._lifespan import registered, resources
-from ._local_calls import consent, stated
+from ._local_calls import asking, stated
 from ._registry import UNSET, _check_status
 from ._signatures import _hide_default, shape, signature
 
@@ -2382,13 +2382,19 @@ def _switches(fields, options):
     }
 
 
-def _passthrough_args(args, fields, options, aliases):
-    """Keep recognized switches in the normal binder and quote the remaining words."""
+def _passthrough_args(args, fields, options, aliases, asks=False):
+    """Keep recognized switches in the normal binder and quote the remaining words.
+
+    After the first of those words, --yes speaks to the other program.
+    """
     stop = args.index("--") if "--" in args else len(args)
     switches = _switches(fields, options)
     flags = []
     words = []
     for arg in args[:stop]:
+        if asks and arg == "--yes" and not words:
+            flags.append(arg)
+            continue
         name, equals, value = arg.partition("=")
         if name.startswith(("--", "/")):
             if aliases.get(name, name) in switches:
@@ -2534,7 +2540,13 @@ def _arguments(
     prompted=None,
     defaults=(),
     conversions=None,
+    agreed=None,
 ):
+    """Lower the words for the native binder.
+
+    With a list as agreed, --yes is a switch of its own. It is added there and
+    never reaches the binder.
+    """
     # Apply fallbacks as attached values so environment or prompt text can
     # never become a second option. The native binder validates every value.
     stop = args.index("--") if "--" in args else len(args)
@@ -2542,6 +2554,8 @@ def _arguments(
     supplied = set()
     counters = _counters(options)
     switches = _switches(fields, options) | counters
+    if agreed is not None:
+        switches = switches | {"--yes"}
     # Required prompts and ordered boolean collections take values in the
     # native plan. Preserve every switch and distinguish omission from no.
     answers = {}
@@ -2629,6 +2643,9 @@ def _arguments(
                 if following:
                     message += f" Use {label}=VALUE for text that looks like an option."
                 raise _Usage(message)
+    if agreed is not None and "--yes" in tokens:
+        agreed.append("--yes")
+        tokens = [token for token in tokens if token != "--yes"]
     if syntax_only:
         return tokens + args[stop:]
     for key, kind, choices, default, _, nullable, required in fields:
@@ -3877,13 +3894,9 @@ def _dispatch(
         )
         before_separator = args[: args.index("--") if "--" in args else None]
         agree = stated(entry.function)[1]
-        agreed = bool(agree) and "--yes" in before_separator
+        agreed = [] if agree else None
         if agree and any(field[0] == "yes" for field in plan[3]):
             raise _Usage("yes: --yes is taken to confirm. Use another name.")
-        if agreed:
-            size = len(before_separator)
-            before_separator = [word for word in before_separator if word != "--yes"]
-            args = [*before_separator, *args[size:]]
         show_help = entry.command_help_option and any(
             word in ("--help", "-h") for word in before_separator
         )
@@ -3899,6 +3912,7 @@ def _dispatch(
                 simulated,
                 syntax_only=True,
                 conversions=conversions,
+                agreed=agreed,
             )
             if error := _native.check_display_args(
                 plan, tokens, positionals, show_help
@@ -3921,7 +3935,9 @@ def _dispatch(
             )
             return 0
         if passthrough:
-            args = _passthrough_args(args, plan[3], options, command_aliases)
+            args = _passthrough_args(
+                args, plan[3], options, command_aliases, bool(agree)
+            )
         if entry.deprecated:
             print(f"Warning: command {entry.name!r} is deprecated.", file=sys.stderr)
         if root_plan:
@@ -3985,6 +4001,7 @@ def _dispatch(
             prompted=files.prompted,
             root_flags=root_flags,
             conversions=conversions,
+            agreed=agreed,
         )
         finishers = _finishers(entry)
         silent = False
@@ -4020,11 +4037,9 @@ def _dispatch(
                     else:
                         bridge(prepare())
                 console._context.set(contexts[-1])
-                asking = consent.set(lambda text: agreed or _agree(text, entry.name))
-                try:
+                ask = agree and (lambda text: bool(agreed) or _agree(text, entry.name))
+                with asking(ask or None):
                     value = plan[0](authorization, **kwargs)
-                finally:
-                    consent.reset(asking)
                 if entry.command_result == "status":
                     if type(value) is not bool:
                         raise TypeError("Use result='status' with a boolean result.")

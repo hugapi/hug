@@ -11,7 +11,7 @@ ASGI application. It uses the public names that exist already.
 
 | Gate | Result |
 | --- | --- |
-| API-only install at most 500 KB | 61 KB: hug 42,405 bytes and hug-http 19,152 |
+| API-only install at most 500 KB | 64 KB: hug 43,883 bytes and hug-http 20,033 |
 | No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
 | No change to the public HTTP contract | 241 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
 | Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
@@ -60,10 +60,10 @@ standard input and output. It speaks JSON-RPC itself and needs no SDK.
 | Gate | Result |
 | --- | --- |
 | Several tools on the core | Yes, with the rules, messages and public results of the core |
-| Same answers as hug-dev with the SDK | 52 tool descriptions and 165 recorded calls are equal |
+| Same answers as hug-dev with the SDK | 66 tool descriptions and 169 recorded calls are equal |
 | A real client | The client of the official SDK lists and calls tools, and checks results against the schemas |
 | Same rules as every interface | 88 corpus cases and 7,200 random calls |
-| Size | 53 KB with the core |
+| Size | 57 KB with the core |
 
 The name `hug[mcp]` used to install hug-dev and the SDK. That is `hug[mcp-sdk]` now.
 With hug-dev but no SDK, `hug.MCP` is the one of hug-mcp when that is installed.
@@ -89,7 +89,7 @@ public results of the core.
 | Gate | Result |
 | --- | --- |
 | Terminal support on the core | A form with a rule, a mistake, a correction and a result, in a pseudo-terminal. The terminal is as before when it ends |
-| No other interface | `hug[tui]` installs hug and hug-tui, 83 KB |
+| No other interface | `hug[tui]` installs hug and hug-tui, 85 KB |
 | Existing terminal tests | All pass with hug-dev |
 
 `hug.tui.run` also takes a page. Forms inside a page still need hug-dev, because its
@@ -105,7 +105,7 @@ where hug-dev is installed.
 | --- | --- |
 | Existing store tests pass | Yes with hug-dev. With hug and hug-storage alone 10 of the 11 files pass, and the other one runs `hug` itself |
 | Existing data files open | A file from before the move opens, gives the same records and takes a change |
-| An application with only hug[storage] installs no interface | Yes, 68 KB with the core |
+| An application with only hug[storage] installs no interface | Yes, 70 KB with the core |
 | A CLI or API install does not include it | Yes |
 | Record rules hold for saved data and on every interface | The same checks run before a write |
 
@@ -126,7 +126,7 @@ resources, templates, prompts, completions and mounted applications too.
 
 ## The core
 
-42,405 bytes of at most 50,000. `import hug` takes 0.6 ms on top of bare Python, as
+43,883 bytes of at most 50,000. `import hug` takes 0.6 ms on top of bare Python, as
 before.
 
 ## One owner for each file
@@ -161,18 +161,48 @@ them off. All its findings were real, and each has a test or a recorded answer n
 - `hug check` did not see what a server uses of the SDK beyond the settings of
   `hug.MCP`, nor `tui()` and `ui()` imported by name.
 
+## Progress and work later
+
+`hug.progress` moved to the core, in the public module `hug.running`. hug-cli shows one
+line on a terminal, hug-tui shows it in the form and hug-mcp sends the fraction to a
+client that asked. The words stay on the host, as in hug-dev. hug-http has no place for
+it and ignores it. Another interface uses `hug.running` in the same way.
+
+hug-tasks follows hug-storage now. `hug[tasks]` installs hug and hug-tasks, without an
+interface. `python -m hug_tasks` runs and lists the work. Async functions, plans, named
+services and `@hug.task` still need `hug[dev]`, where all earlier tests pass. A task
+with `confirm=` is queued from the command line only with `--yes`.
+
+A difference: the worker of hug-dev accepts `True` for a whole number in a queued call.
+The worker on the core refuses it.
+
+## Found before the second review
+
+The second review ended early and left no report, but its scripts ran. They showed five
+faults in what the first review had not seen. Each has a test.
+
+- In hug-dev, `--note --yes x` without a value for `--note` counted as agreement and
+  gave `x` to `--note`. So did a `--yes` among the words for another program. `--yes`
+  is an option like any other now, before those words only.
+- In hug-dev, agreement to one command or tool also answered for another function with
+  `confirm=` that it called through an interface. One call takes the agreement.
+- `@hug.ui(provide=)` ran a function with `confirm=` without asking. It is refused at
+  the start, as it was without `provide=`.
+- hug-mcp published every text of `MCP.Error`, also of a subclass or with several
+  lines. It publishes one line that was written for the client, as hug-dev does.
+- `hug.wsgi` accepted header names with a space, a colon or a letter outside ASCII.
+
 ## Still open
 
 - Case-insensitive `hug.Unique` records the Unicode version of Python. After an
   upgrade of Python, such as 3.12 to 3.14, the collection does not open and asks for
   a migration. This is older than the stage.
 - Meanings that the core was to own and does not yet: headings, tables and images,
-  progress, supplied values and files.
+  supplied values and files.
 - The runner of hug-dev asks for a confirmation before hug.require is checked. hug-cli
   asks after it.
 - The explorer, the desktop app and Flutter refuse a function with confirm=, because
   they do not ask yet.
-- hug.tasks does not follow the pattern of hug-storage yet. It needs hug-dev.
 - Records as input, and `hug.auth` without hug-dev.
 - A type checker sees the methods of hug-dev. With hug-http alone they are Any.
 - hug-dev keeps its own copy of the ASGI rules and of the public form of results.
@@ -180,5 +210,5 @@ them off. All its findings were real, and each has a test or a recorded answer n
 ## Not tested
 
 Windows, macOS, ARM, Python 3.13, the changed CI workflows, and hug-http under load
-or behind a proxy. A screen reader or another terminal than xterm. The changes after the first review
-are not reviewed yet.
+or behind a proxy. A screen reader or another terminal than xterm. The changes after
+the first review are not reviewed yet.

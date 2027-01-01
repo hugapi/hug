@@ -20,6 +20,10 @@ ANSWERS = Path(__file__).with_name("mcp_answers.json")
 app = hug.MCP("shop", instructions="Be kind.", version="3")
 
 
+class Kind(hug.MCP.Error):
+    """An error of the application that only happens to be public."""
+
+
 @dataclass
 class Item:
     sku: str
@@ -177,6 +181,10 @@ CALLS = [
     *result("refusal", str, PermissionError("private")),
     *result("busy", str, hug.Busy()),
     *result("public", str, hug.MCP.Error("Public.")),
+    *result("public_lines", str, hug.MCP.Error("One.\nprivate")),
+    *result("public_more", str, hug.MCP.Error("One.", "private")),
+    *result("public_empty", str, hug.MCP.Error()),
+    *result("public_kind", str, Kind("private")),
     *result("busy_reason", str, hug.Busy("private")),
     *result("too_late", str, hug.MCP.InvalidArguments("private")),
     *result("time_aware", time, time(3, tzinfo=UTC)),

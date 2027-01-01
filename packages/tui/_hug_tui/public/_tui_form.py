@@ -6,8 +6,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from threading import get_ident
 
 import hug
-from hug._progress import execution
 from hug._public import publisher
+from hug.running import execution
 
 
 class Form:

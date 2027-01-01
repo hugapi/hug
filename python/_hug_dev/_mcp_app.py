@@ -11,7 +11,7 @@ from typing import Any
 from hug._group import _checks
 
 from . import _mcp_uri
-from ._local_calls import consent, stated
+from ._local_calls import asking, stated
 
 _LEVELS = (
     "debug",
@@ -323,11 +323,8 @@ def _asking(name, text, plan, schema, convert):
     handler = plan[0]
 
     def call(*args, **kwargs):
-        asking = consent.set(lambda _: True)
-        try:
+        with asking(lambda _: True):
             return handler(*args, **kwargs)
-        finally:
-            consent.reset(asking)
 
     call.__dict__.update(getattr(handler, "__dict__", {}))
     return (call, *plan[1:]), schema, agreed

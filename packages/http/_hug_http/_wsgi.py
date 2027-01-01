@@ -103,7 +103,11 @@ class Application:
         ]
         if media := environ.get("CONTENT_TYPE"):
             headers.append(("content-type", media))
-        if not all(re.fullmatch(r"[\t -~]*", value) for _, value in headers):
+        if not all(
+            re.fullmatch("[!#$%&'*+.^`|~0-9a-z-]+", name)
+            and re.fullmatch(r"[\t -~]*", value)
+            for name, value in headers
+        ):
             return _plain(400)
         return self._ready.answer(method, target, headers, body)
 

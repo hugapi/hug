@@ -11,8 +11,9 @@ from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 
-from hug.extensions import implicit_functions, load_application, project_plan
+import hug
 
+from ._calls import implicit_functions, load_application, project_plan
 from .control import dashboard_command, follow_service, format_progress
 from .queue import Future, Queue, _validate_follow
 from .queue import task as declare
@@ -28,7 +29,7 @@ def project(path):
         if (
             callable(fn)
             and getattr(fn, "__module__", None) == module.__name__
-            and hasattr(fn, "__hug_task__")
+            and hasattr(fn, "__queue_task__")
         ):
             queue.register(fn)
     if not queue.functions:
@@ -37,12 +38,35 @@ def project(path):
     return queue
 
 
+def _agreed(functions, yes):
+    """Ask the person here, before anything is queued. Nobody is there later."""
+    texts, seen = [], set()
+    while functions:
+        fn = functions.pop()
+        if fn is None or fn in seen:
+            continue
+        seen.add(fn)
+        functions.extend(getattr(fn, "__queue_parents__", ()))
+        texts.append(vars(fn).get("__hug_action__", ("", ""))[1])
+    for text in filter(None, texts):
+        if yes:
+            continue
+        if not sys.stdin.isatty():
+            raise ValueError(f"{text} Add --yes to confirm.")
+        print(f"{text} Continue? [y/N] ", end="", file=sys.stderr, flush=True)
+        if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+            raise ValueError("Stopped. Nothing was queued.")
+
+
 def task(args):
     parser = argparse.ArgumentParser(prog="hug task")
     parser.add_argument("function")
     parser.add_argument("inputs", nargs="*")
     parser.add_argument("--enqueue", action="store_true")
     parser.add_argument("--key")
+    parser.add_argument(
+        "--yes", action="store_true", help="Agree to a task that asks first"
+    )
     options = parser.parse_args(args)
     path, _, name = options.function.rpartition(":")
     if name.startswith("@"):
@@ -50,11 +74,13 @@ def task(args):
             raise ValueError("Project plans use app.py and their declared arguments")
         plan = project_plan("task", name[1:])
         queue = project(".")
+        _agreed([queue.functions.get(call.function) for call in plan], options.yes)
         future = queue.submit_plan(plan, idempotency_key=options.key)
     else:
         queue = project(path or ".")
         if name not in queue.functions:
             raise ValueError("Choose a task in app.py or specify FILE.py:NAME")
+        _agreed([queue.functions[name]], options.yes)
         future = queue.submit_inputs(
             queue.functions[name], options.inputs, idempotency_key=options.key
         )
@@ -93,8 +119,7 @@ def _options(parser, args):
 
 
 def _service(options):
-    import hug
-
+    use = hug.use  # Without hug-dev this says what to install.
     headers = None
     if options.authorization_stdin:
         if sys.stdin.isatty():
@@ -112,7 +137,7 @@ def _service(options):
     # config edits must not redirect a retained header or change the job store.
     @cache
     def connect():
-        return hug.use(options.service, headers=headers)
+        return use(options.service, headers=headers)
 
     return connect
 
@@ -187,9 +212,7 @@ def worker(args):
             )
         job = _remote_job(options.job)
         if options.socket is not None:
-            from hug.use import Socket
-
-            claimed = Socket(options.socket.resolve()).run_job(job)
+            claimed = hug.use.Socket(options.socket.resolve()).run_job(job)
         else:
             claimed = _operation(_service(options), "run_job")(job)
         if type(claimed) is not bool:

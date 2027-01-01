@@ -33,7 +33,7 @@ _CORE = {
     "local": "_local",
     "not_before": "_rules",
     "prepare": "_describe",
-    "progress": "_progress",
+    "progress": "running",
     "require": "_rules",
     "required_if": "_rules",
     "requires_positive": "_rules",
@@ -101,7 +101,6 @@ if TYPE_CHECKING:
     from ._group import Group as Group
     from ._local import local as local
     from ._page import Page as Page
-    from ._progress import progress as progress
     from ._rules import Duration as Duration
     from ._rules import Email as Email
     from ._rules import Length as Length
@@ -113,6 +112,7 @@ if TYPE_CHECKING:
     from ._rules import require as require
     from ._rules import required_if as required_if
     from ._rules import requires_positive as requires_positive
+    from .running import progress as progress
 
 
 def _match(version):
