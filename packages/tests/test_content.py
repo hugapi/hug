@@ -3,12 +3,13 @@
 import asyncio
 import io
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from importlib.util import find_spec
 
 import hug
 
 
+@hug.ensure(lambda result: result == "Orders")
 def read():
     return hug.heading("Orders")
 
@@ -60,7 +61,13 @@ class Content(unittest.TestCase):
         app = hug.Group()
         calls = []
 
+        @app.get("/withheld")
+        @hug.ensure(lambda result: result == hug.heading("Orders"))
+        def withheld():
+            return hug.heading("Orders")
+
         @app.get("/content")
+        @hug.ensure(lambda result: result == "Café <b>")
         def content():
             calls.append("content")
             return hug.heading("Café <b>")
@@ -99,6 +106,8 @@ class Content(unittest.TestCase):
         self.assertEqual(media("/content")["text/plain"]["schema"], {"type": "string"})
         self.assertEqual(set(media("/typed")), {"application/json"})
         with hug.TestClient(app) as client:
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(client.get("/withheld").status_code, 500)
             refused = client.get("/denied")
             self.assertEqual(refused.status_code, 403)
             self.assertNotIn(b"Private", refused.content)

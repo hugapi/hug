@@ -436,7 +436,14 @@ def _plan(function, provide, stream=False):
     if stream:
         from collections.abc import AsyncIterator
 
+        from ._check import _defaults, _sound
         from ._json_schema import result as schema
+        from ._public import publisher
+
+        if guarantees:
+            raise ValueError("A stream has no single result for hug.ensure.")
+        for name, value in (_defaults(function) | defaults).items():
+            _sound(items[name], value)
 
         hint = hints.get("return")
         item = item_type(hint)
@@ -445,6 +452,10 @@ def _plan(function, provide, stream=False):
         event = get_origin(item) is ServerSentEvent
         if event:
             (item,) = get_args(item)
+        if item is ServerSentEvent or event and item is bytes:
+            raise TypeError("Declare ServerSentEvent[T] with a JSON data type.")
+        if item is not bytes:
+            publisher(item)
         result = {
             "kind": "stream",
             "event": event,

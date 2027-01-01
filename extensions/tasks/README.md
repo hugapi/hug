@@ -25,7 +25,10 @@ Run `hug task double 21` or enqueue with `hug task double 21 --enqueue`.
 Run `hug worker . --once` in another process. Omit --once for a foreground
 poller. Use `hug tasks --ui`, `hug tasks logs ID` and `hug tasks cancel ID`.
 A task with `@hug.action(..., confirm=)` asks the person who runs `hug task`, or
-takes `--yes`. `Queue.submit` is a call of the program and does not ask.
+takes the complete `--yes` flag. This also applies to tasks wrapped by `hug.local`.
+`Queue.submit` is a call of the program and does not ask. Supply record inputs
+as nested dictionaries to `Queue.submit`. Use ISO text for datetimes, including
+a UTC offset when needed. The core-only queue refuses file inputs before enqueueing.
 Use one private trusted directory per principal. The SQLite database includes
 plaintext JSON arguments, checkpoints and results. Never serve the directory.
 

@@ -36,14 +36,20 @@ def groups(inputs):
     return found
 
 
-def flatten(inputs, values, source="body"):
+def flatten(inputs, values, source="body", *, strict=False):
     """Give the fields of each record their whole name. An object is always needed.
 
     Without one, nothing else about the values is known to be right, so only that
     is reported.
     """
     missing, flat, errors = groups(inputs), {}, []
-    pending = sorted(values.items())
+
+    def keys(data):
+        if strict and any(type(key) is not str or "." in key for key in data):
+            raise ValueError("Use nested objects for records.")
+        return sorted(data)
+
+    pending = [(k, values[k]) for k in keys(values)]
     while pending:
         name, value = pending.pop()
         if name not in missing:
@@ -51,7 +57,7 @@ def flatten(inputs, values, source="body"):
             continue
         del missing[name]
         if type(value) is dict:
-            pending += ((f"{name}.{key}", value[key]) for key in sorted(value))
+            pending += ((f"{name}.{key}", value[key]) for key in keys(value))
         else:
             errors.append(
                 issue_of(source, name, "invalid_record", "Expected an object.")

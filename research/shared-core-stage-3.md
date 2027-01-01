@@ -11,7 +11,7 @@ ASGI application. It uses the public names that exist already.
 
 | Gate | Result |
 | --- | --- |
-| API-only install at most 500 KB | 70,104 bytes including hug (49,431) and hug-http (20,673) |
+| API-only install at most 500 KB | 70,489 bytes including hug (49,816) and hug-http (20,673) |
 | No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
 | HTTP contract after the approved text fallback | 340 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
 | Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
@@ -126,12 +126,12 @@ resources, templates, prompts, completions and mounted applications too.
 
 ## The core
 
-49,431 bytes of at most 50,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
+49,816 bytes of at most 50,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
 
 The Stage 1 benchmark on the final declaration wheels, 30 samples per case on CPython 3.12,
-gave median isort startup of 16.7 ms for help, 14.9 ms for version, 15.3 ms for an
-unknown option and 15.4 ms for a bad value. The gate is 18 ms median. Sorting stdin
-took 96.8 ms and checking a file took 97.6 ms.
+gave median isort startup of 16.9 ms for help, 15.7 ms for version, 15.4 ms for an
+unknown option and 15.1 ms for a bad value. The gate is 18 ms median. Sorting stdin
+took 98.2 ms and checking a file took 98.2 ms.
 
 ## One owner for each file
 
@@ -250,13 +250,34 @@ do not acquire request resources, read arbitrary files or start HTTP streams.
 The core now groups local calls with binding and pages with the other result
 types. CLI enum defaults moved to the worker that consumes them. The declarations
 fit in the 50,000-byte limit. With the core installed alone, all 39 core tests
-passed and the checked local call took 2.74 µs. Both type checkers passed the
+passed and the checked local call took 2.71 µs. Both type checkers passed the
 typed example. The task wheel and source archive passed the extension boundary
 check and the task-only environment contained just hug and hug-tasks.
 The 469 test files passed after rerunning portability with the updated Git file
 list and the Ctrl+C timeout in isolation. All 17 task test files passed with
 their environment-specific skips. Rust tests, Clippy, formatting, wheel checks,
 the example checker and the three installed Python package suites passed.
+
+## Review of the final declarations
+
+The reviewer rechecked the earlier fixes and found four more blockers on
+`b627c6d63`. Each now has an installed regression test.
+
+- The task command checks wrapped functions and parent tasks before enqueueing.
+  Only the full `--yes` flag counts. The tests check both decorator orders and
+  that refusals leave the queue empty.
+- Stream descriptions check input defaults, JSON item types, event data and
+  unsupported guarantees without reading a stream. Invocation providers refuse
+  variadic arguments and replaced signatures.
+- A top-level content fallback gives `hug.ensure` its public text. A Python
+  caller still receives the original object after the check passes.
+- Tasks with only the core accept ISO timestamps with offsets and use
+  `Prepared.flatten` for nested JSON records. Dotted aliases, missing objects,
+  extra fields and file markers are refused. The full adapter now constructs
+  nested records instead of putting the entire dictionary in the first field.
+
+The full form host requires a single File marker. The core keeps that same
+restriction, including for inline help strings.
 
 ## Still open
 
@@ -275,5 +296,5 @@ the example checker and the three installed Python package suites passed.
 ## Not tested
 
 Windows, macOS, ARM, Python 3.13, the changed CI workflows, and hug-http under load
-or behind a proxy. A screen reader or another terminal than xterm. The changes after
-the first review are not reviewed yet.
+or behind a proxy. A screen reader or another terminal than xterm. The latest fixes have not
+received independent sign-off.

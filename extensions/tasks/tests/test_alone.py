@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import CancelledError
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from importlib.util import find_spec
 from pathlib import Path
@@ -30,6 +31,18 @@ def double(number: int) -> int:
 @task()
 @hug.action("delete", confirm="Delete it for good.")
 def drop(number: int) -> int:
+    return number
+
+@task()
+@hug.local
+@hug.action("delete", confirm="Delete locally?")
+def local_drop(number: int) -> int:
+    return number
+
+@task()
+@hug.action("delete", confirm="Delete outside?")
+@hug.local
+def outer_drop(number: int) -> int:
     return number
 """
 
@@ -142,6 +155,58 @@ class Alone(unittest.TestCase):
             stdin=subprocess.DEVNULL,
             **given,
         )
+
+    def test_confirmation_cannot_be_abbreviated_or_hidden(self):
+        (self.root / "app.py").write_text(APP, "utf-8")
+        for name in ("drop", "local_drop", "outer_drop"):
+            for extra in ([], ["--y"], ["--ye"], ["--enqueue"]):
+                done = self.command("task", name, "1", *extra)
+                self.assertNotEqual(done.returncode, 0, done)
+                self.assertIn("--yes", done.stderr)
+        self.assertEqual(json.loads(self.command("tasks").stdout), [])
+        for name in ("local_drop", "outer_drop"):
+            done = self.command("task", name, "1", "--yes")
+            self.assertEqual((done.returncode, done.stdout), (0, "1\n"), done)
+
+    def test_offsets_and_record_inputs(self):
+        @dataclass
+        class Item:
+            sku: str
+
+        @dataclass
+        class Order:
+            item: Item
+            count: int = 1
+
+        @task()
+        def deliver(order: Order, when: datetime) -> str:
+            return f"{order.item.sku} {order.count} {when.isoformat()}"
+
+        stamp = "2027-01-01T09:30Z"
+        record = {"item": {"sku": "tea"}}
+        self.assertEqual(
+            self.run_all(deliver, record, stamp).result(),
+            "tea 1 2027-01-01T09:30:00+00:00",
+        )
+        if ALONE:
+            for bad in (
+                record | {"item.sku": "other"},
+                record | {"extra": 1},
+                {},
+                {"item": "tea"},
+            ):
+                self.assertEqual(self.run_all(deliver, bad, stamp).status(), "failed")
+            with self.assertRaisesRegex(ValueError, "records"):
+                self.queue.submit_inputs(deliver, ["tea", stamp])
+
+    @unittest.skipUnless(ALONE, "core-only task planning")
+    def test_file_is_refused_before_enqueue(self):
+        @task()
+        def upload(data: Annotated[bytes, hug.File(max_bytes=4)]) -> int:
+            return len(data)
+
+        with self.assertRaisesRegex(ValueError, "JSON"):
+            self.queue.submit(upload, "file")
 
     def test_the_command_line(self):
         (self.root / "app.py").write_text(APP, "utf-8")

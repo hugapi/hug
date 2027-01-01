@@ -14,13 +14,13 @@ import hug
 try:
     from hug.extensions import (
         before_effect,
-        bind_inputs,
         implicit_functions,
         invoke,
         load_application,
         project_plan,
         validate_call,
     )
+    from hug.extensions import bind_inputs as _bind_inputs
 except ModuleNotFoundError as error:
     if error.name != "hug.extensions":
         raise
@@ -31,7 +31,10 @@ except ModuleNotFoundError as error:
     def _prepare(function):
         found = _prepared.get(function)
         if found is None:
-            found = _prepared[function] = hug.prepare(function)
+            found = hug.prepare(function)
+            if any(found.markers.values()):
+                raise TypeError("A queued task needs inputs that can travel as JSON.")
+            _prepared[function] = found
         return found
 
     def before_effect(observe):
@@ -50,7 +53,12 @@ except ModuleNotFoundError as error:
 
     def bind_inputs(function, values):
         """Words from a command line, by position."""
-        return (), _bind(function, values, {})
+        given = _bind(function, values, {})
+        if any(
+            "." in item["name"] for item in _prepare(function).description["inputs"]
+        ):
+            raise TypeError("Submit records as objects with Queue.submit().")
+        return (), given
 
     def invoke(function, /, *args, **kwargs):
         """Check the values that the queue kept, run the function, check its result."""
@@ -58,10 +66,13 @@ except ModuleNotFoundError as error:
         given = _bind(function, args, kwargs)
         # A command line gave words, and JSON has no other form for a date.
         kinds = {item["name"]: item["kind"] for item in prepared.description["inputs"]}
+        given = prepared.flatten(given)
         words = {
             name: value
             for name, value in given.items()
-            if type(value) is str and kinds[name] not in ("str", "date", "time")
+            if "." not in name
+            and type(value) is str
+            and kinds[name] not in ("str", "date", "time", "datetime")
         }
         others = {name: value for name, value in given.items() if name not in words}
         checked, problems = prepared.examine(words, "text")
@@ -91,6 +102,26 @@ except ModuleNotFoundError as error:
         raise ValueError(
             'Project plans need hug-dev. Install it with: pip install "hug[dev]"'
         )
+
+else:
+
+    def bind_inputs(function, values):
+        args, kwargs = _bind_inputs(function, values)
+        # hug.local preserves Python values. Read CLI words at the adapter boundary.
+        if hasattr(function, "__hug_local__") and not hasattr(
+            function, "__hug_local_binding__"
+        ):
+            from inspect import signature
+
+            plan = hug.prepare(function)
+            given = signature(function).bind(*args, **kwargs).arguments
+            if any("." in item["name"] for item in plan.description["inputs"]):
+                raise TypeError("Submit records as objects with Queue.submit().")
+            checked, problems = plan.examine(given, "text")
+            if problems:
+                raise TypeError(next(iter(problems.values())))
+            return (), checked
+        return args, kwargs
 
 
 def in_context(function):

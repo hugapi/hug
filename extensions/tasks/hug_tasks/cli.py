@@ -47,6 +47,7 @@ def _agreed(functions, yes):
             continue
         seen.add(fn)
         functions.extend(getattr(fn, "__queue_parents__", ()))
+        functions.append(getattr(fn, "__wrapped__", None))
         texts.append(vars(fn).get("__hug_action__", ("", ""))[1])
     for text in filter(None, texts):
         if yes:
@@ -59,7 +60,7 @@ def _agreed(functions, yes):
 
 
 def task(args):
-    parser = argparse.ArgumentParser(prog="hug task")
+    parser = argparse.ArgumentParser(prog="hug task", allow_abbrev=False)
     parser.add_argument("function")
     parser.add_argument("inputs", nargs="*")
     parser.add_argument("--enqueue", action="store_true")

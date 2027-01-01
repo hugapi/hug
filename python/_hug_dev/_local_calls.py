@@ -223,6 +223,19 @@ def _convert_argument(
 
     def convert(item, issues, key):
         try:
+            if _strict.get() and type(item) is dict:
+                from hug._inputs import record_type
+
+                if record_type(hint):
+                    from hug import prepare
+
+                    def take(record: hint):  # type: ignore[valid-type]
+                        return record
+
+                    plan = prepare(take)
+                    if any(plan.markers.values()):
+                        raise TypeError("Unsupported task record field.")
+                    return plan.call(plan.flatten({"record": item}), "json")
             return _convert(hint, item, context, cache, local=True)
         except UnsupportedSchema:
             raise

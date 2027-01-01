@@ -113,7 +113,8 @@ def plain(function, *, stream=False):
 def _supplier(function):
     if (
         type(function) is not _FUNCTION
-        or function.__code__.co_flags & _DEFERRED
+        or function.__code__.co_flags & (_DEFERRED | 0x0C)
+        or "__signature__" in vars(function)
         or names(function)
         or "__wrapped__" in vars(function)
         or any(
@@ -651,6 +652,16 @@ class Prepared:
                 values[record.name] = record.kind(**given)
         return values
 
+    def flatten(self, values: "dict[str, Any]") -> "dict[str, Any]":
+        """Bind nested JSON objects to field names without accepting dotted aliases."""
+        from ._wire import flatten
+
+        names = {item["name"] for item in self._items}
+        given, errors = flatten(names, values, strict=True)
+        if errors or given.keys() - names:
+            raise InputError("", "Expected declared inputs and record objects.")
+        return given
+
     def examine(
         self, values: "dict[str, Any]", source: "_Source"
     ) -> "tuple[dict[str, Any], dict[str, str]]":
@@ -759,7 +770,12 @@ class Prepared:
             if self._whole:
                 result = value  # A whole number becomes the float it stands for.
         if self._ensure:
-            guarantee(self._ensure, result, self._effective(checked))
+            public = result
+            if self._result is None:
+                from ._meaning import plain
+
+                public = plain(result)
+            guarantee(self._ensure, public, self._effective(checked))
         return result
 
 

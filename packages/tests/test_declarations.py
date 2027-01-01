@@ -3,6 +3,7 @@
 import json
 import unittest
 from collections.abc import AsyncIterator, Iterator
+from enum import Enum
 from importlib.util import find_spec
 from typing import Annotated
 
@@ -74,7 +75,13 @@ class Declarations(unittest.TestCase):
         async def later():
             self.fail()
 
-        for provider in (startup, later, lambda request: None):
+        for provider in (
+            startup,
+            later,
+            lambda request: None,
+            lambda *args: None,
+            lambda **kwargs: None,
+        ):
             with self.assertRaises(TypeError):
                 hug.prepare(read, provide={"_actor": provider})
 
@@ -83,6 +90,39 @@ class Declarations(unittest.TestCase):
 
         with self.assertRaises(PermissionError):
             hug.prepare(read, provide={"_actor": actor}).call({})
+
+    def test_invalid_streams_are_refused_without_reading(self):
+        class Numeric(Enum):
+            ONE = 1
+
+        for item in (
+            hug.ServerSentEvent,
+            hug.ServerSentEvent[bytes],
+            object,
+            Numeric,
+            Annotated[int, object()],
+        ):
+
+            def bad() -> Iterator[item]:
+                self.fail()
+                yield None
+
+            with self.subTest(item=item), self.assertRaises(TypeError):
+                hug.describe(bad)
+
+        def bounded(n: Annotated[int, hug.Range(ge=1)] = 0) -> Iterator[int]:
+            yield n
+
+        def number(n: float = float("nan")) -> Iterator[float]:
+            yield n
+
+        @hug.ensure(lambda result: True)
+        def promised() -> Iterator[int]:
+            yield 1
+
+        for function in (bounded, number, promised):
+            with self.subTest(function=function), self.assertRaises(ValueError):
+                hug.describe(function)
 
     def test_stream(self):
         def events(n: int) -> Iterator[hug.ServerSentEvent[str]]:
