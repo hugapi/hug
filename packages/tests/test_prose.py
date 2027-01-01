@@ -9,7 +9,7 @@ import unittest
 from dataclasses import dataclass, field
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 from unittest.mock import Mock
 
 import hug
@@ -366,12 +366,25 @@ class Prose(unittest.TestCase):
         def bill() -> Annotated[Money, "Price."]:
             return Money(35)
 
-        success = app.openapi()["paths"]["/bill"]["get"]["responses"]["200"]
-        self.assertIn("text/plain", success["content"])
-        self.assertEqual(success["description"], "Price.")
+        @app.get("/total")
+        def total() -> Annotated[Any, "Current total."]:
+            return Money(35)
+
+        @app.get("/nested")
+        def nested() -> Annotated[Any, "Several amounts."]:
+            return [Money(35)]
+
+        paths = app.openapi()["paths"]
+        plain = {"Accept": "text/plain"}
         with hug.TestClient(app) as client:
-            reply = client.get("/bill", headers={"Accept": "text/plain"})
-            self.assertEqual(reply.content, b"35 cents")
+            for path, text in (("/bill", "Price."), ("/total", "Current total.")):
+                success = paths[path]["get"]["responses"]["200"]
+                self.assertIn("text/plain", success["content"])
+                self.assertEqual(success["description"], text)
+                reply = client.get(path, headers=plain)
+                self.assertEqual(reply.content, b"35 cents")
+            self.assertEqual(client.get("/nested", headers=plain).status_code, 406)
+            self.assertEqual(client.get("/nested").json(), [{"cents": 35}])
 
     @unittest.skipIf(hug._dev is None, "needs registered HTTP selection")
     def test_documented_defaults_and_selected_items(self):

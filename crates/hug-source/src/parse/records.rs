@@ -386,7 +386,7 @@ fn describe(
             *budget = budget.checked_sub(cost(item, name))?;
             parameter(
                 name,
-                Some(ty),
+                Some(&a.annotation),
                 None,
                 "keyword_only",
                 aliases,
