@@ -145,7 +145,9 @@ def inputs(commit):
 
     hug = metadata("pyproject.toml")["project"]
     editor = metadata("designer/pyproject.toml")["project"]
-    if editor["dependencies"] != ["hug==" + hug["version"]]:
+    if hug["name"] not in {"hug", "hug-dev"} or editor["dependencies"] != [
+        f"{hug['name']}=={hug['version']}"
+    ]:
         raise ValueError("Review the exact hug version required by this editor.")
     if (
         paths["LICENSE"] != paths["designer/LICENSE"]
