@@ -107,6 +107,8 @@ absent without it.
   default works. hug-cli alone runs both.
 - A managed call does not check a plain `float` result, so it can return infinity
   or NaN. `hug.local`, commands, HTTP and MCP refuse both.
+- A blank number in a form means the default when that default is infinite, because
+  the form cannot show it. Any other blank number is refused.
 - The TUI explorer and the desktop app still ask for a finite number.
 - `abbreviate=` of one command stops working in `group.main` when another command
   needs the runner of hug-dev. This is older than the stage.
@@ -176,6 +178,19 @@ A third review did not sign off either. These are fixed and have a test:
   forget a name that `except ... as` or `match` took.
 
 Then the maintainer decided that a float input accepts infinity and not NaN.
+
+A fourth review, of those fixes and that rule, did not sign off. It confirmed
+that no handler gets the text "inf", on any interface. Fixed, each with a test:
+
+- NaN as a *default* had begun to work with the rule about infinity. It is refused
+  everywhere, by the core too.
+- A guarded function could run alone through `hug.local(function)` or
+  `CLI(commands=[function])`. Both see the mark now, also through other wrappers.
+- hug-cli and `hug.local` did not hold a default to its own Range, Length or
+  choices, as hug-dev does. They do now, so each interface on the core will.
+- MCP blamed the tool, not the argument, for "inf" and "nan" as text.
+- `--x -inf` needed an equals sign, `Decimal("1e400")` became infinity, and
+  `hug check` mixed the names of `match` cases.
 
 ## Reproduce
 

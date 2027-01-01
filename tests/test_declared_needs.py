@@ -124,6 +124,25 @@ class DeclaredNeeds(unittest.TestCase):
                 [],
             ),
             ("import hug\nmatch {}:\n    case hug:\n        hug.get('k')\n", []),
+            # One case does not take a name from the next, only from what follows.
+            (
+                (
+                    "import hug\nmatch {}:\n    case hug: hug.get('k')\n"
+                    "    case _: hug.get('/a')\nhug.Command(print)\n"
+                ),
+                [("dev", 4)],
+            ),
+            (
+                "import hug\nmatch {}:\n    case hug.Page() as hug: hug.Command\n",
+                [("dev", 3)],
+            ),
+            (
+                (
+                    "import hug\nmatch {}:\n    case 1: g = hug.Group()\n"
+                    "    case _: pass\ng.get('/a')\n"
+                ),
+                [("dev", 5)],
+            ),
             ("import hug\n(g := hug.Group()).get('/a')\ng.cli\n", [("dev", 2)]),
             # Something else took the name.
             ("import hug\nimport other as hug\nhug.Command(print)\n", []),

@@ -115,10 +115,13 @@ def _float(value):
         raise ValueError("Use a smaller number.") from None
     if result != result:  # noqa: PLR0124 - NaN
         raise ValueError("Use a number.")
-    if isinstance(value, str) and result - result != 0:
-        from hug._check import _number
+    if result - result != 0:
+        if isinstance(value, str):
+            from hug._check import _number
 
-        return _number(value.strip())
+            return _number(value.strip())
+        if value != result:  # Such as Decimal("1e400").
+            raise ValueError("Use a smaller number.")
     return result
 
 

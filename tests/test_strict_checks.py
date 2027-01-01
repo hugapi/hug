@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
+from decimal import Decimal
 from importlib.util import find_spec
 from math import inf, nan
 from pathlib import Path
@@ -239,6 +240,31 @@ class StrictChecks(unittest.TestCase):
                 self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
                 self.assertNotIn("Traceback", done.stderr)
 
+    def test_a_wrapper_of_a_guarded_function(self):
+        def no():
+            raise PermissionError
+
+        for guard in ({"requires": no}, {"callback": no}):
+            for early in (True, False):
+                for wrap in (hug.local, hug.managed(), lambda f: f):
+
+                    def secret() -> str:
+                        self.fail("called without the policy of its group")
+
+                    shown = wrap(secret) if early else None
+                    hug.Group(**guard).add("other", "s", secret)
+                    try:
+                        shown = shown or wrap(secret)
+                    except TypeError as refused:  # The core sees a callback.
+                        self.assertIn("the core cannot enforce", str(refused))
+                        continue
+                    with self.subTest(guard=guard, early=early, wrap=wrap):
+                        self.assertEqual(hug.CliRunner(shown).invoke([]).exit_code, 2)
+                        with self.assertRaisesRegex(ValueError, "original group"):
+                            hug.CLI(commands=[shown])
+                        with self.assertRaises((TypeError, ValueError)):
+                            offer(shown)
+
     def test_what_has_no_room_for_a_mark(self):
         class Slotted:
             __slots__ = ()
@@ -426,10 +452,89 @@ class Infinity(unittest.TestCase):
         def right(value: Size = inf) -> None:
             print(value)
 
+        # The core says so too, for every interface that is built on it.
+        for make in (lambda f: hug.local(f)(), hug.Command):
+            with self.assertRaisesRegex(ValueError, "value: Invalid default"):
+                make(wrong)
         refused = hug.test.invoke(wrong)
         self.assertEqual(refused.exit_code, 2, refused)
         self.assertIn("value: default is outside its limits", refused.stderr)
         self.assertEqual(hug.test.invoke(right).stdout, "inf\n")
+
+    def test_no_default_is_nan(self):
+        def wait(timeout: float = nan) -> None:
+            self.fail("called with NaN")
+
+        def clamped(
+            timeout: Annotated[float, hug.Option(clamp=(0, 10))] = nan,
+        ) -> None:
+            self.fail("called with NaN")
+
+        for make in (lambda f: hug.local(f)(), hug.prepare, hug.Command):
+            with self.assertRaisesRegex(ValueError, "timeout: NaN cannot be"):
+                make(wait)
+        group = hug.Group()
+        group.cli("given", defaults={"timeout": nan})(lambda timeout: None)
+        for app, words in ((wait, []), (clamped, []), (group, ["given"])):
+            result = hug.CliRunner(app).invoke(words)
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("timeout:", result.stderr)
+            self.assertIn("default", result.stderr)
+        group = hug.Group()
+        group.get("/wait")(wait)
+        with self.assertRaisesRegex(ValueError, "NaN"), hug.TestClient(group):
+            pass
+
+    def test_a_negative_word_after_an_option(self):
+        def span(low: float, *, high: float) -> str:
+            return repr((low, high))
+
+        def quiet(
+            *, x: float = 0.0, i: Annotated[bool, hug.Option("-i")] = False
+        ) -> str:
+            return repr((x, i))
+
+        for panel in ({}, {"panel": "Work"}):
+            group = hug.Group()
+            group.cli("span", **panel)(span)
+            result = hug.CliRunner(group).invoke(
+                ["span", "-inf", "--high", "-Infinity"]
+            )
+            self.assertEqual(result.stdout.strip(), "(-inf, -inf)", result)
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(group.main(["span", "-inf", "--high", "-Infinity"]), 0)
+            self.assertEqual(out.getvalue().strip(), "(-inf, -inf)")
+        group = hug.Group()
+        group.cli("quiet")(quiet)
+        self.assertEqual(run(group, "quiet", "--x", "-inf"), 2)  # -i is taken.
+        self.assertEqual(
+            hug.CliRunner(group).invoke(["quiet", "--x", "-inf"]).exit_code, 2
+        )
+
+    def test_a_large_decimal_is_not_infinity(self):
+        with self.assertRaises(ValueError):
+            hug.types.float_number(Decimal("1e400"))
+        self.assertEqual(hug.types.float_number(Decimal("-Infinity")), -inf)
+
+    @unittest.skipUnless(find_spec("mcp"), "needs hug[mcp]")
+    def test_mcp_blames_the_argument(self):
+        def wait(timeout: float = 1.0, parts: list[float] | None = None) -> str:
+            self.fail("called")
+
+        async def refuse():
+            for strict in (False, True):
+                app = hug.MCP("tools", strict_input_validation=strict)
+                app.tool()(wait)
+                async with hug.MCPClient(app) as client:
+                    for given in (
+                        *({"timeout": w} for w in ("inf", "-inf", "nan", "1e400")),
+                        {"parts": ["1", "inf"]},
+                    ):
+                        with self.assertRaises(Exception) as caught:
+                            await client.call_tool("wait", given)
+                        self.assertNotIn("Tool failed", str(caught.exception))
+
+        asyncio.run(refuse())
 
     def test_an_optional_number_names_its_default(self):
         group = hug.Group()

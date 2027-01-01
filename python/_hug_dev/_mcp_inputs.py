@@ -153,6 +153,8 @@ def compile_inputs(schema, strict, fields):
 
         return validate
 
+    from math import isfinite
+
     from pydantic import TypeAdapter
 
     kinds = {"integer": int, "number": float, "boolean": bool}
@@ -202,7 +204,11 @@ def compile_inputs(schema, strict, fields):
         for name, (adapter, hint) in adapters.items():
             if values.get(name) is not None:
                 try:
-                    result[name] = adapter.validate_python(values[name])
+                    read = adapter.validate_python(values[name])
+                    for part in read if type(read) is list else (read,):
+                        if type(part) is float and not isfinite(part):
+                            raise ValueError
+                    result[name] = read
                 except ValueError:
                     raise _PrimitiveError(
                         f"Invalid {name}: Input should be {hint}."

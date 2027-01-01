@@ -1840,10 +1840,16 @@ def _protect(function, *, guard=False):
 
 
 def protected(function):
-    return bool(
-        getattr(function, "__hug_protected__", False)
-        or getattr(function, "_hug_guarded", False)
-    )
+    """Whether only its group may offer this, also through a wrapper of it."""
+    seen = set()
+    while function is not None and id(function) not in seen:
+        if getattr(function, "__hug_protected__", False) or getattr(
+            function, "_hug_guarded", False
+        ):
+            return True
+        seen.add(id(function))
+        function = getattr(function, "__wrapped__", None)
+    return False
 
 
 def _mark(additions):
@@ -2299,6 +2305,10 @@ class CLI(Group):
     def _initial_commands(self, functions, caller):
         if not isinstance(functions, (list, tuple)):
             raise TypeError("Use a list or tuple of Python functions for commands.")
+        if any(protected(function) for function in functions):
+            raise ValueError(
+                "Mount the original group to preserve the policy of its functions."
+            )
         _register_functions(self, functions, caller, named_only=True)
 
     def callback(self, function: _F) -> _F:

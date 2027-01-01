@@ -88,6 +88,29 @@ struct Names {
 }
 
 impl Names {
+    /// What holds after one of several branches ran. A name that any of them
+    /// took is unknown, and one that any of them gave is known.
+    fn after(mut self, branches: &[Self]) -> Self {
+        let before = self.clone();
+        for branch in branches {
+            self.modules.extend(branch.modules.iter().cloned());
+            self.groups.extend(branch.groups.iter().cloned());
+            let known = branch.constructors.iter();
+            self.constructors
+                .extend(known.map(|(name, what)| (name.clone(), what.clone())));
+        }
+        for branch in branches {
+            self.modules
+                .retain(|n| branch.modules.contains(n) || !before.modules.contains(n));
+            self.groups
+                .retain(|n| branch.groups.contains(n) || !before.groups.contains(n));
+            self.constructors.retain(|n, _| {
+                branch.constructors.contains_key(n) || !before.constructors.contains_key(n)
+            });
+        }
+        self
+    }
+
     fn forget(&mut self, name: &str) {
         self.modules.remove(name);
         self.constructors.remove(name);
@@ -332,6 +355,18 @@ impl<'a> Visitor<'a> for Uses {
                     self.need(extra(member), format!("hug.{member}"), import.range());
                 }
             }
+            Stmt::Match(choice) => {
+                self.visit_expr(&choice.subject);
+                let before = self.names.clone();
+                let mut branches = Vec::new();
+                for case in &choice.cases {
+                    self.names = before.clone();
+                    visitor::walk_match_case(self, case);
+                    branches.push(self.names.clone());
+                }
+                self.names = before.after(&branches);
+                return;
+            }
             _ => {}
         }
         visitor::walk_stmt(self, stmt);
@@ -355,10 +390,10 @@ impl<'a> Visitor<'a> for Uses {
             Pattern::MatchMapping(held) => held.rest(),
             _ => None,
         };
+        visitor::walk_pattern(self, pattern);
         if let Some(name) = bound {
             self.names.forget(name);
         }
-        visitor::walk_pattern(self, pattern);
     }
 
     fn visit_expr(&mut self, expr: &'a Expr) {

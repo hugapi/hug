@@ -261,8 +261,26 @@ def _parameters(function, hints):
         yield name, hint, parameter, parameter.default is parameter.empty
 
 
+def _sound(item, value):
+    """Refuse a default that the declaration itself rules out.
+
+    Nobody reads a default again when an input is left out. A default of another
+    type, such as a marker, is the function's own business.
+    """
+    for part in value if type(value) in (list, tuple) else (value,):
+        if item["kind"] == "float" and type(part) is float and part != part:  # noqa: PLR0124
+            raise ValueError(f"{item['name']}: NaN cannot be a default.")
+    if item.get("choices") or requirement(item):
+        kept = {k: item[k] for k in ("kind", "many", "nullable") if k in item}
+        if _reader(kept, "python")(value)[1] is None:
+            problem = _reader(item, "python")(value)[1]
+            if problem:
+                raise ValueError(f"{item['name']}: Invalid default. {problem}")
+
+
 def _default(item, value):
     """Show a default as data. Hide a sensitive one, and say when it is neither."""
+    _sound(item, value)
     if item.get("sensitive"):
         return
     try:

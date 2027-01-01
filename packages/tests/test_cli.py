@@ -417,9 +417,9 @@ class Saved(unittest.TestCase):
     def test_a_stale_plan_never_skips_a_rule(self):
         """The live command takes over, with every rule it has by now."""
         self.save()
-        ruled = APP.replace("hug.Range(ge=1)", "hug.Range(ge=5)")
+        ruled = APP.replace("hug.Range(ge=1)", "hug.Range(le=1)")
         for text, words, status, shown in (
-            (ruled, ("tea", "--units=2"), 2, "at least 5"),
+            (ruled, ("tea", "--units=2"), 2, "at most 1"),
             (APP.replace("units != 13", "units != 2"), ("tea", "--units=2"), 2, "Not"),
             (APP.replace("Not thirteen", "Never"), ("tea", "--units=13"), 2, "Never"),
             (APP.replace("pin: int = 4321", "pin: int"), ("tea",), 2, "--pin"),
@@ -468,9 +468,9 @@ class Saved(unittest.TestCase):
     def test_every_change_to_the_function_is_noticed(self):
         """The command is in a module that the function does not import."""
         one = "def go(*, x: {} = 1): return repr(x)\n"
-        rule = "Annotated[int, hug.Range(ge={})]"
+        rule = "Annotated[int, hug.Range(le={})]"
         # A limit, a choice and a type behind a name.
-        for left, right in ((rule.format(1), rule.format(5)), ("int", "int | None")):
+        for left, right in ((rule.format(5), rule.format(1)), ("int", "int | None")):
             status = 2 if "Range" in right else 0
             self.differ(
                 f"X = {left}\n" + one.format("X"),
@@ -485,7 +485,7 @@ class Saved(unittest.TestCase):
         )
         if sys.version_info >= (3, 12):
             for left, right, status in (
-                (rule.format(1), rule.format(5), 2),
+                (rule.format(5), rule.format(1), 2),
                 ("int", "str", 0),
             ):
                 self.differ(

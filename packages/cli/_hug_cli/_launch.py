@@ -58,6 +58,8 @@ class _Parser:
             return name in self.flags
         if _negative_number(word):
             return False
+        if word[1:].lower() in ("inf", "infinity") and word[:2] not in self.flags:
+            return False
         return " " not in word or word[:2] in self.flags or name in self.flags
 
     def convert(self, item, label, value):

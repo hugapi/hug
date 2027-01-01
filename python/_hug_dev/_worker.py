@@ -8,7 +8,7 @@ import os
 import sys
 from datetime import date, datetime, time
 from enum import EnumType
-from math import isfinite
+from math import isinf, isnan
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
@@ -577,7 +577,9 @@ def _fields(
                     raise ValueError(
                         f"{name}: use a signed 64-bit integer default exactly representable as a float"
                     )
-            elif annotation is float and type(value) is float and not isfinite(value):
+            elif annotation is float and type(value) is float and isnan(value):
+                raise ValueError(f"{name}: NaN cannot be a default.")
+            elif annotation is float and type(value) is float and isinf(value):
                 # JSON and a schema cannot show it. Omission leaves it to Python.
                 if nullable:
                     raise ValueError(

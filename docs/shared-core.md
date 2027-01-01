@@ -30,6 +30,7 @@ ask for that with `hug.local(quote, text=True)`. A whole number is fine for a
 `float`, and so is infinity: `float("inf")` in Python, or the word `inf` on a
 command line and in a URL. JSON has no infinity. NaN is never accepted, and
 neither is a number too large for a float. A `float` result must be finite.
+A default must keep to the limits and choices of its own input.
 
 The core accepts bool, int, float, str, Path, date, time, datetime, Literal, an
 optional value, a list of these, and `**options: Unpack[TypedDict]`. It refuses

@@ -2424,6 +2424,8 @@ def _expand(arg, aliases, switches):
             return [*tokens, flag + "=" + suffix]
         tokens.append(flag)
         arg = "-" + suffix
+    if not tokens and arg.lower() in ("-inf", "-infinity"):
+        return [arg]  # A number, as -1 is, unless -i is an option.
     if tokens or (re.match(r"^-[a-zA-Z]", arg) and arg != "-h"):
         raise _unknown(
             arg[:2], f"Unknown short option {arg[:2]}. Use -- before positional text."
