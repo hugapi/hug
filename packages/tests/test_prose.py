@@ -9,7 +9,7 @@ import unittest
 from dataclasses import dataclass, field
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 from unittest.mock import Mock
 
 import hug
@@ -81,6 +81,32 @@ class Prose(unittest.TestCase):
             return Public(2)
 
         self.assertEqual(hug.present(safe, hug.prepare(safe).call({})), {"value": 2})
+
+    def test_postponed_result_fields(self):
+        @dataclass
+        class Receipt:
+            price: 'Annotated[int, "First", "Second"]'
+
+        class Summary(TypedDict):
+            price: 'Annotated[int, "First", "Second"]'
+
+        def receipts() -> list[Receipt]: ...
+
+        def summary() -> Summary: ...
+
+        for fn in (receipts, summary):
+            with self.assertRaisesRegex(TypeError, "declare help only once"):
+                hug.prepare(fn)
+
+        @dataclass
+        class Public:
+            value: "Label"
+            _private: "Unavailable" = None  # noqa: F821 - private type is unavailable
+
+        def safe() -> Public:
+            return Public("ok")
+
+        self.assertEqual(hug.prepare(safe).call({}).value, "ok")
 
     def test_precedence_and_conflicts(self):
         def quote(
