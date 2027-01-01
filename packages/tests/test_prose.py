@@ -390,15 +390,19 @@ class Prose(unittest.TestCase):
         class Step:
             label: Label
 
+        StepAlias = Annotated[Step, "One step."]
+
         @dataclass
         class Batch:
-            steps: Annotated[list[Step], "Batch steps."]
+            steps: Annotated[list[StepAlias], "Batch steps."] = field(
+                default_factory=list
+            )
 
         app = hug.Group()
 
         @app.post("/steps")
-        def save(steps: list[Step], batch: Batch, label: str) -> int:
-            raise AssertionError("Never invoke for inspection")
+        def save(steps: list[StepAlias], batch: Batch, label: str) -> int:
+            return len(steps) + len(batch.steps)
 
         body = app.openapi()["paths"]["/steps"]["post"]["requestBody"]
         fields = body["content"]["application/json"]["schema"]["properties"]
@@ -407,8 +411,40 @@ class Prose(unittest.TestCase):
         self.assertEqual(nested["steps"]["description"], "Batch steps.")
         self.assertNotIn("description", fields["steps"])
         for parent in (fields, nested):
-            label = parent["steps"]["items"]["properties"]["label"]
-            self.assertEqual(label["description"], "Étiquette.")
+            items = parent["steps"]["items"]
+            self.assertEqual(items["description"], "One step.")
+            self.assertEqual(items["properties"]["label"]["description"], "Étiquette.")
+            self.assertEqual(parent["steps"]["maxItems"], 32)
+        with hug.TestClient(app) as client:
+            data = {"steps": [{"label": "A"}], "batch": {}, "label": "B"}
+            self.assertEqual(client.post("/steps", json=data).json(), 1)
+
+    @unittest.skipIf(hug._dev is None, "needs full worker")
+    def test_redaction_does_not_skip_conflict_checks(self):
+        import inspect
+
+        from hug import _worker
+
+        def bad(pin: Annotated[int, "First", "Second"]) -> int:
+            raise AssertionError("Never invoke for inspection")
+
+        for prepare in (
+            hug.prepare,
+            lambda fn: _worker._handler(
+                fn, inspect.signature(fn), "command", None, None
+            ),
+        ):
+            with self.assertRaisesRegex(TypeError, "pin: declare help only once"):
+                prepare(bad)
+
+        app = hug.Group()
+
+        @app.post("/redacted")
+        def submit(key: Annotated[int, "First", "Second"]) -> int:
+            raise AssertionError("Never invoke for inspection")
+
+        with self.assertRaisesRegex(TypeError, "key: declare help only once"):
+            app.openapi()
 
     @unittest.skipIf(hug._dev is None, "needs alternate HTTP statuses")
     def test_alternate_response_keeps_selection(self):

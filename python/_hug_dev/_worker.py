@@ -196,11 +196,8 @@ def _fields(
         from hug._prose import help_text, without_help
 
         key = field_path or name
-        if (
-            descriptions is not None
-            and not _hide_default(key)
-            and (text := help_text(param.annotation, key))
-        ):
+        text = help_text(param.annotation, key)
+        if text and descriptions is not None and not _hide_default(key):
             descriptions[key] = text
         annotation = without_help(param.annotation)
         if annotation is empty and param.default is not empty:
@@ -233,12 +230,13 @@ def _fields(
                 converters,
                 records,
                 descriptions=descriptions,
+                item_descriptions=item_descriptions,
             )
             continue
         if records is not None and get_origin(annotation) is list:
             from ._records import Rows, row_type
 
-            if item := row_type(annotation):
+            if item := row_type(annotation, key, item_descriptions):
                 if param.default is not empty:
                     raise ValueError(f"{name}: make the list of records required")
 

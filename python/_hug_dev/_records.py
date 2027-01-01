@@ -17,10 +17,14 @@ from ._references import InputFields, Reference
 from ._signatures import _hide_default, shape
 
 
-def row_type(hint):
+def row_type(hint, path=None, item_descriptions=None):
     if get_origin(hint) is list and len(args := get_args(hint)) == 1:
-        item = args[0]
+        item = args[0] if path is None else without_help(args[0])
         if isinstance(item, type) and is_dataclass(item):
+            if path is not None:
+                text = help_text(args[0], path)
+                if text and item_descriptions is not None and not _hide_default(path):
+                    item_descriptions[path] = text
             return item
     return None
 
@@ -76,6 +80,7 @@ def describe(
     *,
     row=None,
     descriptions=None,
+    item_descriptions=None,
 ):
     location = f"{row}[]" if row else path
     if cls in parents or len(parents) >= 16:
@@ -127,7 +132,7 @@ def describe(
         hint = hints[name]
         factory = field.default_factory
         bare = without_help(hint)
-        item = row_type(bare)
+        item = row_type(bare, key, item_descriptions)
         if row and (
             _hide_default(name) or item or is_dataclass(bare) or is_text_list(bare)
         ):
@@ -175,6 +180,7 @@ def describe(
                 records,
                 (*parents, cls),
                 descriptions=descriptions,
+                item_descriptions=item_descriptions,
             )
             continue
         empty_list = factory is list and is_text_list(bare)
