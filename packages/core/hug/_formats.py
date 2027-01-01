@@ -185,7 +185,7 @@ class Plan(dict):
         return _any(value, where, depth, wire, self.dynamic)
 
 
-def declared_text(hint, human, structured):
+def _unwrapped(hint):
     """Look through transparent wrappers, but never through a collection."""
     seen = set()
     while id(hint) not in seen:
@@ -195,8 +195,13 @@ def declared_text(hint, human, structured):
         elif typing.get_origin(hint) is typing.Annotated:
             hint = typing.get_args(hint)[0]
         else:
-            return isinstance(hint, type) and human.get(hint) != structured.get(hint)
-    return False
+            return hint
+    return hint
+
+
+def declared_text(hint, human, structured):
+    kind = _unwrapped(hint)
+    return isinstance(kind, type) and human.get(kind) != structured.get(kind)
 
 
 def runtime_text(value, human, structured):
@@ -230,18 +235,31 @@ def present(
     return projection(hint, choices)(value)
 
 
-def human_projection(function, hint, groups=()):
-    """Use MCP's checked structured result unless a text view applies."""
+def text_overrides(function, groups=()):
+    """The MCP labels that differ from neutral structured defaults."""
     base = formats(function, "structured", "mcp", groups)
     text = formats(function, "text", "mcp", groups)
-    labels = {k: v for k, v in text.items() if base.get(k) != v}
+    return {k: v for k, v in text.items() if base.get(k) != v}
+
+
+def human_projection(function, hint, groups=()):
+    """Use MCP's checked structured result unless a text view applies."""
+    labels = text_overrides(function, groups)
     if not labels or not applies(hint, labels, False):
         return None
     structured = formats(function, "json", "mcp", groups)
     # Keep the structured projection for siblings without a human view.
     choices = structured | labels
     show = projection(hint, choices)
-    if hint not in (typing.Any, inspect.Signature.empty, list, tuple, set, dict, Page):
+    if _unwrapped(hint) not in (
+        typing.Any,
+        inspect.Signature.empty,
+        list,
+        tuple,
+        set,
+        dict,
+        Page,
+    ):
         return show
 
     def has_label(value, seen, depth=0):

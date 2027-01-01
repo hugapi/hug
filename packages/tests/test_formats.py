@@ -292,6 +292,16 @@ class Formats(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
     def test_unrelated_text_converter_keeps_mcp_redaction(self):
+        import typing
+
+        hints = [None, typing.Any, typing.Annotated[typing.Any, "public"]]
+        if hasattr(typing, "TypeAliasType"):
+            hints.append(typing.TypeAliasType("Dynamic", typing.Any))
+        for hint in hints:
+            with self.subTest(hint=hint):
+                self._check_redaction(hint)
+
+    def _check_redaction(self, hint):
         @dataclass
         class Entry:
             name: str
@@ -302,6 +312,9 @@ class Formats(unittest.TestCase):
         def read(many: bool = False):
             entry = Entry("shown", "omitted")
             return [entry] if many else entry
+
+        if hint is not None:
+            read.__annotations__["return"] = hint
 
         @hug.override(read, Entry, to="json")
         def public(value) -> str:
@@ -393,6 +406,49 @@ class Formats(unittest.TestCase):
 
         with hug.TestClient(app) as client:
             self.assertEqual(client.get("/rows").json(), ["19.90 USD"])
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_dynamic_dual_views(self):
+        from typing import Any
+
+        server = hug.MCP("shop")
+        events = []
+
+        def bare() -> list:
+            events.append("bare")
+            return [bill.total]
+
+        def dynamic() -> list[Any]:
+            events.append("dynamic")
+            return [bill.total]
+
+        def scalar():
+            events.append("scalar")
+            return bill.total
+
+        for tool in (bare, dynamic, scalar):
+            server.tool()(tool)
+        if find_spec("_hug_dev"):
+            server.tool(name="label", output_schema=None)(bare)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                tools = {tool.name: tool for tool in await client.list_tools()}
+                for name in ("bare", "dynamic", "scalar"):
+                    reply = await client.call_tool(name, {})
+                    expected = "19.90 USD" if name == "scalar" else ["19.90 USD"]
+                    self.assertEqual(reply.structured_content, {"result": expected})
+                    self.assertIn("USD 19.90", str(reply.content))
+                    if name != "scalar":
+                        schema = tools[name].outputSchema["properties"]["result"]
+                        self.assertEqual(schema["type"], "array")
+                self.assertEqual(events, ["bare", "dynamic", "scalar"])
+                if "label" in tools:
+                    reply = await client.call_tool("label", {})
+                    self.assertIsNone(reply.structured_content)
+                    self.assertIn("USD 19.90", str(reply.content))
+
+        asyncio.run(run())
 
     def test_projection(self):
         self.assertIs(invoice(), bill)
