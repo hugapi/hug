@@ -45,6 +45,26 @@ fn metadata_is_a_single_row_template() {
 }
 
 #[test]
+fn repeated_field_keeps_description_and_factory() {
+    let source = SOURCE
+        .replace(
+            "from typing import Literal",
+            "from typing import Annotated, Literal",
+        )
+        .replace(
+            "steps: list[Step] =",
+            r#"steps: Annotated[list[Step], "Batch steps."] ="#,
+        );
+    let functions = tools(&source);
+    let field = &functions[1].fields[0];
+    assert_eq!(field.name, "batch.steps");
+    assert_eq!(field.description.as_deref(), Some("Batch steps."));
+    assert_eq!(field.control, Some("repeatable_record"));
+    assert_eq!(field.item_fields.len(), 2);
+    assert!(!field.required);
+}
+
+#[test]
 fn unknown_or_private_shapes_do_not_publish_partial_row_metadata() {
     let overflow = (0..17)
         .map(|n| format!("n{n}: str"))
