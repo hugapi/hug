@@ -232,3 +232,41 @@ fn page_links_are_unique_and_internal_inputs_cannot_be_edited() {
         assert!(check(json!({"forms":{"app.py:recent":{"focus_on_success":name}}})).is_err());
     }
 }
+
+#[test]
+fn documented_readers_preserve_table_refresh() {
+    for (signature, size) in [
+        ("() -> Annotated[list[Task], 'Recent tasks.']", None),
+        (
+            "(cursor=None, limit=20) -> Annotated[hug.Page[Task], 'Recent tasks.']",
+            Some(20),
+        ),
+    ] {
+        let source = PAGED.replace("from typing import Literal", "from typing import Annotated, Literal")
+            .replace("(cursor=None, limit=20, *, station: Literal['All','Bench']='All') -> hug.Page[Task]",signature);
+        let items = symbols_from_text(Path::new("app.py"), &source).unwrap();
+        let reader = &items[1];
+        assert_eq!(reader.return_description.as_deref(), Some("Recent tasks."));
+        let rows = reader.display_rows().unwrap();
+        assert_eq!(rows.page_size, size);
+        assert_eq!(rows.after, ["record"]);
+    }
+
+    let source = format!(
+        "from typing import Annotated\n{}",
+        include_str!("fixtures/activities.py")
+    )
+    .replace(
+        "activity: Activity",
+        "activity: Annotated[Activity, 'New activity']",
+    )
+    .replace(
+        "-> list[Activity]",
+        "-> Annotated[list[Activity], 'Activities']",
+    );
+    let items = symbols_from_text(Path::new("activities.py"), &source).unwrap();
+    assert_eq!(
+        items[1].display_rows().unwrap().passive_after,
+        ["create_activity"]
+    );
+}
