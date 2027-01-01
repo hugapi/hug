@@ -4,9 +4,8 @@ import unittest
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from hug._registry import bindings
-
 import hug
+from hug._registry import bindings
 
 
 class CommandMetadata(unittest.TestCase):

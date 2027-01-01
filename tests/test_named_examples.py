@@ -8,9 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hug._example_runs import examples, run_examples
-
 import hug
+from hug._example_runs import examples, run_examples
 from test_runtime import HUG
 
 

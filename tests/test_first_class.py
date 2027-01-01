@@ -11,9 +11,8 @@ from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
 
-from hug._registry import bindings
-
 import hug
+from hug._registry import bindings
 from test_runtime import HUG, server
 
 ROOT = Path(__file__).resolve().parents[1] / "examples" / "inventory"

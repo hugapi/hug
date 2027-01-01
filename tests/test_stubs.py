@@ -13,9 +13,8 @@ from pathlib import Path
 from typing import Annotated, Literal
 from unittest.mock import patch
 
-from hug._signatures import resolve, signature
-
 from hug import _stubs
+from hug._signatures import resolve, signature
 
 
 class StubTests(unittest.TestCase):

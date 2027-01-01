@@ -9,9 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from hug._fixture_files import FileFixtureError, check_files
-
 from hug import _fixtures
+from hug._fixture_files import FileFixtureError, check_files
 from test_runtime import HUG
 
 FILE = "Annotated[bytes, hug.File(max_bytes=24_000)]"

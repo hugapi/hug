@@ -15,9 +15,8 @@ from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
-from hug._bundle import _launcher
-
 from hug import _portable
+from hug._bundle import _launcher
 
 
 @unittest.skipUnless(

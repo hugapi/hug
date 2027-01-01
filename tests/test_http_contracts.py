@@ -10,9 +10,8 @@ from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
 
-from hug.asgi import Application
-
 import hug
+from hug.asgi import Application
 from test_runtime import server
 
 INVENTORY = Path(__file__).resolve().parents[1] / "examples/inventory"

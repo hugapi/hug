@@ -14,9 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from hug.surface.extensions import Extension
-
 from hug import tui, ui
+from hug.surface.extensions import Extension
 
 
 def load(name):
@@ -261,9 +260,10 @@ curses.wrapper(ask)
 
     @unittest.skipUnless(importlib.util.find_spec("textual"), "optional Textual")
     def test_embedded(self):
-        from hug.terminal_interop import textual_view
         from textual.app import App
         from textual.widgets import Input
+
+        from hug.terminal_interop import textual_view
 
         session = ui.session(self.calc)
 

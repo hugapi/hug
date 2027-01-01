@@ -11,11 +11,10 @@ from http.client import HTTPConnection
 from pathlib import Path
 from typing import Annotated
 
+import hug
 from hug._pages import describe
 from hug._signatures import signature
 from hug._worker import _handler, fixture_ui
-
-import hug
 from test_runtime import HUG, request, server
 from test_utilities import EXAMPLES, HAS_IMAGES
 

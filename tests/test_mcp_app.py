@@ -1008,11 +1008,11 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("private", str(reply.raw))
 
     async def test_server_identity_and_prompts(self):
-        from hug.mcp_protocol import Message, PromptResult
         from mcp.shared.exceptions import McpError
         from mcp.types import Icon
 
         from hug import MCP
+        from hug.mcp_protocol import Message, PromptResult
 
         icons = [Icon(src="https://example.invalid/icon.png", mimeType="image/png")]
         app = MCP(
@@ -1258,9 +1258,8 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         from contextlib import redirect_stdout
         from io import StringIO
 
-        from hug._mcp_catalog import review_app
-
         from hug import MCPClient
+        from hug._mcp_catalog import review_app
 
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / "server.py"
@@ -1363,11 +1362,11 @@ if __name__ == "__main__":
         from dataclasses import dataclass
         from enum import Enum
 
-        from hug._mcp_elicitation import AcceptedElicitation
         from mcp import types
         from pydantic import BaseModel, SecretStr
 
         from hug import MCP
+        from hug._mcp_elicitation import AcceptedElicitation
 
         class Size(Enum):
             S = "small"
@@ -1686,10 +1685,10 @@ if __name__ == "__main__":
         )
 
     async def test_resource_blocks(self):
-        from hug.mcp_protocol import ResourceContent, ResourceResult
         from mcp.shared.exceptions import McpError
 
         from hug import MCP
+        from hug.mcp_protocol import ResourceContent, ResourceResult
 
         app = MCP()
         calls = []
@@ -1841,9 +1840,8 @@ if __name__ == "__main__":
         self.assertEqual(add(3, b=4), 7)
 
     async def test_catalog_extensions_stay_off_replies(self):
-        from hug.mcp_protocol import ResourceContent, ResourceResult
-
         from hug import MCP
+        from hug.mcp_protocol import ResourceContent, ResourceResult
 
         app = MCP()
         custom = {"source": "registry"}
@@ -3150,9 +3148,8 @@ def ask(): pass
         self.assertEqual(calls, ["closed"])
 
     async def test_named_decorators_dispatch_and_preview(self):
-        from hug._mcp_catalog import review_app
-
         from hug import MCP
+        from hug._mcp_catalog import review_app
 
         app = MCP()
 
@@ -3324,11 +3321,11 @@ def welcome() -> str:
     ):
         import threading
 
-        from hug.mcp_protocol import _completion
         from mcp.shared.exceptions import McpError
         from mcp.types import Completion, PromptReference
 
         from hug import MCP
+        from hug.mcp_protocol import _completion
 
         app = MCP()
         calls = []
@@ -3398,9 +3395,8 @@ def welcome() -> str:
         import contextlib
         import io
 
-        from hug._mcp_catalog import review_app
-
         from hug import MCP
+        from hug._mcp_catalog import review_app
 
         app = MCP()
         async with connect(app) as client:
@@ -3494,9 +3490,8 @@ def welcome() -> str:
     async def test_resource_tool_preserves_mixed_parts_without_metadata(self):
         import json
 
-        from hug.mcp_protocol import ResourceContent, ResourceResult
-
         from hug import MCP
+        from hug.mcp_protocol import ResourceContent, ResourceResult
 
         app = MCP()
 

@@ -33,7 +33,7 @@ class InstalledInventory(unittest.TestCase):
             (["users", "ls", "-s", "active"], 0, '["Ada"]'),
             (["users", "list", "--status=inactive"], 0, '["Lin"]'),
             (["users", "list", "--unknown"], 2, "Unknown option"),
-            (["users", "list", "-s"], 2, "Missing value"),
+            (["users", "list", "-s"], 2, "requires an argument"),
         ):
             actual = subprocess.run(
                 [binary, *args],

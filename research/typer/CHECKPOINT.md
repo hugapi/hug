@@ -22,6 +22,7 @@ Typer 36 tokens, Hug 38 (+2). Hug rejects mutable scalar-list defaults. The tupl
 ```python
 import typer
 
+
 def main(number: list[float] = []):
     print("The sum is", sum(number))
 
@@ -32,6 +33,7 @@ if __name__ == "__main__":
 
 ```python
 import hug
+
 
 def main(number: tuple[float, ...] = ()):
     print("The sum is", sum(number))
@@ -51,6 +53,7 @@ Typer 64 tokens, Hug 65 (+1). Hug requires explicit permission to show the defau
 import typer
 from enum import StrEnum
 
+
 class Food(StrEnum):
     eggs = "Eggs"
     bacon = "Bacon"
@@ -69,6 +72,7 @@ if __name__ == "__main__":
 import hug
 from enum import StrEnum
 
+
 class Food(StrEnum):
     eggs = "Eggs"
     bacon = "Bacon"
@@ -77,7 +81,7 @@ class Food(StrEnum):
 
 def main(groceries: list[Food] = [Food.eggs, Food.cheese]):
     """Args:
-        groceries: {default}
+    groceries: {default}
     """
     print("Buying groceries:", ", ".join(groceries))
 

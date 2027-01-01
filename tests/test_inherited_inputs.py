@@ -6,12 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from hug import _installed
 from hug._explorer import _form
 from hug._explorer_call import _arguments
 from hug._object_description import describe
 from hug._objects import ObjectSession, StaleSource
-
-from hug import _installed
 
 SOURCE = """
 class Base:

@@ -4,10 +4,9 @@ import ast
 import unittest
 from unittest.mock import patch
 
+from hug import _stdlib
 from hug._eligibility import permitted
 from hug._explorer import Explorer
-
-from hug import _stdlib
 
 
 class URLResultProperties(unittest.TestCase):

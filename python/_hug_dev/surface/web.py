@@ -110,9 +110,10 @@ def build(source, output, *, trusted_modules=None):
 
 def application(routes, directory, *, host):
     """Mount only the built static site next to the existing Hug ASGI router."""
-    from hug.asgi import Application
     from starlette.exceptions import HTTPException
     from starlette.staticfiles import StaticFiles
+
+    from hug.asgi import Application
 
     api = Application(routes, host=host)
     site = StaticFiles(directory=directory, html=True)

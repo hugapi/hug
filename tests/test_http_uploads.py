@@ -9,9 +9,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from hug.asgi import Application
-
 import hug
+from hug.asgi import Application
 from test_asgi import HOST, http
 from test_runtime import api_request, server
 

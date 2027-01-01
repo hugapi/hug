@@ -1,7 +1,9 @@
 """Every place an interface departs from the shared expectation, and why.
 
-DELIBERATE differences follow from the medium and stay. The others name the
-stage of SHARED_CORE_GOAL.md that removes them. The runner fails when a listed
+DELIBERATE differences follow from the medium and stay. INTERFACES names the
+stage of SHARED_CORE_GOAL.md that removes them. OPEN ones belong to the larger
+command, HTTP and MCP hosts of hug-dev, and no stage removes them yet. The runner
+fails when a listed
 difference stops happening, so fixing one means deleting it here.
 
 The shared core and hug.Command on top of it have no entry. What is listed
@@ -14,7 +16,7 @@ from adapters import Outcome
 from cases import BIG, ok, rejected
 
 DELIBERATE = "deliberate"
-FULL = "stage 2"
+OPEN = "open"
 INTERFACES = "stage 3"
 REFUSED = Outcome("refused")
 
@@ -83,7 +85,7 @@ DIFFERENCES = [
         "plain",
         ("scale",),
         rejected(),
-        FULL,
+        OPEN,
         "hug.CLI takes a plain required parameter by position, never by name.",
         (("--count=2", "--loud"),),
     ),
@@ -92,7 +94,7 @@ DIFFERENCES = [
         "plain",
         ("confirm",),
         rejected(None, "Option '--sure' requires an argument"),
-        FULL,
+        OPEN,
         "hug.CLI names the option in this message without a field code.",
         (("--sure",),),
     ),
@@ -101,7 +103,7 @@ DIFFERENCES = [
         "plain",
         ("workers",),
         REFUSED,
-        FULL,
+        OPEN,
         "The native parser has no implicit values, so groups refuse them.",
     ),
     Difference(
@@ -109,7 +111,7 @@ DIFFERENCES = [
         "plain",
         ("greet",),
         ok("Dear -\N{ARABIC-INDIC DIGIT TWO}"),
-        FULL,
+        OPEN,
         "hug.CLI sees an option only in a dash and an ASCII letter. hug.Command "
         "sees one in any dashed word that is not a number.",
         (("--name", "-\N{ARABIC-INDIC DIGIT TWO}"),),
@@ -119,7 +121,7 @@ DIFFERENCES = [
         "plain",
         ("unlock",),
         rejected(None, "No such option: --no-secret"),
-        FULL,
+        OPEN,
         "hug.CLI adds no negative beside names=, even to a switch that starts on.",
         (("--no-secret",),),
     ),
@@ -164,7 +166,7 @@ DIFFERENCES = [
         "plain",
         ("scale",),
         Outcome("failed", None, "expected a signed 64-bit integer"),
-        FULL,
+        OPEN,
         "hug.CLI limits a result to int64, and says so after the function ran.",
         ({"count": BIG},),
     ),
@@ -172,24 +174,24 @@ DIFFERENCES = [
         ("cli",),
         "plain",
         ("far",),
-        Outcome("failed", None, "too large"),
-        FULL,
-        "hug.CLI cannot plan a default beyond int64.",
+        rejected(None, "use a signed 64-bit integer default"),
+        OPEN,
+        "hug.CLI cannot plan a default beyond int64, and says so when called.",
     ),
     Difference(
         ("http", "mcp"),
         "plain",
         ("far",),
         REFUSED,
-        FULL,
-        "A default beyond int64 stops startup with a bare OverflowError.",
+        OPEN,
+        "A default beyond int64 is refused at startup, with the name of the input.",
     ),
     Difference(
         ("cli",),
         "plain",
         ("grade",),
         rejected("level"),
-        FULL,
+        OPEN,
         "hug.CLI matches the spelling of a numeric choice, not its value.",
         (("--level=+2",),),
     ),
@@ -199,7 +201,7 @@ DIFFERENCES = [
         "rules",
         ("bounded",),
         rejected("count", "greater than or equal to 1"),
-        FULL,
+        OPEN,
         "The message names the broken side only, where HTTP states both limits.",
         ({"count": 0},),
     ),
@@ -208,7 +210,7 @@ DIFFERENCES = [
         "rules",
         ("bounded",),
         rejected("count", "less than or equal to 10"),
-        FULL,
+        OPEN,
         "The message names the broken side only, where HTTP states both limits.",
         ({"count": 11},),
     ),
@@ -219,7 +221,7 @@ DIFFERENCES = [
             "rules",
             (function,),
             Outcome("unnamed", None, message),
-            FULL,
+            OPEN,
             "MCP passes on the message of a rule but not the field it corrects.",
             (inputs,),
         )
@@ -239,7 +241,7 @@ DIFFERENCES = [
         "rules",
         ("double",),
         Outcome("failed"),
-        FULL,
+        OPEN,
         "MCP withholds the result but reports it like any other failure.",
         ({"count": 500},),
     ),
@@ -335,7 +337,7 @@ PRESENTED = {
     "panel": {"cli": "failed", "http": "failed", "mcp": "failed"},
 }
 
-# Descriptions that leave out part of what the function says, all for stage 2.
+# Descriptions that leave out part of what the function says, still open.
 # The static reader reports an integer choice as text without its choices.
 DESCRIBED = {("static", "grade"): {"level": {"type": "string", "default": 1}}}
 

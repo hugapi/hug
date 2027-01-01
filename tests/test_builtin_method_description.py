@@ -4,10 +4,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from hug import _stdlib
 from hug._object_description import describe
 from hug._objects import ObjectSession, StaleSource
-
-from hug import _stdlib
 
 
 class BuiltinMethodTests(unittest.TestCase):

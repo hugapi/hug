@@ -8,9 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hug._table_proof import capture_table
-
 from hug import InputError
+from hug._table_proof import capture_table
 
 SOURCE = Path(__file__).resolve().parents[1] / "examples/data_explorer"
 LEDGER = (

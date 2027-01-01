@@ -5,10 +5,9 @@ import unittest
 import warnings
 from types import ModuleType
 
+import hug
 from hug._registry import bindings, protected
 from hug.console import command_name, context
-
-import hug
 
 
 class CommandContexts(unittest.TestCase):

@@ -3,9 +3,8 @@
 import unittest
 from typing import Annotated
 
-from hug._argument import settled
-
 import hug
+from hug._argument import settled
 
 
 class NumericLimits(unittest.TestCase):

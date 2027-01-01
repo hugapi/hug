@@ -14,9 +14,8 @@ MAX_FRAME = 262144
 
 
 def start(folder, group, stack):
-    from hug._registry import bindings
-
     from hug import Group, TestClient
+    from hug._registry import bindings
 
     spec = importlib.util.spec_from_file_location("_hug_service", folder / "app.py")
     module = importlib.util.module_from_spec(spec)

@@ -5,11 +5,10 @@ import token
 import unittest
 from unittest.mock import patch
 
+from hug import _stdlib
 from hug._eligibility import permitted
 from hug._explorer import Explorer
 from hug._stdlib_inputs import convert_input
-
-from hug import _stdlib
 
 
 class NamedTupleForms(unittest.TestCase):

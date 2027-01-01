@@ -4,9 +4,8 @@ import sys
 import unittest
 from types import ModuleType
 
-from hug._registry import bindings
-
 import hug
+from hug._registry import bindings
 
 
 class CommandComposition(unittest.TestCase):

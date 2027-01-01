@@ -7,11 +7,10 @@ from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
 
-from hug._projection import ProjectionError
-from hug._response import compile_response
-
 import hug
 from hug import FileResponse, Response, redirect
+from hug._projection import ProjectionError
+from hug._response import compile_response
 from test_runtime import server
 
 APP = """

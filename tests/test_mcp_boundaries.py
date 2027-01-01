@@ -96,8 +96,9 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(str(failure.exception), "Unknown resource URI")
 
     async def test_content_block_keeps_only_declared_model_fields(self):
-        from hug.mcp_protocol import ResourceContent
         from pydantic import BaseModel, ConfigDict, computed_field
+
+        from hug.mcp_protocol import ResourceContent
 
         class Entry(BaseModel):
             model_config = ConfigDict(extra="allow")

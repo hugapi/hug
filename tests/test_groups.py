@@ -3,10 +3,9 @@
 import unittest
 from types import ModuleType
 
-from hug._registry import bindings
-
 import hug
 from hug import _worker
+from hug._registry import bindings
 
 
 class Groups(unittest.TestCase):

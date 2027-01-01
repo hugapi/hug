@@ -3,10 +3,9 @@
 import unittest
 from contextvars import copy_context
 
+import hug
 from hug._app_session import Session
 from hug._table_proof import capture_table
-
-import hug
 
 
 class TableProof(unittest.TestCase):

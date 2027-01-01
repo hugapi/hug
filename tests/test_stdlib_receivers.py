@@ -3,9 +3,8 @@
 import sys
 import unittest
 
-from hug._explorer import Explorer, _form
-
 from hug import _eligibility
+from hug._explorer import Explorer, _form
 
 
 class ReceiverTests(unittest.TestCase):

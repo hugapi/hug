@@ -9,9 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from hug.mcp_http import Application
-
 import hug
+from hug.mcp_http import Application
 
 SDK = importlib.util.find_spec("mcp") is not None
 APP = '''from dataclasses import dataclass

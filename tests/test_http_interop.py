@@ -7,9 +7,8 @@ from datetime import datetime, timedelta
 from importlib.util import find_spec
 from typing import Annotated, Literal
 
-from hug.asgi import Application, StreamingUpload
-
 import hug
+from hug.asgi import Application, StreamingUpload
 from test_asgi import HOST, http
 
 

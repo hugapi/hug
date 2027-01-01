@@ -3,10 +3,9 @@
 import unittest
 from typing import Literal
 
-from hug._components import flatten_with_events
-
 import hug
 from hug import _pages, _worker
+from hug._components import flatten_with_events
 
 
 def revise(entry: int, revision: int, amount: int, *, _actor):

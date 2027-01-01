@@ -11,10 +11,9 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from hug._worker import fixture_http
-
 import hug
 import test_runtime
+from hug._worker import fixture_http
 from test_page_cases import section
 from test_runtime import api_request, request, server
 

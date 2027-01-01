@@ -6,9 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from hug._explorer import _form
-
 from hug import _installed, _installed_call
+from hug._explorer import _form
 
 
 class InstalledAliases(unittest.TestCase):

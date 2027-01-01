@@ -580,6 +580,8 @@ def _fields(
                 kind is None and choices and value not in choices
             ):
                 raise ValueError(f"{name}: default does not match the declared type")
+            elif annotation is int and not -(1 << 63) <= value < (1 << 63):
+                raise ValueError(f"{name}: use a signed 64-bit integer default")
         yield (
             name,
             kind or annotation.__name__,

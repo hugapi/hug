@@ -12,7 +12,6 @@ import unittest
 from pathlib import Path
 
 from hug._presentation import load
-
 from test_runtime import FIXTURE, HUG, api_request, request, server
 
 NAME = "calculate_shipping"

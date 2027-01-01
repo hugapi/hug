@@ -10,10 +10,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hug._projection import ProjectionError, compile_result
-
 import hug
 from hug import _worker
+from hug._projection import ProjectionError, compile_result
 from test_runtime import HUG, api_request, server
 
 SOURCE = """from dataclasses import dataclass, field

@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from hug._async import AsyncBridge
 from hug._lifespan import resources
 from hug._providers import bind, is_provider, plan, provider
-
 from test_runtime import api_request, server
 
 

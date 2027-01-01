@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hug-packing-example"
+version = "0.1.0"
+requires-python = ">=3.11"
+# Only the command interface. Installing this brings hug and hug-cli, 52 KB together.
+dependencies = ["hug[cli]==3.0.0a3"]
+
+[project.scripts]
+packing = "packing:main"
+
+[tool.setuptools]
+py-modules = ["packing"]

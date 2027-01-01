@@ -54,3 +54,7 @@ src = ["python", "packages/core", "packages/cli", "tests", "browser_tests"]
 
 [tool.ruff.lint]
 extend-select = ["I"]
+
+[tool.ruff.lint.isort]
+# The modules of hug-dev join hug when it is imported, so their folder differs.
+known-first-party = ["hug"]

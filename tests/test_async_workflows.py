@@ -9,7 +9,6 @@ import tempfile
 import unittest
 
 from hug._workspace import Workspace
-
 from test_fixture_sessions import ALL, SEVEN
 from test_runtime import HUG
 

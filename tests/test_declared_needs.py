@@ -1,0 +1,197 @@
+"""hug check names an interface that an application uses and does not declare."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+import hug
+from hug import _group
+
+ROOT = Path(__file__).resolve().parents[1]
+HUG = Path(sys.executable).with_name("hug.exe" if sys.platform == "win32" else "hug")
+
+CHECKING = """from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from hug import Command
+"""
+
+
+class DeclaredNeeds(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.app = self.folder / "app.py"
+
+    def needs(self, source, *declared, project=None):
+        """The extras that are missing, and the lines that need them."""
+        if project is None and declared:
+            project = (
+                f'[project]\nname = "app"\ndependencies = {json.dumps(declared)}\n'
+            )
+        config = self.folder / "pyproject.toml"
+        config.unlink(missing_ok=True)
+        if project is not None:
+            config.write_text(project, "utf-8")
+        self.app.write_text(source, "utf-8")
+        done = subprocess.run(
+            [HUG, "check", "--json", self.app],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        found = [
+            item
+            for item in json.loads(done.stdout)["diagnostics"]
+            if item["code"] == "HUG-NEED-001"
+        ]
+        self.texts = [f"{d['reason']} {d['correction']}" for d in found]
+        return [
+            (text.split("hug[")[1].split("]")[0], d["line"])
+            for text, d in zip(self.texts, found, strict=True)
+        ]
+
+    def test_each_interface(self):
+        command = "import hug\n\nmain = hug.Command(print).main\n"
+        route = "import hug\n\n@hug.get('/a')\ndef a() -> str:\n    return ''\n"
+        tool = "import hug\n\napp = hug.MCP('a')\n"
+        for source, line, allowed, refused in (
+            (command, 3, ("cli", "dev", "app", "mcp", "all"), (None,)),
+            (route, 3, ("dev", "templates", "mcp", "everything"), (None, "cli")),
+            (tool, 3, ("mcp", "all"), (None, "cli", "dev")),
+        ):
+            for extra in (*allowed, *refused):
+                with self.subTest(source=source, extra=extra):
+                    named = f"hug[{extra}]==3.0.0a3" if extra else "hug>=3.0.0a3"
+                    found = self.needs(source, "pillow", named)
+                    self.assertEqual(
+                        [at for _, at in found], [line] * (extra in refused)
+                    )
+        self.needs(command, "hug")
+        self.assertEqual(
+            self.texts,
+            [
+                (
+                    "hug.Command needs hug[cli], which pyproject.toml does not list. "
+                    'Add "hug[cli]" to the dependencies.'
+                )
+            ],
+        )
+
+    def test_groups(self):
+        for source, missing in (
+            ("import hug\ng = hug.Group()\ng.cli(print)\n", [("cli", 3)]),
+            ("from hug import Group as G\ng = G('a')\nmain = g.main\n", [("cli", 3)]),
+            ("import hug\ng: hug.Group = hug.Group()\ng.get('/a')\n", [("dev", 3)]),
+            ("import hug\ng = hug.Group(prefix='/a')\ng.cli(print)\n", [("dev", 2)]),
+            ("import hug\nhug.Group().post('/a')(print)\n", [("dev", 2)]),
+            ("import hug\ng = hug.Group()\ng.include(hug.Group('a'))\n", []),
+            # Another object may have a method of the same name.
+            ("import hug\ng = dict()\ng.get('a')\n", []),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.needs(source, "hug"), missing)
+
+    def test_ways_to_import(self):
+        for source, missing in (
+            ("import hug as h\nh.Command(print)\n", [("cli", 2)]),
+            ("from hug import Command\n", [("cli", 1)]),
+            ("import hug.store\n", [("dev", 1)]),
+            ("from hug.store import Store\n", [("dev", 1)]),
+            ("def later():\n    import hug\n    hug.Command(print)\n", [("cli", 3)]),
+            ("import hug\nhug.Command(print)\nhug.get('/a')(print)\n", [("dev", 3)]),
+            # None of these needs an installed interface.
+            ("import hug\nhug.local(print)\n", []),
+            ("import hug\nhug.Comand(print)\n", []),
+            ("import other as hug\nhug.Command(print)\n", []),
+            ("try:\n    from hug import Command\nexcept ImportError:\n    pass\n", []),
+            (CHECKING, []),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.needs(source, "hug"), missing)
+
+    def test_what_counts_as_declared(self):
+        command = "import hug\nhug.Command(print)\n"
+        missing = [("cli", 2)]
+        head = '[project]\nname = "app"\n'
+        for project, found in (
+            (head + 'dependencies = ["hug-cli"]', []),
+            (head + "dependencies = ['hug[cli]; python_version > \"3\"']", []),
+            (head + "dependencies = []", missing),
+            (head + 'optional-dependencies.shell = ["hug[cli]"]', []),
+            (head + '[dependency-groups]\nshell = ["hug[cli]"]', []),
+            # Nothing here says where Hug comes from.
+            (head + 'dynamic = ["dependencies"]', []),
+            ("[tool.hug]\n", []),
+            ("not toml", []),
+            (None, []),
+        ):
+            with self.subTest(project=project):
+                self.assertEqual(self.needs(command, project=project), found)
+
+    def test_scripts(self):
+        def script(*names):
+            listed = json.dumps(names)
+            return f"# /// script\n# dependencies = {listed}\n# ///\nimport hug\nhug.Command(print)\n"
+
+        self.assertEqual(self.needs(script("hug")), [("cli", 5)])
+        self.assertEqual(self.needs(script("hug[cli]")), [])
+        # Hug runs this one itself, so Hug is there.
+        self.assertEqual(self.needs(script("pillow")), [])
+
+    def test_the_tables_follow_the_core(self):
+        core = {*hug._CORE}
+        for name in sorted(core | {*hug._INTERFACES, *hug._DEV.split()}):
+            found = self.needs(f"from hug import {name}\n", "hug")
+            expected = (
+                []
+                if name in core
+                else ["cli"]
+                if name in hug._INTERFACES
+                else ["mcp"]
+                if name in ("MCP", "MCPClient", "mcp")
+                else ["dev"]
+            )
+            self.assertEqual([extra for extra, _ in found], expected, name)
+        for name, owner in _group._METHODS.items():
+            found = self.needs(f"import hug\nhug.Group().{name}\n", "hug")
+            self.assertEqual(
+                [extra for extra, _ in found], [owner.removeprefix("_hug_")], name
+            )
+        for name in sorted(_group._SETTINGS):
+            found = self.needs(f"import hug\nhug.Group({name}=1)\n", "hug")
+            self.assertEqual([extra for extra, _ in found], ["dev"], name)
+
+    def test_the_extras_follow_the_core_package(self):
+        text = (ROOT / "packages/core/pyproject.toml").read_text("utf-8")
+        extras = tomllib.loads(text)["project"]["optional-dependencies"]
+
+        def brings(name, seen=()):
+            found = set()
+            for item in extras[name]:
+                package = item.split("==")[0].split(">=")[0].split(";")[0].strip()
+                if package.startswith("hug["):
+                    for inner in package[4:-1].split(","):
+                        found |= brings(inner)
+                found.add(package)
+            return found
+
+        uses = {"cli": "Command", "dev": "get", "mcp": "MCP"}
+        packages = {"cli": "hug-cli", "dev": "hug-dev", "mcp": "mcp"}
+        for extra in extras:
+            inside = brings(extra)
+            if "hug-dev" in inside:
+                inside.add("hug-cli")  # A dependency of hug-dev.
+            for need, name in uses.items():
+                with self.subTest(extra=extra, need=need):
+                    found = self.needs(f"from hug import {name}\n", f"hug[{extra}]")
+                    self.assertEqual(not found, packages[need] in inside)
+
+
+if __name__ == "__main__":
+    unittest.main()

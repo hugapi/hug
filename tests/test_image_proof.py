@@ -6,10 +6,9 @@ from base64 import b64decode
 from contextvars import copy_context
 from io import BytesIO
 
+import hug
 from hug._app_session import Session
 from hug._image_proof import capture_images
-
-import hug
 
 
 @unittest.skipUnless(importlib.util.find_spec("PIL"), "requires Pillow")

@@ -5,9 +5,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from hug.schedule import date_range, instant, next_due
-
 import hug
+from hug.schedule import date_range, instant, next_due
 
 
 class Schedule(unittest.TestCase):
