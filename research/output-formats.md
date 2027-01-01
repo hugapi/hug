@@ -150,3 +150,13 @@ Annotated[Any] and aliases of Any. The two adapters now use the unwrapped
 type for fallback selection and the original annotation for projection.
 The 35 focused cases passed on the full host with three expected skips
 on the split installation. Core measured 55,927 bytes.
+
+## Dynamic collection label selection
+
+Review of 2bc10359 found that an unrelated label still triggered a second
+JSON conversion inside list[Any]. An installed regression reproduced the
+same issue through a tuple, a nested dictionary and a page. The label
+check now follows the public projection plan without calling converters.
+The 35 focused cases passed on both hosts with three split-host skips.
+A separate list[Base] probe returned the declared label and excluded the
+subclass field on both installations. Core measured 55,907 bytes.
