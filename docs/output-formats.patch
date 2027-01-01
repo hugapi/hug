@@ -1,0 +1,127 @@
+--- a/all/HOPE-305--Python-Type-Mapping.md
++++ b/all/HOPE-305--Python-Type-Mapping.md
+@@ -205,3 +205,7 @@
+ Resolve literal [Unique](HOPE-332--First-Class-Invariants.md#unique-text-at-commit)
+ on text or a reusable Annotated alias without querying a collection. Keep
+ computed options opaque. Preserve ordinary text controls and Python values.
++
++## Proposed amendment for [typed outputs](../drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md)
++
++Map a declared domain type before losing its identity. Only a missing contract permits runtime MRO dispatch. Infer a converter input from one annotation and require a checkable public return type.
+--- a/all/HOPE-311--Semantic-Design-System.md
++++ b/all/HOPE-311--Semantic-Design-System.md
+@@ -119,3 +119,7 @@
+ ## [First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)
+
+ Supply cell-aware spacing, focus, contrast and monochrome alternatives. Preserve meaning without relying on color or glyph width.
++
++## Proposed amendment for [typed outputs](../drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md)
++
++A human view may return portable semantic content. Use safe text when a renderer lacks that capability. Images fall back to alternative text. Never resolve a link, fetch an image or invoke a reader during projection.
+--- a/all/HOPE-317--Public-Data-Contracts.md
++++ b/all/HOPE-317--Public-Data-Contracts.md
+@@ -155,3 +155,7 @@
+ ## [First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)
+
+ Authorize each related projection. A visible ID grants no disclosure of related fields.
++
++## Proposed amendment for [typed outputs](../drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md)
++
++Give automatic converters only selected public data. Project and check their declared output again. A trusted adapter for an opaque foreign type requires deliberate opt-in and exact type identity. Never infer permission from a view.
+--- a/all/HOPE-320--Cross-Interface-Testing.md
++++ b/all/HOPE-320--Cross-Interface-Testing.md
+@@ -153,3 +153,7 @@
+ ## [First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)
+
+ Drive installed applications through a pseudo-terminal. Check exact dispatch traces across keys, pointer input, resize, denial, interrupted saves and read retries.
++
++## Proposed amendment for [typed outputs](../drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md)
++
++Exercise one invoice through Python, CLI, HTTP, MCP and forms. Assert private fields stay absent, an empty list retains its schema, a denied write never starts and a failed presentation never retries it.
+--- a/all/HOPE-321--Native-Packaging-and-Distribution.md
++++ b/all/HOPE-321--Native-Packaging-and-Distribution.md
+@@ -58,3 +58,7 @@
+ ## [First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)
+
+ Test terminal-only installation and compatibility independently of desktop binaries and display services.
++
++## Proposed amendment for [typed outputs](../drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md)
++
++Keep scoped declarations, resolution and validation in core. Encoders and media types belong to adapters. Install optional type providers explicitly without plugin discovery or new core dependencies.
+--- a/all/HOPE-336--First-Class-Terminal-Applications.md
++++ b/all/HOPE-336--First-Class-Terminal-Applications.md
+@@ -132,3 +132,7 @@
+
+ Track implementation and missing capabilities in the framework checklist.
+ Acceptance of this contract does not certify any client or platform.
++
++## Proposed amendment for [typed outputs](../drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md)
++
++Prefer portable UI output and retain a keyboard-accessible plain fallback. A typed image must not disclose its source path. Rendering a result cannot submit an action.
+--- a/README.md
++++ b/README.md
+@@ -66,3 +66,7 @@
+ - [MCP Interfaces](all/HOPE-9999--MCP-Interfaces.md)
+ - [Python Operation Export](all/HOPE-9999--Python-Operation-Export.md)
+ - [Standalone Application Distribution](all/HOPE-9999--Standalone-Application-Distribution.md)
++
++## Additional draft for review
++
++- [First-Class Output Formats and Type-Directed Presentation](drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md)
+--- /dev/null
++++ b/drafts/HOPE-9999--First-Class-Output-Formats-and-Type-Directed-Presentation.md
+@@ -0,0 +1,54 @@
++# HOPE 9999 -- First-Class Output Formats and Type-Directed Presentation
++
++| | |
++| --- | --- |
++| HOPE: | 9999 |
++| Title: | First-Class Output Formats and Type-Directed Presentation |
++| Status: | Draft |
++| Type: | Standards Track |
++| Created: | 01-Jan-2027 |
++
++## Motivation
++
++An invoice contains exact money, and its margin stays private. JSON and
++CSV can share public amounts while a terminal needs a human label.
++A tool can return both views of one write. Keep the original Python value.
++
++## Proposal
++
++```python
++@hug.output_format(Money, to="structured")
++def amount(value: Money) -> str:
++    return f"{value.amount} {value.currency}"
++
++@app.format(Money, to="ui")
++def display(value: Money) -> str:
++    return f"{value.currency} {value.amount}"
++```
++
++Choose the representation before conversion. Respect explicit handler
++output, module defaults and supported client choices. Keep automatic HTTP
++JSON and the plain fallback for undeclared top-level semantic content.
++Reject incompatible requests before effects when the offers are known.
++
++Prefer a specific serializer over a neutral structured conversion.
++Resolve each type at the handler, nearest enclosing group, then defining
++module. Within a scope prefer an explicit interface. Reject duplicate keys
++atomically. Use declared types even in nested and empty collections. Use
++runtime MRO only without a declaration. Never load providers implicitly.
++
++Give record converters a detached public view. Check declared fields and
++rules before and after conversion. An exact opaque adapter is explicit
++trusted application code. Never give a renderer an original private object.
++Derive OpenAPI and MCP schemas from converter annotations. Reject cycles,
++withhold failures and never retry writes. Static discovery runs no code.
++
++## Compatibility and acceptance
++
++Keep json_convert as JSON shorthand with local ownership and a required
++return annotation. Drop global import order and implicit object hooks.
++Test two applications, reversed registration order, declared subclasses,
++a missing required field, an empty list, image privacy and one invocation
++for dual MCP views. Exercise independently installed interfaces and measure
++compressed size and startup. Keep encoders, styling and provider dependencies
++outside core. This draft requests review of the linked amendments.

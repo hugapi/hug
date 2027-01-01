@@ -91,6 +91,11 @@ class Negotiation:
     def select(self, accept, suffix=None):
         if suffix is not None:
             return self.formats[self.suffixes[suffix]]
+        choices = self._choices(accept)
+        return choices[0] if choices else None
+
+    def _choices(self, accept):
+        """Rank acceptable formats, retaining alternatives for dynamic results."""
         candidates = []
         for index, entry in enumerate(accept.split(",")):
             media, *params = entry.strip().lower().split(";")
@@ -113,7 +118,10 @@ class Negotiation:
                 specificity, q, index = max(matches)
                 if q:
                     selected.append((q, specificity, index, formatter))
-        return max(selected, key=lambda item: item[:3])[3] if selected else None
+        return tuple(
+            item[3]
+            for item in sorted(selected, key=lambda item: item[:3], reverse=True)
+        )
 
 
 def content_type(media_type):

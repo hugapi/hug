@@ -6,8 +6,11 @@ function declares is withheld, and the message says where and not what.
 """
 
 import dataclasses
+import sys
 import types
 import typing
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, time
 from enum import Enum
 from math import isfinite
@@ -15,12 +18,16 @@ from pathlib import Path
 
 from ._check import GuaranteeError, _reader
 from ._meaning import Page, _Content
-from ._record import _read
+from ._record import ProjectionError, _read
 
 _DEPTH = 64
 _PLAIN = {bool, int, float, str, date, time, datetime, Path}
 # What needs no declared type to be understood.
 _CLEAR = {bool, int, float, str}
+
+
+class ConversionError(GuaranteeError):
+    """A selected converter failed. Never try a broader union branch."""
 
 
 def _wrong(where, problem):
@@ -48,12 +55,13 @@ def _scalar(value, where, wire):
     return str(value) if isinstance(value, Path) else value
 
 
-def _any(value, where, depth, wire):
+def _any(value, where, depth, wire, recurse=None):
     """Without a type the value itself says what is public.
 
     A date, a local time, a path and a set need a declared type, which tells the
     caller how to read them.
     """
+    recurse = recurse or _any
     kind = type(value)
     if value is None or kind in _CLEAR:
         return _scalar(value, where, wire)
@@ -64,19 +72,21 @@ def _any(value, where, depth, wire):
     if not wire and isinstance(value, _Content):
         return str(value)
     if kind in (list, tuple):
-        return [_any(v, f"{where}[{i}]", depth + 1, wire) for i, v in enumerate(value)]
+        return [
+            recurse(v, f"{where}[{i}]", depth + 1, wire) for i, v in enumerate(value)
+        ]
     if kind is dict:
-        return _mapping(_any, value, where, depth, wire)
+        return _mapping(recurse, value, where, depth, wire)
     if isinstance(value, Enum) and isinstance(value.value, str):
-        return _any(value.value, where, depth + 1, wire)
+        return recurse(value.value, where, depth + 1, wire)
     if kind is Page:
         return {
-            "items": _any(value.items, f"{where}.items", depth + 1, wire),
+            "items": recurse(value.items, f"{where}.items", depth + 1, wire),
             "next_cursor": value.next_cursor,
         }
     if dataclasses.is_dataclass(kind):
         return {
-            field.name: _any(
+            field.name: recurse(
                 _read(value, field.name, where),
                 f"{where}.{field.name}",
                 depth + 1,
@@ -111,13 +121,15 @@ def publisher(
 
 
 def _build(hint, records, wire):
+    if hasattr(records, "select") and (selected := records.select(hint, wire)):
+        return selected
     if typing.get_origin(hint) is typing.Annotated:
         return _ruled(hint, records, wire)
     if type(hint).__name__ == "TypeAliasType":
         return _build(hint.__value__, records, wire)
     if hint is typing.Any:
         return _any
-    if not wire and typing.is_typeddict(hint):
+    if typing.is_typeddict(hint):
         return _dictionary(hint, records, wire)
     if not wire and isinstance(hint, type) and issubclass(hint, _Content):
 
@@ -139,7 +151,7 @@ def _build(hint, records, wire):
     if origin in (typing.Union, types.UnionType):
         return _either(parts, [_build(part, records, wire) for part in parts])
     if hint in (list, dict, tuple, set):
-        return _container(hint, _any)
+        return _container(hint, _build(typing.Any, records, wire))
     if origin in (list, set) or origin is tuple and parts[1:] == (...,):
         return _container(origin, _build(parts[0], records, wire))
     if origin is tuple:
@@ -229,6 +241,8 @@ def _either(hints, shows):
         for one in shows:
             try:
                 return one(value, where, depth, wire)
+            except ConversionError:
+                raise
             except GuaranteeError:
                 continue
         raise _wrong(where, "expected a declared type")
@@ -276,14 +290,66 @@ def _fixed(items):
     return show
 
 
+_resolved = ContextVar("hug_record_hints", default=None)
+
+
+@contextmanager
+def planning():
+    """Reuse selected fields only while compiling the current application's plans."""
+    if _resolved.get() is not None:
+        yield
+        return
+    cache = {}
+    token = _resolved.set(cache)
+    try:
+        yield
+    finally:
+        cache.clear()
+        _resolved.reset(token)
+
+
 def fields(kind: type) -> "dict[str, typing.Any]":
     """The public fields of a record with their types, in order."""
-    hints = typing.get_type_hints(kind, include_extras=True)
-    return {
-        field.name: hints[field.name]
-        for field in dataclasses.fields(kind)
-        if field.name[0] != "_"
+    return dict(public_hints(kind, "result"))
+
+
+def public_hints(cls, path, selection=None):
+    cache = _resolved.get()
+    # get_type_hints(cls) would also evaluate private annotations, even
+    # ones that exist only for a type checker. Resolve only public fields
+    # using the module of their declaring class, including inherited ones.
+    owners = {
+        field: base
+        for base in cls.__mro__
+        if dataclasses.is_dataclass(base)
+        for field in dataclasses.fields(base)
     }
+    for field in dataclasses.fields(cls):
+        if field.name.startswith("_") or (
+            selection is not None and field.name not in selection
+        ):
+            continue
+        if cache is not None and field in cache:
+            yield field.name, cache[field]
+            continue
+        owner = owners[field]
+        hint = _resolve(owner, field.name, field.type, path)
+        if cache is not None:
+            cache[field] = hint
+        yield field.name, hint
+
+
+def _resolve(owner, name, hint, path):
+    annotation = types.SimpleNamespace(__annotations__={name: hint})
+    try:
+        return typing.get_type_hints(
+            annotation,
+            vars(sys.modules[owner.__module__]),
+            vars(owner),
+            include_extras=True,
+        )[name]
+    except (NameError, TypeError, KeyError, SyntaxError):
+        raise ProjectionError(f"{path}.{name}: cannot resolve annotation") from None
 
 
 def _record(kind, records, wire):
@@ -299,27 +365,29 @@ def _record(kind, records, wire):
             raise _wrong(where, "expected the declared record")
         if depth > _DEPTH:
             raise _wrong(where, "the result is nested too deeply")
-        return {
+        public = {
             name: one(_read(value, name, where), f"{where}.{name}", depth + 1, wire)
             for name, one in shows.items()
         }
+
+        return (
+            types.SimpleNamespace(**public)
+            if getattr(records, "source", False)
+            else public
+        )
 
     records[kind] = show
     return show
 
 
-def _dictionary(kind, records, wire):
+def dictionary_fields(kind):
     """Resolve presence markers after evaluating postponed annotations."""
-    if kind in records:
-        return lambda value, where, depth, wire: records[kind](
-            value, where, depth, wire
-        )
-    records[kind] = None
     required = set(kind.__required_keys__)
     shows = {}
-    for name, hint in typing.get_type_hints(kind, include_extras=True).items():
+    for name, hint in kind.__annotations__.items():
         if name.startswith("_"):
             continue
+        hint = _resolve(kind, name, hint, "result")
         marks = []
         while (origin := typing.get_origin(hint)) in (
             typing.Required,
@@ -335,10 +403,21 @@ def _dictionary(kind, records, wire):
             marks[:0] = extra
         if marks:
             hint = typing.Annotated[hint, *marks]
-        shows[name] = _build(hint, records, wire)
+        shows[name] = hint
+    return shows, required.intersection(shows)
+
+
+def _dictionary(kind, records, wire):
+    if kind in records:
+        return lambda value, where, depth, wire: records[kind](
+            value, where, depth, wire
+        )
+    records[kind] = None
+    hints, required = dictionary_fields(kind)
+    shows = {name: _build(hint, records, wire) for name, hint in hints.items()}
 
     def show(value, where, depth, wire):
-        if type(value) is not dict or not required.intersection(shows) <= value.keys():
+        if type(value) is not dict or not required <= value.keys():
             raise _wrong(where, "expected the declared dictionary")
         if depth > _DEPTH:
             raise _wrong(where, "the result is nested too deeply")

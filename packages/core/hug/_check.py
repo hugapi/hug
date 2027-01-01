@@ -46,6 +46,7 @@ _KNOWN = frozenset(
         "__hug_require__",
         "__hug_ensure__",
         "__hug_examples__",
+        "__hug_formats__",
         "__hug_local__",
     )
 )

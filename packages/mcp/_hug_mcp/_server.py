@@ -10,10 +10,9 @@ from collections.abc import Callable, Iterable, Mapping
 import hug
 from hug._check import GuaranteeError, _own, permit
 from hug._errors import _safe_message, public_correction
+from hug._formats import applies, formats, projection
 from hug._group import _checks
 from hug._json_schema import entries, result
-from hug._meaning import plain
-from hug._public import publisher
 from hug._sensitive import _sensitive
 from hug._wire import examine, flatten
 from hug.running import execution
@@ -282,7 +281,15 @@ class Tool:
                 raise ValueError(f"{name}: secret values require a custom interface")
         hints = typing.get_type_hints(self.prepared.function, include_extras=True)
         self.hint = hints.get("return", typing.Any)
-        self.publish = publisher(self.hint)
+        self.converters = formats(function, "json", "mcp")
+        self.publish = projection(self.hint, self.converters)
+        text = formats(function, "text", "mcp")
+        self.human = (
+            projection(self.hint, text)
+            if text != formats(function, "structured", "mcp")
+            and applies(self.hint, text, False)
+            else None
+        )
 
     def _hints(self, given):
         """What the function says it does, in the words that AI clients act on."""
@@ -319,7 +326,14 @@ class Tool:
         self.wrapped = False
         if self.hint in (typing.Any, None, type(None), list, tuple, set):
             return None
-        schema = _adapted(result(self.hint, moment_formats=True))
+        schema = _adapted(
+            result(
+                self.hint,
+                converters=self.converters,
+                semantic=True,
+                moment_formats=True,
+            )
+        )
         if text := self.prepared.description.get("return_description"):
             schema["description"] = text
         if schema.get("type") == "object":
@@ -364,14 +378,21 @@ class Tool:
         checked, issues = examine(self.prepared, self.inputs, given, (), places)
         if issues:
             return refused(_said(issues, self.inputs, given))
+        human = None
+
+        def publish(raw):
+            nonlocal human
+            public = self.publish(raw)
+            if self.human:
+                human = self.human(raw)
+            return public
+
         try:
             with execution(report):
                 value = self.prepared.run(
                     checked,
                     confirmed=True,
-                    publish=lambda result: self.publish(
-                        plain(result) if self.hint is typing.Any else result
-                    ),
+                    publish=publish,
                 )
         except hug.InputError as error:
             correction = public_correction(self.prepared.correct(error))
@@ -400,19 +421,21 @@ class Tool:
             return self._failed()
         except Exception:  # noqa: BLE001 - the client learns nothing about it
             return self._failed()
-        return self._reply(value)
+        return self._reply(value, human)
 
     @staticmethod
     def _failed():
         traceback.print_exc(file=sys.stderr)
         return failed(UNKNOWN)
 
-    def _reply(self, value):
+    def _reply(self, value, human):
         content = []
         if value is not None or self.wrapped:
             text = value if type(value) is str else encoded(value)
             if type(value) in (dict, list):
                 value = json.loads(text)  # In the same order as the text.
+            if human is not None:
+                text = human if type(human) is str else encoded(human)
             content = [{"type": "text", "text": text}]
         reply = {"content": content, "isError": False}
         if self.wrapped:

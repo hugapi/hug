@@ -297,7 +297,6 @@ MODULES = {
             "input_format",
             "library",
             "middleware",
-            "output_format",
             "schedule",
             "surface",
             "test",

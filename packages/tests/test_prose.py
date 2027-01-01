@@ -119,6 +119,35 @@ class Prose(unittest.TestCase):
                 self.assertEqual(text.count(value), 1, text)
 
     @unittest.skipUnless(find_spec("_hug_http"), "needs hug-http")
+    def test_documented_converted_field(self):
+        @dataclass
+        class Money:
+            cents: int
+
+        @dataclass
+        class Invoice:
+            price: Annotated[Money, "Price €."]
+
+        def bill() -> Annotated[Invoice, "Final bill."]:
+            return Invoice(Money(35))
+
+        app = hug.Group()
+
+        @app.format(Money, to="json")
+        def amount(value: Money) -> int:
+            return value.cents
+
+        app.get("/bill")(bill)
+        response = app.openapi()["paths"]["/bill"]["get"]["responses"]["200"]
+        self.assertEqual(response["description"], "Final bill.")
+        schema = response["content"]["application/json"]["schema"]
+        field = schema["properties"]["price"]
+        self.assertEqual(field["type"], "integer")
+        self.assertEqual(field["description"], "Price €.")
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/bill").json(), {"price": 35})
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs hug-http")
     def test_list_item_alias(self):
         def print_labels(labels: list[Label]) -> int:
             raise AssertionError("Never invoke for inspection")

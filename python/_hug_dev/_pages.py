@@ -286,7 +286,16 @@ def describe(
                 ]
             )
         invoke, name, doc, fields = handler(
-            function, signature, "form", None, await_result
+            function,
+            signature,
+            "form",
+            None,
+            await_result,
+            interface="tui"
+            if widget_host == "tui"
+            else "desktop"
+            if desktop
+            else "web",
         )
 
         def dispatch(actor, /, **inputs):

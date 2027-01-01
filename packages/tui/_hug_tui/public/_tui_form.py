@@ -6,8 +6,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from threading import get_ident
 
 import hug
+from hug._formats import formats, projection
 from hug._meaning import plain
-from hug._public import publisher
 from hug.running import execution
 
 
@@ -29,7 +29,9 @@ class Form:
         self.text, self.inputs = about["text"], about["inputs"]
         hints = get_type_hints(self.prepared.function, include_extras=True)
         self.dynamic = hints.get("return", Any) is Any
-        self.publish = publisher(hints.get("return", Any))
+        self.publish = projection(
+            hints.get("return", Any), formats(function, "ui", "tui")
+        )
         self.draft = {}
 
     def render(self, screen):

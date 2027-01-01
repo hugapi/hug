@@ -279,6 +279,34 @@ class DeclaredNeeds(unittest.TestCase):
             self.assertEqual(self.needs(source, "hug"), found, source)
             self.assertEqual(self.needs(source, "hug[dev]"), [], source)
 
+    def test_formatter_discovery_is_inert(self):
+        source = """import hug
+raise AssertionError("must not import")
+app=hug.Group()
+@hug.output_format(to="text")
+def display(value:int)->str:
+    raise AssertionError
+@app.format(int,to="json")
+def numeric(value)->float:
+    raise AssertionError
+@hug.output_format.json_convert(bool)
+def truth(value)->str:
+    raise AssertionError
+def read()->int:
+    raise AssertionError
+"""
+        self.assertEqual(self.needs(source, "hug"), [])
+        result = subprocess.run(
+            [HUG, "inspect", self.app, "--json"], check=True, capture_output=True
+        )
+        self.assertEqual(
+            [f["name"] for f in json.loads(result.stdout)["functions"]], ["read"]
+        )
+        self.assertEqual(
+            self.needs("import hug\nhug.output_format.html('hello')", "hug"),
+            [("dev", 2)],
+        )
+
     def test_scripts(self):
         def script(*names):
             listed = json.dumps(names)

@@ -512,7 +512,15 @@ def content_fallback(annotation, binding):
 
 
 def compile_response(
-    annotation, include, ensure, binding, bridge=None, telemetry=None, *, mcp=False
+    annotation,
+    include,
+    ensure,
+    binding,
+    bridge=None,
+    telemetry=None,
+    *,
+    mcp=False,
+    function=None,
 ):
     """Compile the body contract once and check it while providers are open."""
     if getattr(binding, "kind", None) == "cli":
@@ -543,10 +551,23 @@ def compile_response(
     dynamic = hint is Any or hint is inspect.Signature.empty
     if binary and include is not None:
         raise ProjectionError("Use include only on record results.")
+    from ._output_plan import http_choice, mcp_text, selected
+
+    host = "mcp" if mcp else "cli" if command else "http"
+    target = "text" if command and binding.output is None else "json"
+    human = None
+    if function and (
+        mcp
+        or host == "http"
+        and not getattr(binding, "output", None)
+        and not declared_media
+    ):
+        human = selected(function, hint, binding, "text", host, include, explicit=True)
     project = (
         None
         if binary
-        else compile_result(
+        else selected(function, hint, binding, target, host, include)
+        or compile_result(
             hint,
             include=include,
             structural=getattr(binding, "response_model", None) is not None,
@@ -573,7 +594,48 @@ def compile_response(
     if fallback:
         from ._meaning import _Content
 
+    if fallback and host == "http":
+        from hug._formats import formats, projection, runtime_text
+
+        groups = getattr(binding, "format_groups", ())
+        labels = formats(function, "text", host, groups)
+        base = formats(function, "structured", host, groups)
+        human = projection(Any, labels)
+
     def finish(value, args, named):
+        allowed, accept = http_choice.get() or ((dict, str), None)
+        preferred = allowed[0] if allowed else None
+        if (
+            fallback
+            and host == "http"
+            and type(value) not in (Response, FileResponse, bytes)
+        ):
+            semantic = isinstance(value, _Content)
+            if semantic and str not in allowed:
+                return 406, [], "bytes", b""
+            if semantic or not runtime_text(value, labels, base):
+                preferred = dict
+                if not semantic and dict not in allowed:
+                    return 406, [], "bytes", b""
+        if human and mcp and (sink := mcp_text.get()) is not None:
+            sink.append(human(value))
+        if (
+            human
+            and not mcp
+            and preferred is str
+            and type(value) not in (Response, FileResponse)
+        ):
+            text = human(value)
+            if type(text) is not str:
+                raise ProjectionError("HTTP text converters must return str.")
+            if ensure:
+                ensure(project(value), args, named)
+            return (
+                default,
+                [("content-type", "text/plain; charset=utf-8"), ("vary", "Accept")],
+                "bytes",
+                text.encode(),
+            )
         if fallback and isinstance(value, _Content):
             value = str(value)
             if not command and not mcp:
@@ -664,6 +726,12 @@ def compile_response(
                 )
             media = media or declared_media
         encoding = _encoding(public, media, headers, empty=empty, download=download)
+        if fallback and host == "http" and accept and not empty and status < 300:
+            from .output_format import Negotiation
+
+            actual = headers["content-type"].partition(";")[0].lower()
+            if not Negotiation({actual: dict}).select(accept):
+                return 406, [], "bytes", b""
         if command:
             if encoding == "bytes":
                 raise ProjectionError("HTTP bytes cannot be command results.")

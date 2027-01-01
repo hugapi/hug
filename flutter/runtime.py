@@ -20,10 +20,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import get_origin
 
-from hug.rendering import ProjectionError, bindings
-
 import hug
 from hug import rendering
+from hug.rendering import ProjectionError, bindings
 
 COMPONENT_VERSION = 2
 ROOT = Path(__file__).resolve().parent
@@ -1670,7 +1669,7 @@ def _local_form(plan):
     return rendering.desktop_form((invoke, name, doc, fields))
 
 
-def _local_plan(fn, path, aw, text_review):
+def _local_plan(fn, path, aw, text_review, interface="desktop"):
     location = f"{path.name}:{fn.__name__}"
     try:
         signature = (
@@ -1685,7 +1684,7 @@ def _local_plan(fn, path, aw, text_review):
             # Only the table transport owns cursor and limit.
             return signature, None
         return signature, rendering.handler(
-            fn, signature, "ui", None, aw, local_form=True
+            fn, signature, "ui", None, aw, local_form=True, interface=interface
         )
     except ProjectionError as exc:
         # Permit only public paths and fixed framework advice.
@@ -2350,7 +2349,9 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         else:
             selected = [(fn, None) for fn in rendering.adaptive_select(module, names)]
         for fn, entry in selected:
-            signature, plan = _local_plan(fn, path, aw, text_review)
+            signature, plan = _local_plan(
+                fn, path, aw, text_review, getattr(session, "interface", "desktop")
+            )
             functions.append((fn, signature))
             size = (presentation or {}).get("paged_readers", {}).get(fn.__name__)
             if (plan is None) != (size is not None) or (
@@ -3265,6 +3266,9 @@ def main(*, terminal=None, project=None):
                     preview_tables=hasattr(hug, "preview_table"),
                 )
                 try:
+                    session.interface = (
+                        "tui" if terminal else "web" if args.web else "desktop"
+                    )
                     session.script = bool(
                         (presentation or {}).get("surface_plan")
                         and presentation["surface_plan"].script
