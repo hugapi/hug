@@ -1,0 +1,34 @@
+--- a/all/HOPE-321--Native-Packaging-and-Distribution.md
++++ b/all/HOPE-321--Native-Packaging-and-Distribution.md
+@@ -58,3 +58,31 @@
+ ## [First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)
+ 
+ Test terminal-only installation and compatibility independently of desktop binaries and display services.
++
++## One shared Python core (proposed amendment)
++
++Divide Hug so that an application installs only what it ships. The `hug`
++distribution holds what a function means: its description, input checks,
++examples, invariants, shared errors and local calls. Write it in Python alone,
++as one wheel for every platform. Each interface is a distribution of its own
++with a private package. It depends on that exact version of `hug` and on no
++other interface. Code always uses `import hug`. A missing interface names what
++to install.
++
++Keep compiled code where measurements show a gain: tools that read source
++without importing it, and an optional HTTP server. No command, library or
++description may require it.
++
++Two implementations of the declaration rules follow from this, one in Python
++and one in Rust. Hold both to one shared set of cases and to seeded random
++comparison. List every difference with a reason. A new rule needs its cases
++before its code.
++
++A command may save its plan at build time and answer help and mistakes without
++importing the application. The saved plan must match the live function, and a
++check in continuous integration must fail when it does not. Never skip a rule
++because a plan is out of date.
++
++This changes the combined platform wheel of this proposal into `hug-dev`, and
++replaces the separate import roots of the earlier runtime amendment. Report
++sizes, removal in any order and the upgrade from Hug 2.7 before publication.

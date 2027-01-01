@@ -13,9 +13,11 @@ priorities below describe individual workstreams.
 
 ## Proposed · one shared core
 
-[Stage 0](research/shared-core.md) measured a small native core that every
-interface would depend on. The [goal](SHARED_CORE_GOAL.md) lists the stages and
-their gates. Start Stage 1 only after its review. HOPE 321 changes with it.
+[Stage 0](research/shared-core.md) measured a small core that every interface
+would depend on. The maintainer chose Python for the core and the interfaces,
+and Rust for reading source and serving HTTP. The [goal](SHARED_CORE_GOAL.md)
+lists the stages and their gates. Stage 1 is the core and hug-cli. The
+[proposed HOPE 321 amendment](docs/shared-core.patch) follows that choice.
 
 ## Draft · Level Zero
 

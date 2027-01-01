@@ -1,13 +1,14 @@
 # Implementation status
 
 **Shared core, Stage 0.** The [evidence](research/shared-core.md) for
-[one native core shared by every interface](SHARED_CORE_GOAL.md) is complete on
+[one core shared by every interface](SHARED_CORE_GOAL.md) is complete on
 Linux x86-64. `tests/corpus` holds every interface to one set of declarations
 and lists each difference. Integers and `--no-name` switches follow one rule in
 both parsers. The native command parser and the package layout are prototypes in
 `research/shared-core` and ship nowhere. A Python launcher with the same saved
 plan started as fast as the native one. Rust does gain in serving HTTP, reading
-source and answering help without Python. Stage 1 waits for a decision.
+source and answering help without Python. The core and the interfaces will be
+Python, with Rust for reading source and serving HTTP. Stage 1 is under way.
 
 **Standalone runtimes (HOPE 306, 309, 321, 336).** The [local runtime
 guide](docs/standalone-runtimes.md) describes five Python distributions

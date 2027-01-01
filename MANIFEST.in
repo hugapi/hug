@@ -14,7 +14,7 @@ include tools/build_runtimes.py tools/check_runtimes.py tools/measure_runtimes.p
 include tools/check_runtime_sdk.py tools/runtime_cases.py tools/runtime_pty.py
 recursive-include runtimes *.py
 include packaging/runtimes/*/*.py packaging/runtimes/*/pyproject.toml
-include docs/standalone-runtimes.patch
+include docs/standalone-runtimes.patch docs/shared-core.patch
 include tools/check_upgrade.py tools/verify_pair.py
 include tools/check_first_minutes.py flutter/native_smoke.py
 include tests/check_inventory_cli.py examples/inventory/pyproject.toml

@@ -8,29 +8,37 @@ respects it. An app shipping only a CLI or an API installs that interface
 plus the core, not the others. Use Rust wherever it gives a measured gain.
 Behave the same everywhere.
 
+Stage 0 measured where that is. After it the maintainer chose a core and
+interfaces in Python, with Rust for reading source and serving HTTP. The text
+below includes that decision.
+
 Work one stage at a time. Commit each stage, report measurements and stop
 for a decision at any stop condition. The evidence for the first stage is in
 [research/shared-core.md](research/shared-core.md).
 
 ## End state
 
-- `hug`: the small native core (abi3, CPython 3.11+). Owns `import hug`,
-  plans, binding, validation, command parsing, sensitive-name rules, shared
-  errors, examples, invariants and hug.local.
+- `hug`: the small core, in Python alone (3.11+), one wheel for every platform.
+  Owns `import hug`, descriptions, validation, sensitive-name rules, shared
+  errors, examples, invariants and hug.local. No compiled dependency.
 - `hug[cli]`, `hug[http]`, `hug[mcp]`, `hug[tui]`: install hug-cli, hug-http,
   hug-mcp or hug-tui. Each owns a private package such as `_hug_cli`, depends
   on hug, and never depends on another interface.
 - `hug[storage]` (hug-storage) and `hug[tasks]`: capabilities. They depend on
   core only.
-- `hug[dev]`: the four interfaces plus storage and hug-dev (native hug tool,
-  source analysis, docs). Other extras (app, studio and so on) stay additive.
+- `hug[dev]`: the four interfaces plus storage and hug-dev (the hug tool and
+  source analysis in Rust, docs). Other extras (app, studio and so on) stay additive.
   `hug[everything]` is all of it.
 - Code always uses `import hug`. Interfaces load on first use from a fixed
   lookup list (static `__getattr__` table, TYPE_CHECKING imports), with editor
   and type-checker support. A missing one names what to install.
-- No file has two owners. One identity per class, one maintained parser, no
-  permanent pure Python fallback. Mismatched versions are refused. Full-hug
-  native code may link the same Rust crate; exchange plans as versioned JSON.
+- No file has two owners. One identity per class. Mismatched versions are
+  refused.
+- Two implementations of the rules, and no third: Python for programs that run
+  a function, Rust for tools that read it without importing it and for the
+  native server. tests/corpus holds them equal, with listed differences only. A
+  new rule needs its corpus cases first. They exchange descriptions as
+  versioned JSON.
 
 ## Stage 0: prove it first
 
@@ -55,8 +63,9 @@ reproducible scripts and written evidence, not a new shipped package.
 
 ## Stage 1: the core and hug-cli
 
-- Versioned saved plan form, written by the core itself. Delete the Python
-  parser only after the corpus passes on the native core.
+- One description of a function as versioned, JSON-safe data. Live functions and
+  saved plans go through the same checks, built from it.
+- One Python command parser. It reads a saved plan, and hug.Command uses it too.
 - Apps can generate a plan at build time, with a small launch module outside
   their own package so help never imports the app. Normal `[project.scripts]`
   work. CI fails if the plan differs from the live function. Editable installs
@@ -77,7 +86,10 @@ reproducible scripts and written evidence, not a new shipped package.
   reference. Prepare checks once per function; gate: at least 10x faster than
   today's 196 µs for a simple function with one rule before and one after.
 - Design all shared core contents now, but move only what a CLI needs.
-- Gate: core at most 400 KB compressed. On Linux, isort help, version and bad
+- The packages are built beside today's full package, which keeps its name and
+  its own copies until Stage 2. The older hug-core, hug-http, hug-mcp and
+  hug-tui builds stay until Stage 3 replaces them.
+- Gate: core at most 50 KB compressed. On Linux, isort help, version and bad
   options at most 18 ms median. Report real runs separately.
 
 ### Core contents (designed in Stage 1, moved in Stages 2 and 3)
@@ -92,7 +104,7 @@ reproducible scripts and written evidence, not a new shipped package.
 - One declaration each for permission, progress, supplied values, files,
   streams, public result fields and error meanings.
 - Styling, layout, flags, routes, status codes, login systems and storage stay
-  out. Rarely used parts load only when needed. The 400 KB and 18 ms limits
+  out. Rarely used parts load only when needed. The 50 KB and 18 ms limits
   still apply. The corpus covers every item on every interface.
 
 ## Stage 2: move today's full package into hug-dev
@@ -119,8 +131,8 @@ reproducible scripts and written evidence, not a new shipped package.
 
 ## Stage 4: optional, only if measurements justify it
 
-- Native HTTP server add-on; stop if no clear gain over a standard Python
-  server. Rust launcher for near-instant help and completion; stop if pip,
+- Native HTTP server add-on. Stage 0 measured 1.6 to 2.8 times the requests of
+  the fastest Python setup. hug-http keeps working on any Python server. Rust launcher for near-instant help and completion; stop if pip,
   pipx, uv or Windows makes it unreliable.
 
 ## Rules for every stage
