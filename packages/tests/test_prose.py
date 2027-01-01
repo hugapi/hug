@@ -41,6 +41,47 @@ class Prose(unittest.TestCase):
         self.assertTrue(fields[1]["many"] and fields[1]["nullable"])
         self.assertEqual(hug.describe(ship)["return_description"], "Packages sent.")
 
+    def test_alias_with_list_factory(self):
+        @dataclass
+        class Package:
+            tags: list[Label] = field(default_factory=list)
+
+        def count(package: Package) -> int:
+            return len(package.tags)
+
+        plan = hug.prepare(count)
+        self.assertEqual(plan.description["inputs"][0]["item_help"], "Étiquette.")
+        self.assertEqual(plan.call({}), 0)
+        self.assertEqual(plan.call({"package.tags": ["fragile"]}), 1)
+
+    def test_nested_result_conflicts(self):
+        @dataclass
+        class Receipt:
+            price: Annotated[int, "First", "Second"]
+
+        def receipts() -> list[Receipt]:
+            raise AssertionError("Never invoke for inspection")
+
+        with self.assertRaisesRegex(TypeError, "declare help only once"):
+            hug.prepare(receipts)
+        with self.assertRaisesRegex(TypeError, "declare help only once"):
+            hug.present(receipts, [Receipt(1)], to="json")
+        if hug._dev is not None:
+            from hug._projection import compile_result
+
+            with self.assertRaisesRegex(TypeError, "declare help only once"):
+                compile_result(list[Receipt])
+
+        @dataclass
+        class Public:
+            value: int
+            _private: Annotated[int, "First", "Second"] = 1
+
+        def safe() -> Public:
+            return Public(2)
+
+        self.assertEqual(hug.present(safe, hug.prepare(safe).call({})), {"value": 2})
+
     def test_precedence_and_conflicts(self):
         def quote(
             weight: Annotated[float, "Packed mass."],
@@ -300,7 +341,7 @@ class Prose(unittest.TestCase):
     def test_documented_defaults_and_selected_items(self):
         @dataclass
         class Batch:
-            tags: Annotated[list[str], "Labels."] = field(default_factory=list)
+            tags: Annotated[list[Label], "Labels."] = field(default_factory=list)
 
         @dataclass
         class Stock:
@@ -315,7 +356,9 @@ class Prose(unittest.TestCase):
 
         op = app.openapi()["paths"]["/stock"]["post"]
         body = op["requestBody"]["content"]["application/json"]["schema"]
-        self.assertEqual(body["properties"]["tags"]["description"], "Labels.")
+        tags = body["properties"]["tags"]
+        self.assertEqual(tags["description"], "Labels.")
+        self.assertEqual(tags["items"]["description"], "Étiquette.")
         self.assertNotIn("editor", json.dumps(op))
         with hug.TestClient(app) as client:
             self.assertEqual(client.post("/stock", json={}).json(), [{"count": 0}])

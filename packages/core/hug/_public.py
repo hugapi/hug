@@ -209,7 +209,9 @@ def _member(kind):
 def _ruled(hint, records, wire):
     """A type with more to say. A rule holds here too, or the type is refused."""
     from ._describe import _read_type, _Unsupported
+    from ._prose import help_text
 
+    help_text(hint)
     inner = _build(typing.get_args(hint)[0], records, wire)
     if all(type(mark) is str for mark in hint.__metadata__):
         return inner  # Only help.
