@@ -1989,6 +1989,42 @@ def test_multiple_cli(hug_api):
     hug_api.cli([None, "multiple", "-i", "one", "-i", "two"])
 
 
+@pytest.mark.parametrize("cache", (False, True))
+def test_static_missing_preserves_explicit_cache_control(hug_api, tmp_path, cache):
+    @hug.static("/assets", cache=cache, api=hug_api, response_headers={"Cache-Control": "no-store"})
+    def assets():
+        return [str(tmp_path)]
+
+    (tmp_path / "found.txt").write_text("found")
+    for headers, status in (({}, falcon.HTTP_200), ({"range": "bytes=1-"}, falcon.HTTP_206),
+                            ({"range": "bytes=9-"}, falcon.HTTP_416)):
+        result = hug.test.get(hug_api, "/assets/found.txt", headers=headers)
+        assert result.status == status
+        assert result.headers_dict["cache-control"] == "no-store"
+
+    response = hug.test.get(hug_api, "/assets/missing.txt")
+    assert response.status == falcon.HTTP_404
+    assert response.headers_dict["cache-control"] == "no-store"
+
+
+def test_static_cache(hug_api, tmp_path):
+    """Test to ensure static files are sent with a cache header, but missing files are not"""
+    (tmp_path / "found.txt").write_text("found")
+
+    @hug.static("/static", cache={"max_age": 60}, api=hug_api)
+    def files():
+        return [str(tmp_path)]
+
+    response = hug.test.get(hug_api, "/static/found.txt")
+    assert response.headers_dict["cache-control"] == "public, max-age=60"
+    response = hug.test.get(hug_api, "/static/found.txt", headers={"range": "bytes=9-"})
+    assert response.status == falcon.HTTP_416
+    assert "cache-control" not in response.headers_dict
+    response = hug.test.get(hug_api, "/static/missing.txt")
+    assert response.status == falcon.HTTP_404
+    assert "cache-control" not in response.headers_dict
+
+
 @pytest.mark.parametrize("parent", ["..", "%2e%2e"])
 def test_static_sibling(hug_api, tmp_path, parent):
     root = tmp_path / "static"

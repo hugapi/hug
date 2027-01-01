@@ -291,6 +291,11 @@ class TestStaticRouter(TestHTTPRouter):
         assert self.route2.route["urls"] == ("/here", "/there")
         assert self.route2.route["api"] == "api"
 
+    def test_init_cache(self):
+        assert self.route.route["cache"] == {}
+        assert self.route2.route["cache"] == {"no_store": True}
+        assert "cache" not in StaticRouter("/here").route
+
 
 class TestSinkRouter(TestHTTPRouter):
     """Collection of tests to ensure that the SinkRouter works as expected"""
