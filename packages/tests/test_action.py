@@ -275,6 +275,26 @@ class Http(unittest.TestCase):
                 self.assertEqual(client.get("/restricted").status_code, 403)
         self.assertEqual(calls, ["checked", "checked"])
 
+    @unittest.skipUnless(ALONE, "standalone decorators accept iterators")
+    def test_reused_decorator_keeps_permission(self):
+        app, calls = hug.Group(), []
+        restricted = app.get(requires=iter([lambda: False]))
+
+        @restricted
+        def first() -> str:
+            calls.append(1)
+            return "one"
+
+        @restricted
+        def second() -> str:
+            calls.append(2)
+            return "two"
+
+        with hug.TestClient(app) as client:
+            for route in ("/first", "/second"):
+                self.assertEqual(client.get(route).status_code, 403)
+        self.assertEqual(calls, [])
+
     def test_changed_action_invalidates_the_route(self):
         app, calls = hug.Group(), []
 

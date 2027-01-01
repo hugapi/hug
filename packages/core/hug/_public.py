@@ -30,9 +30,9 @@ def _wrong(where, problem):
     )
 
 
-def _scalar(value, where):
+def _scalar(value, where, wire):
     kind = type(value)
-    if kind is int and not -(2**63) <= value < 2**63:
+    if wire and kind is int and not -(2**63) <= value < 2**63:
         raise _wrong(where, "expected a signed 64-bit integer")
     if kind is float and not isfinite(value):
         raise _wrong(where, "expected a finite number")
@@ -48,7 +48,7 @@ def _scalar(value, where):
     return str(value) if isinstance(value, Path) else value
 
 
-def _any(value, where, depth):
+def _any(value, where, depth, wire):
     """Without a type the value itself says what is public.
 
     A date, a local time, a path and a set need a declared type, which tells the
@@ -56,26 +56,29 @@ def _any(value, where, depth):
     """
     kind = type(value)
     if value is None or kind in _CLEAR:
-        return _scalar(value, where)
+        return _scalar(value, where, wire)
     if kind is datetime and value.utcoffset() is not None:
-        return _scalar(value, where)
+        return _scalar(value, where, wire)
     if depth > _DEPTH:
         raise _wrong(where, "the result is nested too deeply")
     if kind in (list, tuple):
-        return [_any(v, f"{where}[{i}]", depth + 1) for i, v in enumerate(value)]
+        return [_any(v, f"{where}[{i}]", depth + 1, wire) for i, v in enumerate(value)]
     if kind is dict:
-        return _mapping(_any, value, where, depth)
+        return _mapping(_any, value, where, depth, wire)
     if isinstance(value, Enum) and isinstance(value.value, str):
-        return _any(value.value, where, depth + 1)
+        return _any(value.value, where, depth + 1, wire)
     if kind is Page:
         return {
-            "items": _any(value.items, f"{where}.items", depth + 1),
+            "items": _any(value.items, f"{where}.items", depth + 1, wire),
             "next_cursor": value.next_cursor,
         }
     if dataclasses.is_dataclass(kind):
         return {
             field.name: _any(
-                _read(value, field.name, where), f"{where}.{field.name}", depth + 1
+                _read(value, field.name, where),
+                f"{where}.{field.name}",
+                depth + 1,
+                wire,
             )
             for field in dataclasses.fields(value)
             if field.name[0] != "_"
@@ -83,23 +86,26 @@ def _any(value, where, depth):
     raise _wrong(where, "convert unsupported result to plain data")
 
 
-def _mapping(show, value, where, depth):
+def _mapping(show, value, where, depth, wire):
     if any(type(key) is not str for key in value):
         raise _wrong(where, "expected text keys")
     return {
-        key: show(item, f"{where}.value", depth + 1)
+        key: show(item, f"{where}.value", depth + 1, wire)
         for key, item in value.items()
         if key[:1] != "_"
     }
 
 
-def publisher(hint: "typing.Any") -> "typing.Callable[[typing.Any], typing.Any]":
+def publisher(
+    hint: "typing.Any", *, wire: bool = True
+) -> "typing.Callable[[typing.Any], typing.Any]":
     """Return what turns a result of this type into its public, plain form.
 
-    Use typing.Any for a function that declares no result type.
+    Use typing.Any for a function that declares no result type. Text commands
+    can print whole numbers beyond the signed 64-bit wire limit.
     """
     show = _build(hint, {})
-    return lambda value: show(value, "result", 0)
+    return lambda value: show(value, "result", 0, wire)
 
 
 def _build(hint, records):
@@ -136,7 +142,7 @@ def _build(hint, records):
 
 
 def _exactly(kind):
-    def show(value, where, depth):
+    def show(value, where, depth, wire):
         if kind is float and type(value) is int:
             try:
                 value = float(value)
@@ -144,7 +150,7 @@ def _exactly(kind):
                 raise _wrong(where, "the number is too large for a float") from None
         if type(value) is not kind and not (kind is Path and isinstance(value, Path)):
             raise _wrong(where, f"expected {kind.__name__}")
-        return _scalar(value, where)
+        return _scalar(value, where, wire)
 
     return show
 
@@ -156,10 +162,10 @@ def _choice(choices):
         )
     known = [(type(choice), choice) for choice in choices]
 
-    def show(value, where, depth):
+    def show(value, where, depth, wire):
         if (type(value), value) not in known:
             raise _wrong(where, "expected a declared choice")
-        return _scalar(value, where)
+        return _scalar(value, where, wire)
 
     return show
 
@@ -168,10 +174,10 @@ def _member(kind):
     if not all(isinstance(member.value, str) for member in kind):
         raise TypeError("Use an Enum with text as its values.")
 
-    def show(value, where, depth):
+    def show(value, where, depth, wire):
         if type(value) is not kind:
             raise _wrong(where, f"expected {kind.__name__}")
-        return _any(value.value, where, depth + 1)
+        return _any(value.value, where, depth + 1, wire)
 
     return show
 
@@ -191,26 +197,26 @@ def _ruled(hint, records):
         raise TypeError("The result has a rule that cannot be checked here.")
     read = _reader(item, "result")
 
-    def show(value, where, depth):
+    def show(value, where, depth, wire):
         problem = read(value)[1]
         if problem:
             raise _wrong(where, "the value breaks its declared rule")
-        return inner(value, where, depth)
+        return inner(value, where, depth, wire)
 
     return show
 
 
 def _either(hints, shows):
-    def show(value, where, depth):
+    def show(value, where, depth, wire):
         # The nearest class decides. What breaks a rule there does not pass as
         # something less strict.
         for kind in type(value).__mro__:
             for hint, one in zip(hints, shows, strict=True):
                 if kind is hint:
-                    return one(value, where, depth)
+                    return one(value, where, depth, wire)
         for one in shows:
             try:
-                return one(value, where, depth)
+                return one(value, where, depth, wire)
             except GuaranteeError:
                 continue
         raise _wrong(where, "expected a declared type")
@@ -219,25 +225,25 @@ def _either(hints, shows):
 
 
 def _container(kind, item):
-    def show(value, where, depth):
+    def show(value, where, depth, wire):
         if type(value) is not kind:
             raise _wrong(where, f"expected {kind.__name__}")
         if depth > _DEPTH:
             raise _wrong(where, "the result is nested too deeply")
         if kind is dict:
-            return _mapping(item, value, where, depth)
-        return [item(v, f"{where}[{i}]", depth + 1) for i, v in enumerate(value)]
+            return _mapping(item, value, where, depth, wire)
+        return [item(v, f"{where}[{i}]", depth + 1, wire) for i, v in enumerate(value)]
 
     return show
 
 
 def _part(item):
-    def show(value, where, depth):
+    def show(value, where, depth, wire):
         if type(value) is not Page:
             raise _wrong(where, "expected a hug.Page")
         return {
             "items": [
-                item(v, f"{where}.items[{i}]", depth + 1)
+                item(v, f"{where}.items[{i}]", depth + 1, wire)
                 for i, v in enumerate(value.items)
             ],
             "next_cursor": value.next_cursor,
@@ -247,11 +253,11 @@ def _part(item):
 
 
 def _fixed(items):
-    def show(value, where, depth):
+    def show(value, where, depth, wire):
         if type(value) is not tuple or len(value) != len(items):
             raise _wrong(where, f"expected a tuple of {len(items)}")
         return [
-            one(v, f"{where}[{i}]", depth + 1)
+            one(v, f"{where}[{i}]", depth + 1, wire)
             for i, (one, v) in enumerate(zip(items, value, strict=True))
         ]
 
@@ -270,17 +276,19 @@ def fields(kind: type) -> "dict[str, typing.Any]":
 
 def _record(kind, records):
     if kind in records:
-        return lambda value, where, depth: records[kind](value, where, depth)
+        return lambda value, where, depth, wire: records[kind](
+            value, where, depth, wire
+        )
     records[kind] = None
     shows = {name: _build(hint, records) for name, hint in fields(kind).items()}
 
-    def show(value, where, depth):
+    def show(value, where, depth, wire):
         if not isinstance(value, kind):
             raise _wrong(where, "expected the declared record")
         if depth > _DEPTH:
             raise _wrong(where, "the result is nested too deeply")
         return {
-            name: one(_read(value, name, where), f"{where}.{name}", depth + 1)
+            name: one(_read(value, name, where), f"{where}.{name}", depth + 1, wire)
             for name, one in shows.items()
         }
 

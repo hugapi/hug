@@ -10,7 +10,7 @@ import sys
 from contextvars import ContextVar
 
 from hug._check import MAX_DIGITS, fingerprint
-from hug._group import _dev, _word
+from hug._group import _checks, _dev, _word
 from hug._rules import raw
 
 from . import _launch
@@ -637,6 +637,8 @@ def group_cli(group, name=None, /, *functions, requires=None, **settings):  # ty
         for function in (name, *functions):
             group_cli(group)(function)
         return None if functions else name
+
+    requires = _checks(requires)
 
     def register(function):
         given = name or _word(function.__name__)

@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 import hug
 from hug._check import _own
+from hug._group import _checks
 from hug._public import publisher
 from hug._sensitive import _sensitive
 
@@ -114,7 +115,8 @@ def group_route(
         _segments(path)
     _checked(options)
     settings = dict(options)
-    requires, tags = settings.pop("requires", None), settings.pop("tags", ())
+    requires = _checks(settings.pop("requires", None))
+    tags = settings.pop("tags", ())
 
     def attach(function):
         where = path if path is not None else f"/{function.__name__}"

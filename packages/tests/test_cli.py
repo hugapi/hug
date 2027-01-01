@@ -159,6 +159,36 @@ class Live(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, 'result="print"'):
             check("status", "text")
 
+    def test_print_projects_mappings_and_keeps_whole_numbers(self):
+        from collections import UserDict
+
+        class Public(TypedDict):
+            name: str
+
+        def mapping():
+            return UserDict(name="Ada", _token="private")
+
+        def declared() -> Public:
+            return {"name": "Ada", "_token": "private"}
+
+        def numbers() -> list[int]:
+            return [2**90]
+
+        def nested():
+            return {"number": 2**90, "_token": "private"}
+
+        for function, expected in (
+            (declared, {"name": "Ada"}),
+            (numbers, 2**90),
+            (nested, {"number": 2**90}),
+        ):
+            self.assertEqual(
+                run(hug.Command(function, result="print")), (0, f"{expected}\n", "")
+            )
+        status, out, err = run(hug.Command(mapping, result="print"))
+        self.assertEqual((status, out), (1, ""))
+        self.assertNotIn("private", err)
+
     def test_options_and_sections(self):
         class Options(TypedDict, total=False):
             files: Annotated[list[str], hug.Argument(), "Files to read."]
@@ -251,6 +281,23 @@ class Live(unittest.TestCase):
 
 
 class Groups(unittest.TestCase):
+    @unittest.skipUnless(hug._dev is None, "standalone decorators accept iterators")
+    def test_reused_decorator_keeps_permission(self):
+        app, calls = hug.Group(), []
+        restricted = app.cli(requires=iter([lambda: False]))
+
+        @restricted
+        def first() -> None:
+            calls.append(1)
+
+        @restricted
+        def second() -> None:
+            calls.append(2)
+
+        for command in ("first", "second"):
+            self.assertNotEqual(run(app, command)[0], 0)
+        self.assertEqual(calls, [])
+
     def test_every_way_to_add_a_command(self):
         group = hug.Group()
 

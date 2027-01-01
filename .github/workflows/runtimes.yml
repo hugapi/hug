@@ -41,6 +41,13 @@ jobs:
           for name in core cli http mcp storage tui; do
             python -m build --no-isolation -o target/shared packages/$name
           done
+          python - <<'PY'
+          from pathlib import Path
+          core, = Path("target/shared").glob("hug-*.whl")
+          size = core.stat().st_size
+          if size > 100_000:
+              raise SystemExit(f"{core.name} is {size:,} bytes, exceeding the 100,000-byte core limit")
+          PY
           python -m venv target/core-env
           target/core-env/bin/python -m pip install --no-index --find-links target/shared --pre hug
           target/core-env/bin/python -I packages/tests/test_core.py

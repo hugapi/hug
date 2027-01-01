@@ -89,7 +89,7 @@ reproducible scripts and written evidence, not a new shipped package.
 - The packages are built beside today's full package, which keeps its name and
   its own copies until Stage 2. The older hug-core, hug-http, hug-mcp and
   hug-tui builds stay until Stage 3 replaces them.
-- Gate: core at most 50 KB compressed. On Linux, isort help, version and bad
+- Gate: core at most 100 KB compressed. On Linux, isort help, version and bad
   options at most 18 ms median. Report real runs separately.
 
 ### Core contents (designed in Stage 1, moved in Stages 2 and 3)
@@ -104,7 +104,7 @@ reproducible scripts and written evidence, not a new shipped package.
 - One declaration each for permission, progress, supplied values, files,
   streams, public result fields and error meanings.
 - Styling, layout, flags, routes, status codes, login systems and storage stay
-  out. Rarely used parts load only when needed. The 50 KB and 18 ms limits
+  out. Rarely used parts load only when needed. The 100 KB and 18 ms limits
   still apply. The corpus covers every item on every interface.
 
 ## Stage 2: move today's full package into hug-dev

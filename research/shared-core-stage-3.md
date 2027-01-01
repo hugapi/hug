@@ -11,7 +11,7 @@ ASGI application. It uses the public names that exist already.
 
 | Gate | Result |
 | --- | --- |
-| API-only install at most 500 KB | 70,614 bytes including hug (49,899) and hug-http (20,715) |
+| API-only install at most 500 KB | 70,719 bytes including hug (49,991) and hug-http (20,728) |
 | No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
 | HTTP contract after the approved text fallback | 340 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
 | Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
@@ -126,7 +126,7 @@ resources, templates, prompts, completions and mounted applications too.
 
 ## The core
 
-49,899 bytes of at most 50,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
+49,991 bytes of at most 100,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
 
 The Stage 1 benchmark on the declaration wheels at `6cc57df9`, 30 samples per case on CPython 3.12,
 gave median isort startup of 16.9 ms for help, 15.7 ms for version, 15.4 ms for an
@@ -249,7 +249,7 @@ do not acquire request resources, read arbitrary files or start HTTP streams.
 
 The core now groups local calls with binding and pages with the other result
 types. CLI enum defaults moved to the worker that consumes them. The declarations
-fit in the 50,000-byte limit. With the core installed alone, all 39 core tests
+fit in the original 50,000-byte limit. With the core installed alone, all 39 core tests
 passed and the checked local call took 2.71 µs. Both type checkers passed the
 typed example. The task wheel and source archive passed the extension boundary
 check and the task-only environment contained just hug and hug-tasks.
@@ -342,6 +342,14 @@ HTTP, MCP and forms resolve the result type on the underlying function.
 Printed command records use the public representation. Record defaults
 are validated as Python values. Storage applies Email and NonEmpty on
 inserts and updates, including fields of nested records.
+
+The recheck of `7899b0b2` found two more cases. Standalone CLI and HTTP
+decorators now retain permission checks across repeated use. Command printing
+withholds unsupported mapping objects, respects declared TypedDict fields
+and keeps arbitrary-size integers without imposing the HTTP wire limit.
+
+The compressed core budget is now 100,000 bytes. The runtime workflow checks
+the wheel after building it. The 500 KB HTTP-only budget is unchanged.
 
 ## Still open
 

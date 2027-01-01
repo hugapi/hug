@@ -456,22 +456,37 @@ def _watched(call):
             sys.stderr.flush()
 
 
-def _printed(function, value):
-    """Keep ordinary command scalars fast. Project records before printing."""
-    if not isinstance(value, (dict, list, tuple, set, frozenset)) and not hasattr(
-        type(value), "__dataclass_fields__"
-    ):
-        return value
-    from typing import Any, get_type_hints
+def _printer(prepared):
+    """Prepare public record output before a command can have effects."""
+    result = prepared.description["result"]
+    if result and result["kind"] in ("bool", "str", "int", "float"):
+        return None  # Already checked by the core, including scalar lists.
+    from typing import Any, get_type_hints, is_typeddict
 
     from hug._meaning import plain
     from hug._public import publisher
 
-    shown = plain(value)
-    if shown is not value:
-        return shown
-    hint = get_type_hints(function, include_extras=True).get("return", Any)
-    return publisher(hint)(value)
+    hint = get_type_hints(prepared.function, include_extras=True).get("return", Any)
+    if is_typeddict(hint):
+        fields = {
+            key: publisher(kind, wire=False)
+            for key, kind in get_type_hints(hint).items()
+            if not key.startswith("_")
+        }
+        required = hint.__required_keys__ & fields.keys()
+
+        def record(value):
+            if type(value) is not dict or not required <= value.keys():
+                raise GuaranteeError(
+                    "Expected the declared dictionary. Result withheld."
+                )
+            return {
+                key: show(value[key]) for key, show in fields.items() if key in value
+            }
+
+        return record
+    show = publisher(hint, wire=False)
+    return lambda value: show(plain(value) if hint is Any else value)
 
 
 def invoke(plan, prepared, values, prog, *, publish=None):
@@ -518,17 +533,9 @@ def finish(plan, result):
 def run(plan, prepared, values, prog):
     """Call, present and turn a withheld result into a failure without details."""
 
-    def publish(value):
-        return _printed(prepared.function, value)
-
+    publish = _printer(prepared) if plan["result"] == "print" else None
     try:
-        result = invoke(
-            plan,
-            prepared,
-            values,
-            prog,
-            publish=publish if plan["result"] == "print" else None,
-        )
+        result = invoke(plan, prepared, values, prog, publish=publish)
     except GuaranteeError as error:
         say(f"{_diagnostic(prog)}: {error}")
         return 1
