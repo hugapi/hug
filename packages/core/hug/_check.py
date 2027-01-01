@@ -5,13 +5,17 @@ saved at build time therefore go through the same checks. Nothing here imports
 typing, inspect or re, because a saved command starts through this module.
 """
 
+from sys import modules
+
 from ._errors import InputError
-from ._rules import _DEFERRED, _FUNCTION, Dependency, Mark, names, raw
+from ._rules import _DEFERRED, _FUNCTION, Dependency, names, raw
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from typing import Any
+    from typing import Any, Literal
+
+    _Source = Literal["python", "json", "text"]
 
 MAX_DIGITS = 4300  # CPython refuses to read a longer decimal integer by default.
 _DIGITS = frozenset("0123456789")
@@ -35,7 +39,9 @@ EXPECTED = {
     "time": "a time such as 09:30",
     "datetime": "a date and time such as 2027-01-31T09:30",
 }
-_KNOWN = frozenset(("__hug_require__", "__hug_ensure__", "__hug_examples__"))
+_KNOWN = frozenset(
+    ("__hug_require__", "__hug_ensure__", "__hug_examples__", "__hug_local__")
+)
 
 
 class RuleError(RuntimeError):
@@ -48,14 +54,16 @@ class GuaranteeError(RuntimeError):
 
 def plain(function):
     """Refuse what these checks cannot hold, instead of leaving it out."""
-    function = raw(function)
+    given, function = function, raw(function)
     if (
         type(function) is not _FUNCTION
         or function.__code__.co_flags & _DEFERRED
         or "__wrapped__" in function.__dict__
+        or "__signature__" in function.__dict__
     ):
         raise TypeError("Use an ordinary, synchronous Python function.")
-    for key in function.__dict__:
+    # A policy can stand on hug.local's wrapper as well as on the function.
+    for key in (*function.__dict__, *given.__dict__):
         if key.startswith("__hug_") and key not in _KNOWN:
             raise TypeError(
                 "This function declares a policy that the core cannot enforce. "
@@ -180,9 +188,9 @@ def _typed(kind):
     elif kind == "path":
 
         def read(value):
-            from pathlib import PurePath
+            from pathlib import Path
 
-            if not isinstance(value, PurePath):
+            if not isinstance(value, Path):
                 raise ValueError  # noqa: TRY004 - one answer for any wrong value
             return value
 
@@ -318,54 +326,69 @@ def _required(function):
     return (*placed[: len(placed) - count], *(n for n in named if n not in kept))
 
 
-def _marks(hint):
-    """List what an annotation says about checks, without importing typing.
+def _marks(hint, names):
+    """List everything an annotation says about checks, without importing typing.
 
     The words have to come out the same on every Python version, because a plan
-    saved on one starts on another.
+    saved on one starts on another. Anything unknown has to leave a word too.
     """
-    if isinstance(hint, str):
-        return [hint]
-    if hint is None:
-        return ["NoneType"]
-    if isinstance(hint, Mark) or type(hint).__module__ == "annotated_types":
-        return [repr(hint)]
     if hasattr(hint, "__forward_arg__"):
-        return [hint.__forward_arg__]
+        owner = getattr(hint, "__forward_module__", None)
+        names = vars(modules.get(owner, owner)) if owner else names
+        hint = hint.__forward_arg__
+    if isinstance(hint, str):
+        # As typing.get_type_hints does, so that no alias hides a change.
+        return _marks(eval(hint, names), names)
+    if hint is None:
+        return ["builtins.NoneType"]
+    if type(hint).__name__ == "TypeAliasType":
+        return _marks(hint.__value__, vars(modules[hint.__module__]))
     if hasattr(hint, "__required_keys__"):
-        return [
+        names = vars(modules[hint.__module__])
+        return [sorted(hint.__required_keys__)] + [
             f"{name}: {mark}"
             for name, part in hint.__annotations__.items()
-            for mark in _marks(part)
+            for mark in _marks(part, names)
         ]
-    found, parts = [], getattr(hint, "__args__", ())
     if hasattr(hint, "__metadata__"):
         # Text here is help. It says nothing about checks.
-        given = (mark for mark in hint.__metadata__ if not isinstance(mark, str))
-        found += [mark for part in given for mark in _marks(part)]
-        parts = (hint.__origin__,)
-    elif type(hint).__name__ == "_LiteralGenericAlias":
-        return [repr(list(parts))]
-    elif getattr(hint, "__origin__", None) is list:
-        found.append("list")
+        found = [repr(mark) for mark in hint.__metadata__ if not isinstance(mark, str)]
+        return found + _marks(hint.__origin__, names)
+    origin, parts = getattr(hint, "__origin__", None), getattr(hint, "__args__", ())
+    if type(hint).__name__ == "_LiteralGenericAlias":
+        return [f"Literal{list(parts)}"]
+    if type(hint).__name__ in ("UnionType", "_UnionGenericAlias", "Union"):
+        found = []
+    elif origin is not None:
+        found = [getattr(origin, "__qualname__", None) or repr(origin)]
     elif isinstance(hint, type):
-        return [hint.__qualname__]
-    return found + [mark for part in parts for mark in _marks(part)]
+        # Python moves classes between the files of one package.
+        return [f"{hint.__module__.partition('.')[0]}.{hint.__qualname__}"]
+    else:
+        return [repr(hint)]
+    return found + [mark for part in parts for mark in _marks(part, names)]
 
 
 def fingerprint(function):
-    """What the checks depend on and a saved plan could have missed.
+    """Everything the checks depend on, cheap enough for every start.
 
-    It is cheap enough for every start. It reads a stringized annotation as
-    written, so a change behind a type alias there needs the build time check.
+    A saved plan whose fingerprint differs from the live function is not used.
     """
     function = raw(function)
+    code = function.__code__
     marks = [
         [name, mark]
         for name, hint in function.__annotations__.items()
-        for mark in _marks(hint)
+        for mark in _marks(hint, function.__globals__)
     ]
-    return [list(names(function)), list(_required(function)), marks, _rules(function)]
+    shape = [
+        code.co_posonlyargcount,
+        code.co_argcount,
+        code.co_kwonlyargcount,
+        code.co_flags & 0x0C,  # *args and **kwargs
+    ]
+    required = list(_required(function))
+    return [list(names(function)), shape, required, marks, _rules(function)]
 
 
 def _rules(function):
@@ -399,10 +422,12 @@ class Prepared:
         description: "dict[str, Any]",
         markers: "dict[str, tuple[Any, ...]] | None" = None,
     ) -> None:
+        self._given = function
         self.function = function = plain(function)
         self.description = description
         self.markers = markers or {}
-        self._items = description["inputs"]
+        # An interface may change the description it shows, and never the checks.
+        self._items = [_own(item) for item in description["inputs"]]
         self._needed = [item["name"] for item in self._items if item["required"]]
         self._readers = {}
         self._require = function.__dict__.get("__hug_require__", ())
@@ -412,11 +437,12 @@ class Prepared:
             count = len(function.__defaults__)
             placed = names(function)[: function.__code__.co_argcount]
             self.defaults |= zip(placed[-count:], function.__defaults__, strict=True)
+        self._defaults = self.defaults.copy()
         result = description["result"]
-        self._result = _reader(result, "python") if result else None
+        self._result = _reader(_own(result), "python") if result else None
 
     def read(
-        self, values: "dict[str, Any]", source: str = "python"
+        self, values: "dict[str, Any]", source: "_Source" = "python"
     ) -> "dict[str, Any]":
         """Return checked inputs, or raise InputError. Never call the function.
 
@@ -454,15 +480,15 @@ class Prepared:
         return checked
 
     def _inputs(self, given, checked):
-        defaults = self.defaults
+        defaults = self._defaults
         return {n: checked[n] if n in checked else defaults[n] for n in given}
 
-    def call(self, values: "dict[str, Any]", source: str = "python") -> "Any":
+    def call(self, values: "dict[str, Any]", source: "_Source" = "python") -> "Any":
         """Check the inputs, call the function and check its result."""
         function = self.function
         own = function.__dict__
-        if not _KNOWN.issuperset(own):
-            plain(function)
+        if self._given is not function or not _KNOWN.issuperset(own):
+            plain(self._given)
         if (
             own.get("__hug_require__", ()) != self._require
             or own.get("__hug_ensure__", ()) != self._ensure
@@ -490,6 +516,13 @@ class Prepared:
                     "Result withheld. Check for saved changes before trying again."
                 ) from None
         return result
+
+
+def _own(item):
+    return {
+        key: value.copy() if type(value) in (dict, list) else value
+        for key, value in item.items()
+    }
 
 
 def _copy(value):

@@ -9,14 +9,14 @@ processors. [Stage 0](shared-core.md) explains why the core is Python. The
 
 | Gate | Result |
 | --- | --- |
-| Core at most 50 KB compressed | 22.1 KB. hug-cli adds 15.7 KB |
-| isort help, version and bad options at most 18 ms median | 15.4, 13.8 and 13.9 ms. A bad value takes 13.9 ms |
-| hug.local at least 10x faster with one rule before and one after | 1.9 µs, from 183 to 185 µs today: about 95x |
-| Rules must not slow simple commands noticeably | Three rules add 0.3 to 0.6 ms |
+| Core at most 50 KB compressed | 23.1 KB. hug-cli adds 16.5 KB |
+| isort help, version and bad options at most 18 ms median | 15.9, 14.7 and 14.8 ms. A bad value takes 14.3 ms |
+| hug.local at least 10x faster with one rule before and one after | 2.0 µs, from 183 to 185 µs today: about 90x |
+| Rules must not slow simple commands noticeably | Three rules add about 0.3 ms |
 | An interface outside Hug with public names only | `examples/outside_interface`: a text form and a function wrapper |
 | Every interface applies the same rules | No difference between the four new interfaces in the corpus |
 
-Bare Python starts and exits in 10.2 ms on the same machine, so isort's help
+Bare Python starts and exits in 10.6 ms on the same machine, so isort's help
 costs about 5 ms more than that.
 
 ## Starting a command
@@ -25,19 +25,23 @@ Medians of 30 samples, in milliseconds. Each answer was compared with today's.
 
 | Case | Today | Shared core |
 | --- | --- | --- |
-| isort help | 95.6 | 15.4 |
-| isort version | 93.5 | 13.8 |
-| isort, unknown option | 94.4 | 13.9 |
-| isort, bad value | 94.0 | 13.9 |
-| isort, sort stdin | 101.1 | 93.3 |
-| isort, check a file | 101.4 | 94.3 |
-| Small command, read live from its function | 43.5 | 36.0 |
-| Small command, saved | | 12.5 |
-| The same, in an application that imports typing | | 22.2 |
-| The same, with three rules | | 22.5 |
+| isort help | 95.4 | 15.9 |
+| isort version | 93.4 | 14.7 |
+| isort, unknown option | 94.1 | 14.8 |
+| isort, bad value | 94.2 | 14.3 |
+| isort, sort stdin | 99.2 | 94.2 |
+| isort, check a file | 101.3 | 94.9 |
+| Small command, read live from its function | 44.7 | 36.0 |
+| Small command, saved | | 13.3 |
+| The same, in an application that imports typing | | 22.7 |
+| The same, with three rules | | 23.0 |
 
-**Real isort runs gain about 7 ms, not 80.** isort's own imports take the rest.
+**Real isort runs gain about 5 to 6 ms, not 80.** isort's own imports take the rest.
 Only answers that never reach the application are fast.
+
+**The Command belongs in a module of its own.** The saved rows above have it
+there. Made beside the function, it is built on every run, which then takes as
+long as a live one.
 
 **A saved command must be saved.** Editable installs, and commands nobody saved,
 read the function live and take 36 ms.
@@ -60,13 +64,14 @@ read the function live and take 36 ms.
 
 ## Decisions
 
-- **A stale saved command falls back.** It compares a cheap fingerprint of the
-  function at start: names, which are required, annotations and rules. If they
-  differ it warns on stderr and reads the function live. A changed default or
-  the body of a custom rule needs no warning, because the function and its rules
-  always run as they are now. Changed help text, and with stringized annotations
-  a limit changed behind a type alias, are seen only by
-  `python -m hug save ... --check`, so run that in CI.
+- **A stale saved command falls back.** At start it compares a fingerprint of the
+  function: parameters and how they are given, required ones, annotations with
+  every alias and schema followed, markers and rules. If anything differs it
+  warns on stderr and runs the live command. It compares the settings of the
+  Command or Group too, if importing the function made that object. Otherwise
+  only `python -m hug save ... --check` sees them, so run that in CI.
+- **A decorator above hug.local is refused** by everything that would call the
+  function without it.
 - **Saved commands survive a Hug upgrade.** They depend on a format number, not
   on the exact version. An unknown format also falls back to the live function.
 - **Errors do not repeat a sensitive value.**
@@ -78,7 +83,27 @@ read the function live and take 36 ms.
 Windows, macOS, ARM, musl, PyPy, free-threaded Python and CPython 3.13. The CI
 step in `.github/workflows/runtimes.yml` has never run. pipx, `uv tool` and lock
 files. isort's own test suite on the new packages. Timing on another machine or
-from a cold disk. No independent review of Stage 1 has been made.
+from a cold disk.
+
+## Review
+
+Gemini Neon reviewed the first version, commit 922897357, and advised against
+building Stage 2 on it. The fixes here have not been reviewed again.
+
+- **Confirmed and fixed:** saved commands that missed eight kinds of change, policy
+  set above hug.local, rules on a result that were dropped, `supplied()` in saved
+  commands, unsafe text and overwritten files in `hug save`, a sensitive implicit
+  value in the saved file, and smaller faults. Every fix has a test that fails on
+  the first version. Checking them showed one more: `functools.wraps` above
+  hug.local let hug.prepare skip that decorator.
+- **Kept as today's hug-cli and argparse:** `--size -1e3` needs `--size=-1e3`, and a
+  final `--` with nothing after it is a mistake.
+- **For Stage 2, in Python and Rust together:** an integer too large for a float,
+  such as 2**53 + 1, is rounded for a float input. A limit applies to the
+  rounded value, which is the one the function gets. required_if treats four
+  control characters as blank and NonEmpty does not.
+- **To decide before Stage 2:** full Hug has a `hug.Group` for every interface, and
+  hug-cli has one for commands only. One name needs one meaning.
 
 ## Reproduce
 

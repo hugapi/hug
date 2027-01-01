@@ -39,6 +39,8 @@ def local(function=None, /, *, text=False):  # type: ignore[no-untyped-def]
 
     def checked(*args, **kwargs):
         nonlocal prepared
+        if len(checked.__dict__) != 2:  # A policy, or something harmless.
+            plain(checked)
         if prepared is None:
             # On the first call, every decorator above this one has run too.
             from ._describe import prepare

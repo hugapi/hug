@@ -16,6 +16,7 @@ from pathlib import Path
 from ._command import Command, Group
 from ._launch import resolve
 
+MARK = '"""Saved from ', ' by python -m hug save. Do not edit."""'
 MODULE = '''"""Saved from {source} by python -m hug save. Do not edit."""
 
 import sys
@@ -36,6 +37,8 @@ if __name__ == "__main__":
 
 def _literal(value, depth=0):
     """One entry on each line, so a change to the command reads well in a diff."""
+    if isinstance(value, str):
+        return str.__repr__(value)  # An enumeration would write its own name.
     if depth == 3 or not isinstance(value, (dict, list)) or not value:
         return repr(value)
     inner = "    " * (depth + 1)
@@ -51,7 +54,7 @@ def _literal(value, depth=0):
 def saved(source: str) -> str:
     """Return the launch module for module:command."""
     module, _, path = source.partition(":")
-    if not module or not path:
+    if not all(name.isidentifier() for name in (*module.split("."), *path.split("."))):
         raise ValueError("Name a command as module:name.")
     command = resolve(source)
     # Accept the entry point itself, such as main = Command(add).main.
@@ -87,10 +90,19 @@ def main(argv=None):
         print(f"hug: {error}", file=sys.stderr)
         return 2
     path = Path(output)
-    if not check:
-        path.write_text(text, encoding="utf-8")
-        return 0
-    if not path.is_file() or path.read_text(encoding="utf-8") != text:
+    try:
+        before = path.read_text(encoding="utf-8") if path.exists() else None
+        if not check:
+            first = (before or "").partition("\n")[0]
+            if before and not (first.startswith(MARK[0]) and first.endswith(MARK[1])):
+                print(f"hug: {output} was not written by hug save.", file=sys.stderr)
+                return 2
+            path.write_text(text, encoding="utf-8")
+            return 0
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"hug: {output}: {error}", file=sys.stderr)
+        return 2
+    if before != text:
         print(
             f"hug: {output} is out of date. Run: python -m hug save {source} {output}",
             file=sys.stderr,

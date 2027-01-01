@@ -25,7 +25,7 @@ from typing import (
 
 from ._check import Prepared, _reader, _required, plain, requirement
 from ._examples import wire
-from ._rules import Dependency, Duration, Email, Length, NonEmpty, Range
+from ._rules import Dependency, Duration, Email, Length, Mark, NonEmpty, Range
 from ._sensitive import _hide_default
 
 FORMAT = 1
@@ -42,6 +42,10 @@ KINDS = {
 ACCEPTED = (
     "bool, int, float, str, Path, date, time, datetime, Literal or a list of them"
 )
+
+
+class _Unsupported(TypeError):
+    """A type that the core does not read, unlike a rule that it cannot check."""
 
 
 def _limits(name, kind, given):
@@ -167,12 +171,12 @@ def _read_type(name, hint):
         elif origin in (Union, UnionType) and not item.get("many"):
             kept = [part for part in get_args(hint) if part is not NoneType]
             if len(kept) != 1:
-                raise TypeError(
+                raise _Unsupported(
                     f"{name}: a union of several types has no single reading."
                 )
             hint, item["nullable"] = kept[0], True
         elif origin is list and not item.get("many"):
-            (hint,), item["many"] = get_args(hint), True
+            (hint,), item["many"] = get_args(hint) or (None,), True
         elif type(hint).__name__ == "TypeAliasType":
             hint = hint.__value__
         else:
@@ -183,13 +187,51 @@ def _read_type(name, hint):
             choices, item["nullable"] = [c for c in choices if c is not None], True
         kinds = {type(choice) for choice in choices}
         if len(kinds) != 1 or not kinds <= {str, int}:
-            raise TypeError(f"{name}: use choices that are all text or all integers.")
+            raise _Unsupported(
+                f"{name}: use choices that are all text or all integers."
+            )
         item["choices"] = list(choices)
         (hint,) = kinds
     if hint not in KINDS:
-        raise TypeError(f"{name}: expected {ACCEPTED}.")
+        raise _Unsupported(f"{name}: expected {ACCEPTED}.")
     item["kind"] = KINDS[hint]
     return item, _rule(name, item, marks)
+
+
+def _ruled(hint):
+    """Whether a rule stands anywhere in an annotation."""
+    if type(hint).__name__ == "TypeAliasType":
+        return _ruled(hint.__value__)
+    marks = getattr(hint, "__metadata__", ())
+    return any(
+        isinstance(mark, Mark)
+        or type(mark).__module__.split(".")[0]
+        in ("annotated_types", "pydantic", "pydantic_core")
+        and type(mark).__name__ != "Doc"
+        for mark in marks
+    ) or any(_ruled(part) for part in get_args(hint))
+
+
+def _result(hint):
+    """Read the result type, or nothing for a record or a page.
+
+    The interface decides what to do with those. A rule is never left out.
+    """
+    try:
+        item, markers = _read_type("result", hint)
+        _reader(item, "python")
+    except _Unsupported:
+        if _ruled(hint):
+            raise TypeError("result: the core cannot check this rule here.") from None
+        return None, ()
+    return item, markers
+
+
+def _hints(source):
+    try:
+        return get_type_hints(source, include_extras=True)
+    except NameError as error:
+        raise TypeError(f"Import every name used in the annotations: {error}") from None
 
 
 def _parameters(function, hints):
@@ -201,7 +243,8 @@ def _parameters(function, hints):
             schema = get_args(hint)[0] if get_origin(hint) is Unpack else None
             if len(parameters) != 1 or not is_typeddict(schema):
                 raise TypeError("Use a sole **kwargs: Unpack[TypedDict] parameter.")
-            for key, field in get_type_hints(schema, include_extras=True).items():
+            fields = _hints(schema)
+            for key, field in fields.items():
                 required = key in schema.__required_keys__
                 if get_origin(field) in (Required, NotRequired):
                     required = get_origin(field) is Required
@@ -222,7 +265,7 @@ def _default(item, value):
         return
     try:
         item["default"] = wire(value)
-    except (ValueError, UnicodeEncodeError):
+    except ValueError:
         item["computed"] = True
 
 
@@ -293,11 +336,8 @@ def _dependency(rule, items):
 
 def prepare(function: Callable[..., Any]) -> Prepared:
     """Return the function with its checks, for an interface to call."""
-    function = plain(function)
-    try:
-        hints = get_type_hints(function, include_extras=True)
-    except NameError as error:
-        raise TypeError(f"Import every name used in the annotations: {error}") from None
+    given, function = function, plain(function)
+    hints = _hints(function)
     items, markers = {}, {}
     for name, hint, parameter, required in _parameters(function, hints):
         if not name.isidentifier() or name.startswith("_"):
@@ -329,11 +369,13 @@ def prepare(function: Callable[..., Any]) -> Prepared:
     rules, guarantees = _rules(function, items)
     result = None
     if hints.get("return", NoneType) is not NoneType:
-        try:
-            result, _ = _read_type("result", hints["return"])
-            _reader(result, "python")
-        except TypeError:
-            result = None  # A record or a page. The interface decides what to do.
+        result, found = _result(hints["return"])
+        if found:
+            markers["return"] = found
+    examples = function.__dict__.get("__hug_examples__", ())
+    for case in examples:
+        if not items.keys() >= {*case.inputs, *([case.field] if case.field else ())}:
+            raise ValueError("Use the function's own parameter names in hug.example.")
     description = {
         "hug": FORMAT,
         "function": f"{function.__module__}:{function.__qualname__}",
@@ -341,12 +383,10 @@ def prepare(function: Callable[..., Any]) -> Prepared:
         "inputs": list(items.values()),
         "rules": rules,
         "guarantees": guarantees,
-        "examples": [
-            case.describe() for case in function.__dict__.get("__hug_examples__", ())
-        ],
+        "examples": [case.describe() for case in examples],
         "result": result,
     }
-    return Prepared(function, description, markers)
+    return Prepared(given, description, markers)
 
 
 def describe(function: Callable[..., Any]) -> dict[str, Any]:

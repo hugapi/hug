@@ -5,7 +5,10 @@ import sys
 from . import _load
 
 if __name__ == "__main__":
-    _load("launch")  # Says what to install when hug-cli is missing.
+    try:
+        _load("launch")  # Says what to install when hug-cli is missing.
+    except ImportError as error:
+        sys.exit(f"hug: {error}")
     from _hug_cli._save import main
 
     sys.exit(main())

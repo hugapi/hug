@@ -49,6 +49,9 @@ jobs:
           for name in core cli; do
             python -m build --no-isolation -o target/shared packages/$name
           done
+          python -m venv target/core-env
+          target/core-env/bin/python -m pip install --no-index --find-links target/shared --pre hug
+          target/core-env/bin/python -I packages/tests/test_core.py
           python -m venv target/shared-env
           target/shared-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-cli
           target/shared-env/bin/python -I packages/tests/test_core.py

@@ -197,6 +197,7 @@ class Live(unittest.TestCase):
             {"options": {"count": hug.Option(negative="--off")}},
             {"options": {"count": hug.Argument()}},
             {"options": {"on": hug.Option(implicit=1)}},
+            {"error_format": "{other}"},
             {"options": {"on": hug.Option(names=("--count",))}},
             {"options": {"count": "-c"}},
             {"repeat": "first"},
@@ -208,6 +209,22 @@ class Live(unittest.TestCase):
                 hug.Command(add, **settings)
         with self.assertRaises(TypeError):
             hug.Command(marked)
+
+        def login(
+            *, api_key: Annotated[str, hug.Option(implicit="s3cret")] = ""
+        ) -> None:
+            """A value in the source is no secret."""
+
+        with self.assertRaisesRegex(ValueError, "sensitive") as caught:
+            hug.Command(login)
+        self.assertNotIn("s3cret", str(caught.exception))
+
+        def result() -> Annotated[int, object()]:
+            return 1
+
+        with self.assertRaises(TypeError):
+            hug.Command(result)
+        hug.Command(add, options={"on": hug.Option(negative=["--off"])})
         for make in (
             lambda: hug.Option("-h"),
             lambda: hug.Option("--long"),
@@ -324,6 +341,153 @@ class Saved(unittest.TestCase):
         self.write(future + ruled)
         self.assertEqual(self.python("launch.py", "tea", "--units=2")[0], 2)
 
+    def differ(self, before, after, *words, status=2, changed=True):
+        """Save, change the function beside the command, and compare with live."""
+        head = "import hug\nfrom typing import *\n"
+        commands = (
+            head + "import work\nmain = hug.Command(work.go, result='print').main\n"
+        )
+        (self.folder / "orders.py").write_text(commands)
+        (self.folder / "live.py").write_text(
+            "import sys, orders\nsys.exit(orders.main(sys.argv[1:]))\n"
+        )
+        (self.folder / "launch.py").unlink(missing_ok=True)
+        for future in ("", "from __future__ import annotations\n"):
+            with self.subTest(after=after, future=bool(future)):
+                (self.folder / "work.py").write_text(future + head + before)
+                self.assertEqual(self.save()[0], 0)
+                self.assertEqual(self.python("launch.py", *words)[::2], (0, ""))
+                (self.folder / "work.py").write_text(future + head + after)
+                live = self.python("live.py", *words)
+                code, out, err = self.python("launch.py", *words)
+                self.assertEqual((code, out), live[:2], err)
+                self.assertEqual(code, status, err)
+                self.assertEqual("changed after" in err, changed, err)
+
+    def test_every_change_to_the_function_is_noticed(self):
+        """The command is in a module that the function does not import."""
+        one = "def go(*, x: {} = 1): return repr(x)\n"
+        rule = "Annotated[int, hug.Range(ge={})]"
+        # A limit, a choice and a type behind a name.
+        for left, right in ((rule.format(1), rule.format(5)), ("int", "int | None")):
+            status = 2 if "Range" in right else 0
+            self.differ(
+                f"X = {left}\n" + one.format("X"),
+                f"X = {right}\n" + one.format("X"),
+                "--x=2",
+                status=status,
+            )
+        self.differ(
+            "X = Literal['a', 'b']\ndef go(*, x: X = 'a'): return x\n",
+            "X = Literal['a']\ndef go(*, x: X = 'a'): return x\n",
+            "--x=b",
+        )
+        if sys.version_info >= (3, 12):
+            for left, right, status in (
+                (rule.format(1), rule.format(5), 2),
+                ("int", "str", 0),
+            ):
+                self.differ(
+                    f"type X = {left}\n" + one.format("X"),
+                    f"type X = {right}\n" + one.format("X"),
+                    "--x=2",
+                    status=status,
+                )
+        # How each parameter is given.
+        for after, status in (("*, x: int", 2), ("x: int, /", 1), ("x: int, *y", 1)):
+            self.differ(
+                "def go(x: int): return x\n",
+                f"def go({after}): return x\n",
+                "2",
+                status=status,
+            )
+        # Another interface's policy, another library's rule, an option, a shape.
+        other = "class Admin: pass\n"
+        for mark, status in (("Admin()", 1), ("hug.Option(choices=(1,))", 2)):
+            self.differ(
+                other + one.format("int"),
+                other + one.format(f"Annotated[int, {mark}]"),
+                "--x=2",
+                status=status,
+            )
+        self.differ(one.format("int"), one.format("set[int]"), "--x=2", status=1)
+        self.differ("def go(): return 1\n", "def gone(): return 1\n", status=1)
+
+    def test_a_changed_schema_is_noticed(self):
+        text = (
+            "class Base(TypedDict{}):\n    x: {}\n"
+            "class Options(Base, total=False):\n    y: int\n"
+            "def go(**given: Unpack[Options]): return given\n"
+        )
+        loose = text.format(", total=False", "int")
+        for total, kind in (
+            ("", "int"),
+            (", total=False", "Required[int]"),
+            ("", "Annotated[int, hug.Range(ge=5)]"),
+        ):
+            self.differ(loose, text.format(total, kind), "--y=2")
+
+    def test_a_command_made_with_the_function_is_compared(self):
+        """Settings, another function and a removed command count there."""
+        make = "main = quoting.main\n"
+        for old, new, words, status in (
+            (make, "main = hug.Command(note).main\n", ("tea",), 2),
+            ('result="print", version', 'result="silent", version', ("tea",), 0),
+            ("units != 13", "units != 13", ("tea",), 0),
+        ):
+            self.write(APP)
+            self.save()
+            path = self.folder / "orders.py"
+            path.write_text(path.read_text("utf-8").replace(old, new), "utf-8")
+            code, out, err = self.python("launch.py", *words)
+            self.assertEqual((code, "changed after" in err), (status, old != new), err)
+            self.assertEqual(out.endswith("3\n"), old == new)
+        self.write(APP)
+        self.save("orders:group")
+        path.write_text(
+            path.read_text("utf-8").replace('group.command("note")(note)', "")
+        )
+        code, _, err = self.python("launch.py", "note", "--text=a")
+        self.assertEqual(code, 2)
+        self.assertIn("Unknown command", err)
+
+    def test_supplied_words_reach_a_saved_command(self):
+        (self.folder / "work.py").write_text(
+            "def go(*, count: int = 1):\n"
+            "    import orders\n    return orders.command.supplied()\n"
+        )
+        (self.folder / "orders.py").write_text(
+            "import hug, work\ncommand = hug.Command(work.go, result='print')\n"
+        )
+        self.save("orders:command")
+        for words, shown in ((["--count=5"], "{'count': 5}\n"), ([], "{}\n")):
+            self.assertEqual(self.python("launch.py", *words), (0, shown, ""))
+
+    def test_saving_replaces_only_its_own_file(self):
+        path = self.folder / "orders.py"
+        before = path.read_bytes()
+        code, _, err = self.python("-m", "hug", "save", "orders:main", "orders.py")
+        self.assertEqual((code, path.read_bytes()), (2, before))
+        self.assertIn("was not written by hug save", err)
+        self.assertEqual(self.save()[0], 0)
+        self.assertEqual(self.save()[0], 0)
+        code, _, err = self.python("-m", "hug", "save", "orders:main", "no/where.py")
+        self.assertEqual((code, err.count("\n")), (2, 1), err)
+
+    def test_saved_text_stays_text(self):
+        with (self.folder / "orders.py").open("a", encoding="utf-8") as file:
+            file.write(
+                'from enum import StrEnum\nclass T(StrEnum): A = \'a"""\\n\'\n'
+                "named = hug.Command(note, description=T.A)\n"
+                "def big(*, n: int = 10**5000) -> int: return n\n"
+                "large = hug.Command(big)\n"
+                'globals()[\'x"""\'] = named\n'
+            )
+        self.assertEqual(self.save('orders:x"""')[0], 2)
+        for source in ("orders:named", "orders:large"):
+            self.assertEqual(self.save(source)[0], 0)
+            self.assertEqual(self.python("launch.py", "--help")[0], 0)
+
     def test_a_plan_of_another_hug_runs_live(self):
         for source, words in (("orders:main", ()), ("orders:group", ("quote",))):
             self.save(source)
@@ -363,7 +527,7 @@ class Saved(unittest.TestCase):
 import sys
 before = set(sys.modules)
 import launch
-try: launch.launch(launch.PLAN, ["--help"])
+try: launch.launch(launch.PLAN, ["--help"], source="orders:main")
 except SystemExit: pass
 slow = {"typing", "inspect", "re", "dataclasses", "json", "datetime", "textwrap", "enum"}
 print("slow:", *(slow & (set(sys.modules) - before)))

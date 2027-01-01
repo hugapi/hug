@@ -30,6 +30,9 @@ The core accepts bool, int, float, str, Path, date, time, datetime, Literal, an
 optional value, a list of these, and `**options: Unpack[TypedDict]`. It refuses
 anything else when it reads the function, and so it refuses async functions and
 constraints of other libraries that it cannot check. It never ignores them.
+A result may have any other type, such as a record. Then only `hug.ensure` checks
+it. Put `hug.local` above every other decorator, because Hug calls the function
+itself and would skip them.
 
 ## Offer it as a command
 
@@ -53,11 +56,17 @@ package and not inside it, because importing anything in a package imports the
 package first. Help, the version and mistakes then never import the application.
 
 Run the `--check` line where you run tests. It fails when the file is out of
-date. If that is missed, the command notices a changed signature, rule or limit
-when it runs the function, warns, and uses the live command instead. Help and
-the accepted options stay old until you save again. With
-`from __future__ import annotations`, only `--check` sees a limit that changed
-behind a type alias.
+date, and it is part of using a saved command:
+
+- **The function is always checked.** If its parameters, types, rules, options or
+  policy changed, the command warns and runs live instead.
+- **The `hug.Command` or `hug.Group` is checked only if it was made while the
+  function was imported.** If it is in a module of its own, which starts faster,
+  only `--check` sees that it has other settings, runs another function or is
+  gone.
+- **Help and the accepted words stay old** until you save again.
+
+`hug save` replaces a file only if it wrote it.
 
 ## Write another interface
 
@@ -72,7 +81,10 @@ rules, the examples and the result. A ready-made rule is explained in full. A
 custom one shows its message and says that it is checked only when the function
 is called. The default of an input with a sensitive name is left out. `markers`
 holds whatever `Annotated` said that the core does not understand, which is how
-an interface gets its own options. The complete example in
+an interface gets its own options. Refuse a marker that you do not know. Those on
+the result are under `return`. `hug.Command` raises ImportError, not
+AttributeError, when hug-cli is missing, so look for a name in `hug.__all__` and
+not with `hasattr`. The complete example in
 `examples/outside_interface` uses public names only.
 
 ## What belongs in the core

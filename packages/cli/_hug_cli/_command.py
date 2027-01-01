@@ -78,9 +78,16 @@ class Command:
             raise ValueError("Use repeat='last' or repeat='error'.")
         if result not in ("status", "print", "silent"):
             raise ValueError("Use result='status', 'print' or 'silent'.")
+        try:
+            error_format.format(prog="", message="")
+        except (KeyError, IndexError):
+            raise ValueError("Use {prog} and {message} in error_format.") from None
         self.handler = handler
         self.prepared: Prepared = prepare(handler)
         described = self.prepared.description
+        if "return" in self.prepared.markers:
+            other = type(self.prepared.markers["return"][0]).__name__
+            raise TypeError(f"return: a command cannot use {other}.")
         self._supplied = ContextVar(handler.__name__, default=None)
         help_text, sections = self._sections(help, section_starts)
         given = dict(options or {})
@@ -201,6 +208,9 @@ class Command:
                 raise TypeError(f"{name}: choices must match the type.")
             item["choices"] = list(marker.choices)
         if marker.implicit is not None:
+            if field.get("sensitive"):
+                # It would stand in the source, in a saved command and in errors.
+                raise ValueError(f"{name}: a sensitive option has no implicit value.")
             if field.get("many") or type(marker.implicit) is not types:
                 raise TypeError(f"{name}: implicit must match the type.")
             if item.get("choices") and marker.implicit not in item["choices"]:
@@ -257,6 +267,9 @@ class Command:
     def supplied(self) -> dict[str, Any] | None:
         """Return what the command line gave, or None outside this command."""
         values = self._supplied.get()
+        if values is None:
+            saved, given = _launch.SAVED.get()
+            values = given if saved == self.plan["handler"] else None
         return None if values is None else values.copy()
 
     def invoke(self, argv: Sequence[str] | None = None) -> Any:

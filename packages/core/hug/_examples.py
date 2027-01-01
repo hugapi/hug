@@ -1,6 +1,6 @@
 """Examples attached to an ordinary function. They never call it."""
 
-from ._check import plain
+from ._check import MAX_DIGITS, plain
 from ._errors import InputError, _safe_message
 from ._rules import names, raw
 from ._sensitive import _hide_default
@@ -24,11 +24,13 @@ def _public(name):
 
 def wire(value):
     """An example is shown in public, so keep it small and representable."""
-    if value is None or type(value) in (bool, int):
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int and abs(value) < 10**MAX_DIGITS:  # JSON cannot hold more.
         return value
     if type(value) is float and value - value == 0:
         return value
-    if type(value) is str and len(value.encode("utf-8", "surrogatepass")) <= 4096:
+    if type(value) is str and len(value.encode()) <= 4096:
         return value
     if type(value) in (list, tuple) and len(value) <= 64:
         return [wire(part) for part in value]

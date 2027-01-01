@@ -24,12 +24,17 @@ def _sequence(values, what):
     return tuple(values)
 
 
+_UNSET = (None, "", ())
+
+
 class _Marker:
     __slots__ = ()
 
     def __repr__(self):
         given = ((name, getattr(self, name)) for name in self.__slots__)
-        text = ", ".join(f"{name}={value!r}" for name, value in given if value)
+        text = ", ".join(
+            f"{name}={value!r}" for name, value in given if value not in _UNSET
+        )
         return f"hug.{type(self).__name__}({text})"
 
 
@@ -60,7 +65,7 @@ class Option(_Marker):
         *,
         names: "tuple[str, ...] | list[str]" = (),
         aliases: "tuple[str, ...] | list[str]" = (),
-        negative: "str | tuple[str, str] | bool | None" = None,
+        negative: "str | tuple[str, ...] | list[str] | bool | None" = None,
         implicit: "str | int | None" = None,
         choices: "tuple[str | int, ...] | list[str | int]" = (),
         exclusive: str = "",
@@ -78,6 +83,8 @@ class Option(_Marker):
             raise ValueError("Help reserves -h.")
         if negative is True:
             raise TypeError("Use a name for negative, or False to remove it.")
+        if isinstance(negative, list):
+            negative = tuple(negative)
         off = negative if isinstance(negative, tuple) else (negative or ())
         off = (off,) if isinstance(off, str) else off
         if not all(_flag(name) and name != "-h" for name in (*aliases, *off)):

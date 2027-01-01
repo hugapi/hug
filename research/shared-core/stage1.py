@@ -130,8 +130,6 @@ def greet(*, name: str = "you") -> None:
 def ruled(*, count: Annotated[int, hug.Range(ge=1)], name: str = "you") -> None:
     print("Hello", name)
 
-greeting = hug.Command(greet)
-checked = hug.Command(ruled)
 """
 LIGHT = """
 import hug
@@ -139,10 +137,17 @@ import hug
 def greet(*, name: str = "you") -> None:
     print("Hello", name)
 
-greeting = hug.Command(greet)
 """
-# What an application's own module would be, without the Command beside it.
-SMALL = GREET.partition("greeting =")[0]
+# A command made in the function's own module is built on every import.
+COMMANDS_OF = """
+import app
+import hug
+import light
+
+light_greeting = hug.Command(light.greet)
+app_greeting = hug.Command(app.greet)
+app_checked = hug.Command(app.ruled)
+"""
 
 
 def measure(args):
@@ -159,11 +164,9 @@ def measure(args):
         (root / "app.py").write_text(GREET)
         (root / "light.py").write_text(LIGHT)
         os.chdir(folder)
-        for source in ("light:greeting", "app:greeting", "app:checked"):
-            name = source.replace(":", "_")
-            run(python, "-m", "hug", "save", source, f"{name}.py")
-        (root / "light.py").write_text(LIGHT.partition("greeting =")[0])
-        (root / "app.py").write_text(SMALL)
+        (root / "commands.py").write_text(COMMANDS_OF)
+        for name in ("light_greeting", "app_greeting", "app_checked"):
+            run(python, "-m", "hug", "save", f"commands:{name}", f"{name}.py")
         (root / "greet.py").write_text(
             'def greet(*, name: str = "you") -> None:\n    print("Hello", name)\n'
         )

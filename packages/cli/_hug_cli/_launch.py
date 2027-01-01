@@ -8,6 +8,7 @@ more than the whole run.
 
 import os
 import sys
+from contextvars import ContextVar
 
 from hug._check import GuaranteeError, Prepared, fingerprint, plain, read_text
 from hug._errors import InputError, _safe_message
@@ -17,6 +18,10 @@ if TYPE_CHECKING:
     from typing import Any
 
 PLAN = 1
+# The function that a saved command is running, and the words it was given.
+SAVED: "ContextVar[tuple[str, dict[str, Any] | None]]" = ContextVar(
+    "saved", default=("", None)
+)
 DIGITS = frozenset("0123456789")
 
 
@@ -456,27 +461,51 @@ def handler(plan):
     Return nothing when the function no longer fits the plan. A saved command
     must never skip a rule that the function gained since.
     """
-    function = plain(resolve(plan["handler"]))
-    if fingerprint(function) != plan["fingerprint"]:
+    try:
+        function = resolve(plan["handler"])
+    except AttributeError:
         return None
-    return Prepared(function, plan["describes"])
+    try:
+        same = fingerprint(plain(function)) == plan["fingerprint"]
+    except Exception:  # noqa: BLE001 - the live command says what is wrong
+        same = False
+    return Prepared(function, plan["describes"]) if same else None
+
+
+def loaded(source):
+    """The live command, where the application has already made it."""
+    module, _, path = source.partition(":")
+    found = sys.modules.get(module)
+    for name in path.split("."):
+        found = getattr(found, name, None)
+    return getattr(found, "__self__", found)
+
+
+def _fits(plan, name, live):
+    """Whether the live command still says what was saved."""
+    found = getattr(live, "plan", {})
+    if name is not None:
+        found = found.get("commands", {}).get(name, {})
+    # A default may be computed at import. The fingerprint covers the rest.
+    return {**found, "describes": None} == {**plan, "describes": None}
 
 
 def launch(
     plan: "dict[str, Any]",
     argv: "list[str] | None" = None,
     *,
-    source: "str | None" = None,
+    source: str,
 ) -> int:
     """Run a command saved with python -m hug save. Return its exit status.
 
-    source names the live command. It takes over when the plan is out of date,
-    which is slower and always right.
+    source names the live command. It takes over when importing the function
+    made it anyway, and when the plan is out of date.
     """
     words, prog = list(sys.argv[1:] if argv is None else argv), program()
     given = words
     if plan["plan"] != PLAN:  # Saved for another version of Hug.
         return _live(source, given)
+    name = None
     if "commands" in plan:
         name = choose(plan, words)
         if type(name) is int:
@@ -484,18 +513,23 @@ def launch(
         plan, prog, words = plan["commands"][name], f"{prog} {name}", words[1:]
     values = parse(plan, words, prog)
     prepared = handler(plan)
-    if prepared is None:
+    live = loaded(source)
+    if prepared is None or live is not None and not _fits(plan, name, live):
         print(
-            f"{_diagnostic(prog)}: {plan['handler']} changed after this command was "
-            f"saved. Run: python -m hug save {source}",
+            f"{_diagnostic(prog)}: {source} changed after this command was saved. "
+            f"Run: python -m hug save {source}",
             file=sys.stderr,
         )
+        live = live or resolve(source)
+    if live is not None:
         return _live(source, given)
-    return run(plan, prepared, values, prog)
+    token = SAVED.set((plan["handler"], values))
+    try:
+        return run(plan, prepared, values, prog)
+    finally:
+        SAVED.reset(token)
 
 
 def _live(source, words):
-    if source is None:
-        raise RuntimeError("Save this command again with: python -m hug save")
     command = resolve(source)
     return getattr(command, "__self__", command).main(words)

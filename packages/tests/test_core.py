@@ -3,13 +3,17 @@
 python -I packages/tests/test_core.py
 """
 
+import functools
+import inspect
 import json
 import subprocess
 import sys
 import unittest
-from datetime import UTC, date, datetime, timedelta, timezone
-from pathlib import Path
-from typing import Annotated, Literal, NotRequired, TypedDict, Unpack
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from importlib.util import find_spec
+from pathlib import Path, PurePosixPath
+from typing import Annotated, List, Literal, NotRequired, TypedDict, Unpack  # noqa: UP035
+from zoneinfo import ZoneInfo
 
 import hug
 
@@ -120,6 +124,74 @@ class Local(unittest.TestCase):
         with self.assertRaises(TypeError):
             hug.local(add)
         self.assertEqual(self.calls, [1])
+
+    def test_a_policy_above_the_decorator_is_refused(self):
+        @hug.local
+        def add(count: int) -> int:
+            self.calls.append(count)
+            return count
+
+        prepared = hug.prepare(add)
+        self.assertEqual((add(1), prepared.call({"count": 1})), (1, 1))
+        add.note = "harmless"
+        self.assertEqual(add(1), 1)
+        add.__hug_protected__ = True
+        for call in (
+            lambda: add(2),
+            lambda: prepared.call({"count": 2}),
+            lambda: hug.prepare(add),
+        ):
+            with self.assertRaisesRegex(TypeError, "policy"):
+                call()
+        self.assertEqual(self.calls, [1, 1, 1])
+
+    def test_another_decorator_is_never_skipped(self):
+        """functools.wraps copies what hug.local left on the function."""
+
+        @hug.local
+        def remove(count: int) -> int:
+            self.calls.append(count)
+            return count
+
+        @functools.wraps(remove)
+        def admin_only(*args, **kwargs):
+            raise PermissionError
+
+        for use in (
+            hug.prepare,
+            hug.local,
+            hug.describe,
+            hug.example(count=1),
+            hug.ensure(lambda result: result > 0),
+        ):
+            with self.assertRaises(TypeError):
+                use(admin_only)
+        self.assertEqual(self.calls, [])
+
+    def test_an_interface_cannot_loosen_the_checks(self):
+        def add(*, count: Annotated[int, hug.Range(ge=9)], top: int = 9) -> int:
+            return count
+
+        hug.require(lambda count, top: count <= top, field="count", message="Less.")(
+            add
+        )
+        prepared = hug.prepare(add)
+        prepared.description["inputs"][0]["limits"].clear()
+        prepared.description["inputs"][0].pop("limits")
+        prepared.defaults["top"] = 99
+        for count in (1, 10):
+            with self.assertRaises(hug.InputError):
+                prepared.call({"count": count})
+        self.assertEqual(prepared.call({"count": 9}), 9)
+
+    def test_a_path_can_be_opened(self):
+        @hug.local
+        def read(path: Path) -> str:
+            return path.name
+
+        self.assertEqual(read(Path("a")), "a")
+        with self.assertRaises(hug.InputError):
+            read(PurePosixPath("a"))
 
     def test_a_rule_that_fails_is_not_a_correction(self):
         @hug.local
@@ -254,6 +326,32 @@ class Rules(unittest.TestCase):
             with self.subTest(kind=kind, mark=mark), self.assertRaises(ValueError):
                 hug.describe(probe)
 
+    def test_times_with_and_without_a_zone(self):
+        @hug.local
+        @hug.not_before("start", field="end", message="Later.")
+        def book(start: time, end: time) -> bool:
+            return True
+
+        self.assertTrue(book(time(9), time(10)))
+        self.assertTrue(book(time(9, tzinfo=UTC), time(10, tzinfo=UTC)))
+        with self.assertRaises(hug.InputError):
+            book(time(9, tzinfo=UTC), time(10))
+
+    def test_both_sides_of_a_repeated_hour(self):
+        """The later fold is an hour later, though the clock shows less."""
+        zone = ZoneInfo("America/New_York")
+
+        @hug.local
+        @hug.not_before("start", field="end", message="Later.")
+        def book(start: datetime, end: datetime) -> bool:
+            return True
+
+        first = datetime(2026, 11, 1, 1, 50, tzinfo=zone)
+        second = datetime(2026, 11, 1, 1, 10, tzinfo=zone, fold=1)
+        self.assertTrue(book(first, second))
+        with self.assertRaises(hug.InputError):
+            book(second, first)
+
 
 class Options(TypedDict, total=False):
     count: Annotated[int, hug.Range(ge=1)]
@@ -377,6 +475,61 @@ for mark in (MultipleOf(), Strict()):
 """
         self.assertEqual(fresh(source), (0, "", ""))
 
+    def test_a_rule_on_the_result_is_checked_or_refused(self):
+        class Record: ...
+
+        @hug.local
+        def count() -> Annotated[int, hug.Range(ge=1)]:
+            return 0
+
+        with self.assertRaises(hug.GuaranteeError):
+            count()
+
+        def many() -> list[Annotated[int, hug.Range(ge=1)]]: ...
+        def either() -> Annotated[int, hug.Range(ge=1)] | str: ...
+        def record() -> Annotated[Record, hug.NonEmpty()]: ...
+
+        for function in (many, either, record):
+            with self.subTest(function), self.assertRaises(TypeError):
+                hug.describe(function)
+
+        def plain() -> Annotated[Record, "An order."]: ...
+
+        self.assertIsNone(hug.describe(plain)["result"])
+        mark = object()
+
+        def marked() -> Annotated[int, mark]: ...
+
+        self.assertEqual(hug.prepare(marked).markers["return"], (mark,))
+
+    def test_declarations_that_say_too_little(self):
+        class Later(TypedDict):
+            x: "Missing"  # noqa: F821
+
+        def bare(x: List): ...  # noqa: UP006
+        def unknown(**options: Unpack[Later]): ...
+
+        @hug.example(other=1)
+        def example(**options: Unpack[Options]): ...
+
+        @hug.example(path="a").raises(hug.InputError, field="other")
+        def field(**options: Unpack[Options]): ...
+
+        def replaced(x: int, y: int = 1): ...
+
+        replaced.__signature__ = inspect.signature(lambda x: x)
+        for function in (bare, unknown, example, field, replaced):
+            with self.subTest(function), self.assertRaises((TypeError, ValueError)):
+                hug.describe(function)
+
+    def test_defaults_that_json_cannot_hold(self):
+        def f(*, size: int = 10**5000, text: str = "\ud800") -> None: ...
+
+        found = hug.describe(f)["inputs"]
+        json.dumps(found).encode()
+        for item in found:
+            self.assertTrue(item["computed"])
+
 
 class Import(unittest.TestCase):
     def test_importing_rules_stays_light(self):
@@ -390,6 +543,27 @@ hug.Range, hug.require, hug.example, hug.local, hug.InputError, hug.GuaranteeErr
 print(*(set({heavy}) & (set(sys.modules) - before)))
 """
         self.assertEqual(fresh(source), (0, "\n", ""))
+
+    def test_without_an_interface(self):
+        """Say what to install. This runs in an environment without hug-cli."""
+        if find_spec("_hug_cli"):
+            self.skipTest("hug-cli is installed")
+        self.assertNotIn("Command", hug.__all__)
+        with self.assertRaisesRegex(ImportError, r"hug\[cli\]"):
+            hug.Command  # noqa: B018
+        result = subprocess.run(
+            [sys.executable, "-I", "-m", "hug", "save", "a:b", "c.py"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+        self.assertEqual((result.returncode, result.stderr.count("\n")), (1, 1))
+        self.assertIn("hug[cli]", result.stderr)
+
+    def test_mixed_versions_stop(self):
+        with self.assertRaisesRegex(ImportError, "matching versions"):
+            hug._match("0.0.0")
 
     def test_names(self):
         self.assertIn("Range", dir(hug))

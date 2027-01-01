@@ -87,7 +87,13 @@ class NonEmpty(Mark):
 
 def raw(function):
     """The function itself, where hug.local has wrapped it."""
-    return getattr(function, "__hug_local__", function)
+    inner = getattr(function, "__hug_local__", None)
+    if inner is None:
+        return function
+    if getattr(function, "__wrapped__", None) is not inner:
+        # functools.wraps copied the name. Going on would skip that decorator.
+        raise TypeError("Put hug.local above every other decorator.")
+    return inner
 
 
 def names(function):
@@ -186,10 +192,10 @@ class Dependency:
         if self.kind == "not_before":
             if value is None:
                 return True
-            if hasattr(source, "utcoffset") and hasattr(source, "date"):
+            if hasattr(source, "utcoffset"):
                 if (source.utcoffset() is None) != (value.utcoffset() is None):
                     return False
-                if source.utcoffset() is not None:
+                if hasattr(source, "date") and source.utcoffset() is not None:
                     from datetime import UTC
 
                     # Python ignores fold when both use the same time zone, so
