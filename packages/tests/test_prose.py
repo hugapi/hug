@@ -412,13 +412,22 @@ class Prose(unittest.TestCase):
             """
             return hug.redirect("/new")
 
-        success = app.openapi()["paths"]["/old"]["get"]["responses"]["307"]
+        @app.get("/maybe", responses={307: hug.Response[Annotated[None, "Moved."]]})
+        def maybe(move: bool = False) -> hug.Response[tuple[()]]:
+            return hug.redirect("/new") if move else hug.Response(())
+
+        paths = app.openapi()["paths"]
+        alternate = paths["/maybe"]["get"]["responses"]["307"]
+        self.assertEqual(alternate["description"], "Moved.")
+        self.assertNotIn("content", alternate)
+        success = paths["/old"]["get"]["responses"]["307"]
         self.assertEqual(success["description"], "New URL.")
         self.assertNotIn("content", success)
         with hug.TestClient(app) as client:
-            reply = client.get("/old")
-            self.assertEqual(reply.status_code, 307)
-            self.assertEqual(reply.content, b"")
+            for path in ("/old", "/maybe?move=true"):
+                reply = client.get(path)
+                self.assertEqual(reply.status_code, 307)
+                self.assertEqual(reply.content, b"")
 
     @unittest.skipIf(hug._dev is None, "needs repeated row plans")
     def test_repeated_row_descriptions_keep_their_paths(self):
