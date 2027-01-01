@@ -559,6 +559,7 @@ def _server(
                 objects.add(name)
                 result = validator.schema
         if app:
+            converters = formats(app._tools[name], "json", "mcp")
             unconstrained = (
                 not result
                 or result.get("type") == "null"
@@ -566,13 +567,12 @@ def _server(
                     result.get("type") == "array"
                     and result.get("items") == {}
                     and "prefixItems" not in result
+                    and not converters
                     and not text_overrides(app._tools[name])
                 )
             )
-            if unconstrained and declared_converter(
-                annotation, formats(app._tools[name], "json", "mcp")
-            ):
-                # Even an array of Any is an explicit converter contract.
+            if unconstrained and declared_converter(annotation, converters):
+                # Even a null result can be an explicit converter contract.
                 unconstrained = False
             output = app._outputs.get(name, ...)
             if output is None or output is False or (output is ... and unconstrained):

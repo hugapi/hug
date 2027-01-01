@@ -846,6 +846,75 @@ class Formats(unittest.TestCase):
 
         self.assertEqual(hug.present(read, read()), {"total": "19.90 USD"})
 
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_json_only_arrays(self):
+        import typing
+        from collections.abc import Sequence
+        from unittest.mock import patch
+
+        self.enterContext(patch.dict(globals()["__hug_formats__"], clear=True))
+
+        @dataclass
+        class Item:
+            n: int
+
+        @hug.output_format(Item, to="json")
+        def number(value) -> int:
+            return value.n
+
+        async def check(server):
+            async with hug.MCPClient(server) as client:
+                (tool,) = await client.list_tools()
+                reply = await client.call_tool("read", {})
+                self.assertEqual(reply.structured_content, {"result": [4]})
+                self.assertEqual(
+                    tool.outputSchema["properties"]["result"]["type"], "array"
+                )
+
+        for hint in (
+            Sequence,
+            typing.Sequence,
+            Sequence[typing.Any],
+            list[typing.Any],
+            list,
+        ):
+            with self.subTest(hint=hint):
+
+                def read() -> hint:
+                    return [Item(4)]
+
+                server = hug.MCP("array")
+                server.tool()(read)
+                asyncio.run(check(server))
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_copied_context(self):
+        from contextvars import copy_context
+
+        saved = []
+        item = Money(Decimal(1), "USD")
+
+        def read() -> list[Money]:
+            return [item]
+
+        @hug.override(read, Money, to="json")
+        def amount(value) -> str:
+            saved.append(copy_context())
+            return str(value.amount)
+
+        server = hug.MCP("copied")
+        server.tool()(read)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                reply = await client.call_tool("read", {})
+                self.assertEqual(reply.structured_content, {"result": ["1"]})
+
+        asyncio.run(run())
+        for n in ("2", "3"):
+            item.amount = Decimal(n)
+            self.assertEqual(saved[0].run(hug.present, read, read()), [n])
+
     def test_projection(self):
         self.assertIs(invoice(), bill)
         self.assertIs(hug.local(invoice)(), bill)

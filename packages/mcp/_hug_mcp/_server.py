@@ -329,7 +329,7 @@ class Tool:
             or (self.hint in (None, type(None)) and type(None) not in self.converters)
             or (
                 self.hint in (list, tuple, set)
-                and self.hint not in self.converters
+                and not self.converters
                 and not self.human
             )
         ):
