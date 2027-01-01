@@ -145,7 +145,7 @@ def _build(hint, records, wire):
         return _exactly(hint)
     origin, parts = typing.get_origin(hint), typing.get_args(hint)
     if hint is Page or origin is Page:
-        return _part(_build(parts[0], records, wire) if parts else _any)
+        return _part(_build(parts[0] if parts else typing.Any, records, wire))
     if origin is typing.Literal:
         return _choice(parts)
     if origin in (typing.Union, types.UnionType):
@@ -384,6 +384,9 @@ def _record(kind, records, wire):
 
 def dictionary_fields(kind):
     """Resolve presence markers after evaluating postponed annotations."""
+    cache = _resolved.get()
+    if cache is not None and kind in cache:
+        return cache[kind]
     required = set(kind.__required_keys__)
     shows = {}
     for name, hint in kind.__annotations__.items():
@@ -406,7 +409,10 @@ def dictionary_fields(kind):
         if marks:
             hint = typing.Annotated[hint, *marks]
         shows[name] = hint
-    return shows, required.intersection(shows)
+    resolved = shows, required.intersection(shows)
+    if cache is not None:
+        cache[kind] = resolved
+    return resolved
 
 
 def _dictionary(kind, records, wire):

@@ -10,6 +10,8 @@ from types import UnionType
 from typing import Any, Generic, TypeVar, Union, get_args, get_origin
 from urllib.parse import quote
 
+from hug._formats import dynamic_result
+
 from ._projection import ProjectionError, compile_result
 
 _T = TypeVar("_T")
@@ -504,7 +506,7 @@ def _encoding(public, media, headers, *, empty, download):
 def content_fallback(annotation, binding):
     """Only an undeclared representation may choose text at runtime."""
     return (
-        (annotation is Any or annotation is inspect.Signature.empty)
+        dynamic_result(annotation)
         and not getattr(binding, "output", None)
         and not getattr(binding, "media_type", None)
         and getattr(binding, "response_model", None) is None
@@ -550,7 +552,7 @@ def compile_response(
         raise ProjectionError(
             "Commands cannot return downloads or bytes. Return a path or text."
         )
-    dynamic = hint is Any or hint is inspect.Signature.empty
+    dynamic = dynamic_result(hint)
     if binary and include is not None:
         raise ProjectionError("Use include only on record results.")
     from ._output_plan import http_choice, mcp_text, selected
@@ -620,7 +622,9 @@ def compile_response(
                 if not semantic and dict not in allowed:
                     return 406, [], "bytes", b""
         if human and mcp and (sink := mcp_text.get()) is not None:
-            sink.append(human(value))
+            label = human(value)
+            if label is not None:
+                sink.append(label)
         if (
             human
             and not mcp

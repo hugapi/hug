@@ -4,9 +4,15 @@ import inspect
 import typing
 from contextvars import ContextVar
 
-from hug._formats import applies, formats, projection
+from hug._formats import (
+    applies,
+    declared_text,
+    dynamic_result,
+    formats,
+    human_projection,
+    projection,
+)
 from hug._json_schema import result
-from hug._prose import without_help
 
 http_choice = ContextVar("http_choice", default=None)
 mcp_text = ContextVar("mcp_text", default=None)
@@ -24,18 +30,14 @@ def choices_for(fn, hint, binding, to, host, include=None, explicit=False):
     groups = getattr(binding, "format_groups", ())
     choices = formats(fn, to, host, groups)
     if explicit:
-        declared = without_help(hint)
         base = formats(fn, "structured", host, groups)
-        if (
-            choices == base
-            or host == "http"
-            and (
-                not isinstance(declared, type)
-                or choices.get(declared) == base.get(declared)
-            )
-        ):
+        if choices == base or host == "http" and not declared_text(hint, choices, base):
             return None
     semantic = host != "http" or to == "text"
+    # A wrapped Any still needs the core to resolve its declaration, even
+    # when this representation has no converters (e.g. a text-only label).
+    if dynamic_result(hint) and hint not in (typing.Any, inspect.Signature.empty):
+        return choices
     if applies(hint, choices, semantic):
         return choices
     return None
@@ -44,6 +46,8 @@ def choices_for(fn, hint, binding, to, host, include=None, explicit=False):
 def selected(fn, hint, binding, to, host, include, explicit=False):
     choices = choices_for(fn, hint, binding, to, host, include, explicit)
     if choices is not None:
+        if host == "mcp" and explicit:
+            return human_projection(fn, hint, getattr(binding, "format_groups", ()))
         return projection(hint, choices, semantic=host != "http" or to == "text")
 
 

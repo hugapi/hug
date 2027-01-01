@@ -7,7 +7,7 @@ from dataclasses import is_dataclass
 from decimal import Decimal
 from types import SimpleNamespace
 
-from ._meaning import _Content, _Image
+from ._meaning import Page, _Content, _Image
 from ._public import ConversionError, _any, _build, _wrong, dictionary_fields, fields
 
 _F = typing.TypeVar("_F", bound=Callable[..., typing.Any])
@@ -106,13 +106,18 @@ def override(
     return declare(scope, kinds, to, interface, opaque)
 
 
+class _HasLabel(Exception):
+    """Stop the projection probe at the first applicable text converter."""
+
+
 class Plan(dict):
     """Record recursion cache for one projection and its immutable choices."""
 
-    def __init__(self, converters, semantic, source=False, active=()):
+    def __init__(self, converters, semantic, source=False, active=(), *, probe=None):
         super().__init__()
         self.converters, self.semantic = converters, semantic
         self.source, self.active = source, active
+        self.probe = probe
 
     def select(self, hint, wire):
         if hint is typing.Any:
@@ -148,6 +153,16 @@ class Plan(dict):
                 return value
         else:
             source = _build(hint, Plan({}, True, True), wire)
+        if self.probe is not None:
+            # Use the same declared fields, union branches and dynamic dispatch
+            # as actual projection, without invoking any application converter.
+            def check(value, where, depth, wire):
+                source(value, where, depth, wire)
+                if hint in self.probe:
+                    raise _HasLabel
+
+            return check
+
         target = _build(
             output, Plan(self.converters, True, active=(*self.active, hint)), wire
         )
@@ -185,6 +200,35 @@ class Plan(dict):
         return _any(value, where, depth, wire, self.dynamic)
 
 
+def _unwrapped(hint):
+    """Look through transparent wrappers, but never through a collection."""
+    seen = set()
+    while id(hint) not in seen:
+        seen.add(id(hint))
+        if type(hint).__name__ == "TypeAliasType":
+            hint = hint.__value__
+        elif typing.get_origin(hint) is typing.Annotated:
+            hint = typing.get_args(hint)[0]
+        else:
+            return hint
+    return hint
+
+
+def dynamic_result(hint):
+    """A transparent alias or annotation does not fix the representation."""
+    return _unwrapped(hint) in (typing.Any, inspect.Signature.empty)
+
+
+def declared_converter(hint, choices):
+    """Return the converter for the whole declaration, excluding nested items."""
+    kind = _unwrapped(hint)
+    return choices.get(kind) if isinstance(kind, type) else None
+
+
+def declared_text(hint, human, structured):
+    return declared_converter(hint, human) != declared_converter(hint, structured)
+
+
 def runtime_text(value, human, structured):
     """Only a top-level, deliberate text converter offers another media type."""
     for kind in type(value).__mro__:
@@ -216,8 +260,42 @@ def present(
     return projection(hint, choices)(value)
 
 
+def text_overrides(function, groups=()):
+    """The MCP labels that differ from neutral structured defaults."""
+    base = formats(function, "structured", "mcp", groups)
+    text = formats(function, "text", "mcp", groups)
+    return {k: v for k, v in text.items() if base.get(k) != v}
+
+
+def human_projection(function, hint, groups=()):
+    """Use MCP's checked structured result unless a text view applies."""
+    labels = text_overrides(function, groups)
+    if not labels or not applies(hint, labels, False):
+        return None
+    structured = formats(function, "json", "mcp", groups)
+    # Keep the structured projection for siblings without a human view.
+    choices = structured | labels
+    show = projection(hint, choices)
+    if hint is inspect.Signature.empty:
+        hint = typing.Any
+    probe = _build(hint, Plan(choices, True, probe=labels), True)
+
+    def human(value):
+        try:
+            probe(value, "result", 0, True)
+        except _HasLabel:
+            return show(value)
+        return None
+
+    return human
+
+
 def applies(hint, choices, semantic, parents=()):
-    if hint is typing.Any or hint is inspect.Signature.empty:
+    if type(hint).__name__ == "TypeAliasType":
+        if hint in parents:
+            return False
+        return applies(hint.__value__, choices, semantic, (*parents, hint))
+    if hint in (typing.Any, inspect.Signature.empty, list, tuple, set, dict, Page):
         return bool(choices)
     if isinstance(hint, type):
         if (

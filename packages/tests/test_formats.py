@@ -5,6 +5,7 @@ import unittest
 from dataclasses import dataclass
 from decimal import Decimal
 from importlib.util import find_spec
+from typing import Annotated
 
 import hug
 
@@ -162,10 +163,17 @@ class Formats(unittest.TestCase):
     def test_constrained_scalar_schema(self):
         from typing import Annotated
 
+        for nullable in (False, True):
+            with self.subTest(nullable=nullable):
+                positive = Annotated[int | None if nullable else int, hug.Range(gt=0)]
+                expected = {"type": "string"}
+                if nullable:
+                    expected = {"anyOf": [expected, {"type": "null"}]}
+                self._check_count(positive, expected, nullable)
+
+    def _check_count(self, positive, expected, nullable):
         from hug._formats import formats
         from hug._json_schema import result
-
-        positive = Annotated[int, hug.Range(gt=0)]
 
         def count() -> positive:
             return 3
@@ -174,10 +182,10 @@ class Formats(unittest.TestCase):
         def words(value) -> str:
             return "three"
 
-        self.assertEqual(
-            result(positive, converters=formats(count, "json")), {"type": "string"}
-        )
+        self.assertEqual(result(positive, converters=formats(count, "json")), expected)
         self.assertEqual(hug.present(count, 3), "three")
+        if nullable:
+            self.assertIsNone(hug.present(count, None))
         with self.assertRaises(hug.GuaranteeError):
             hug.present(count, 0)
 
@@ -187,7 +195,7 @@ class Formats(unittest.TestCase):
             media = app.openapi()["paths"]["/count"]["get"]["responses"]["200"][
                 "content"
             ]
-            self.assertEqual(media["application/json"]["schema"], {"type": "string"})
+            self.assertEqual(media["application/json"]["schema"], expected)
             with hug.TestClient(app) as client:
                 self.assertEqual(client.get("/count").json(), "three")
 
@@ -199,12 +207,366 @@ class Formats(unittest.TestCase):
                 async with hug.MCPClient(server) as client:
                     (tool,) = await client.list_tools()
                     self.assertEqual(
-                        tool.outputSchema["properties"]["result"], {"type": "string"}
+                        tool.outputSchema["properties"]["result"], expected
                     )
                     reply = await client.call_tool("count", {})
                     self.assertEqual(reply.structured_content, {"result": "three"})
 
             asyncio.run(run())
+
+    def test_bare_page_items(self):
+        def gallery() -> hug.Page:
+            return hug.Page([photo(), bill.total])
+
+        self.assertEqual(hug.present(gallery, gallery())["items"], ["Map", "19.90 USD"])
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_dynamic_collection_items(self):
+        app = hug.Group()
+
+        @app.get("/prices")
+        def prices() -> list:
+            return [bill.total]
+
+        @app.get("/gallery")
+        def gallery() -> hug.Page:
+            return hug.Page([photo()])
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/prices").json(), ["19.90 USD"])
+            self.assertEqual(client.get("/gallery").json()["items"], ["Map"])
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_repeated_accept_and_bodyless(self):
+        app = hug.Group()
+        events = []
+
+        @app.post("/write")
+        def write() -> str:
+            events.append("write")
+            return "ok"
+
+        @app.post("/empty", status=204)
+        def empty() -> None:
+            events.append("empty")
+
+        with hug.TestClient(app) as client:
+            headers = [("Accept", "application/json;q=0"), ("accept", "*/*")]
+            self.assertEqual(client.post("/write", headers=headers).status_code, 406)
+            self.assertEqual(
+                client.post("/empty", headers={"Accept": "*/*;q=oops"}).status_code, 204
+            )
+            self.assertEqual(events, ["empty"])
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_converted_set_schema(self):
+        @dataclass(frozen=True)
+        class Token:
+            value: int
+
+        app = hug.Group()
+
+        @app.format(Token, to="json")
+        def show(value) -> str:
+            return "same"
+
+        @app.get("/tokens")
+        def tokens() -> set[Annotated[Token, "Public token."]]:
+            return {Token(1), Token(2)}
+
+        media = app.openapi()["paths"]["/tokens"]["get"]["responses"]["200"]["content"]
+        self.assertFalse(media["application/json"]["schema"].get("uniqueItems"))
+        self.assertEqual(
+            media["application/json"]["schema"]["items"],
+            {"type": "string", "description": "Public token."},
+        )
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/tokens").json(), ["same", "same"])
+
+    @unittest.skipUnless(find_spec("_hug_dev"), "needs full client")
+    def test_client_reuses_annotations(self):
+        events = []
+
+        @dataclass
+        class Item:
+            checks = events
+            value: "checks.append(1) or str"
+
+        app = hug.Group()
+
+        @app.get("/item")
+        def item() -> Item:
+            return Item("ok")
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/item").json(), {"value": "ok"})
+        self.assertEqual(events, [1])
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_unrelated_text_converter_keeps_mcp_redaction(self):
+        import typing
+
+        hints = [None, typing.Any, typing.Annotated[typing.Any, "public"]]
+        if hasattr(typing, "TypeAliasType"):
+            hints.append(typing.TypeAliasType("Dynamic", typing.Any))
+        for hint in hints:
+            with self.subTest(hint=hint):
+                self._check_redaction(hint)
+        for hint, wrap in (
+            (list[typing.Any], list),
+            (tuple[typing.Any, ...], tuple),
+            (dict[str, list[typing.Any]], lambda items: {"items": items}),
+            (hug.Page[typing.Any], hug.Page),
+        ):
+            with self.subTest(hint=hint):
+                self._check_redaction(hint, wrap)
+
+    def _check_redaction(self, hint, wrap=None):
+        @dataclass
+        class Entry:
+            name: str
+            note: str
+
+        events = []
+
+        def read(many: bool = False):
+            entry = Entry("shown", "omitted")
+            if wrap:
+                return wrap([entry])
+            return [entry] if many else entry
+
+        if hint is not None:
+            read.__annotations__["return"] = hint
+
+        @hug.override(read, Entry, to="json")
+        def public(value) -> str:
+            events.append("public")
+            return value.name
+
+        @hug.override(read, int, to="text")
+        def unrelated(value) -> str:
+            return str(value)
+
+        server = hug.MCP("records")
+        server.tool()(read)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                for many in (False, True):
+                    answer = await client.call_tool("read", {"many": many})
+                    self.assertIn("shown", str(answer.content))
+                    self.assertNotIn("omitted", str(answer.content))
+
+        asyncio.run(run())
+        self.assertEqual(events, ["public", "public"])
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_typed_dict_resolution_once(self):
+        from typing import TypedDict
+
+        class Row(TypedDict):
+            value: "checks.append(1) or int"  # noqa: F821 - resolved on Row
+
+        Row.checks = []
+        app = hug.Group()
+
+        @app.format(int, to="json")
+        def shown(value) -> str:
+            return str(value)
+
+        @app.get("/row")
+        def row() -> Row:
+            return {"value": 1}
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/row").json(), {"value": "1"})
+        self.assertEqual(Row.checks, [1])
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_wrapped_http_text_offers(self):
+        import typing
+
+        hints = [typing.Annotated[Money, "help"], typing.Annotated[typing.Any, "help"]]
+        if hasattr(typing, "TypeAliasType"):
+            hints.extend(
+                [
+                    typing.TypeAliasType("Price", Money),
+                    typing.TypeAliasType("Label", hints[0]),
+                    typing.TypeAliasType("Dynamic", typing.Any),
+                    typing.TypeAliasType("Wrapped", hints[1]),
+                ]
+            )
+        for hint in hints:
+            with self.subTest(hint=hint):
+                app = hug.Group()
+
+                @app.get("/price")
+                def price() -> hint:
+                    return bill.total
+
+                media = app.openapi()["paths"]["/price"]["get"]["responses"]["200"][
+                    "content"
+                ]
+                self.assertIn("text/plain", media)
+                with hug.TestClient(app) as client:
+                    self.assertEqual(client.get("/price").json(), "19.90 USD")
+                    self.assertEqual(
+                        client.get("/price", headers={"Accept": "text/plain"}).content,
+                        b"USD 19.90",
+                    )
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_dynamic_alias_without_json_converter(self):
+        import typing
+
+        if not hasattr(typing, "TypeAliasType"):
+            self.skipTest("requires Python 3.12")
+        namespace = {
+            "Dynamic": typing.TypeAliasType("Dynamic", typing.Any),
+            "photo": photo,
+            "__name__": "gallery",
+        }
+        exec("def picture() -> Dynamic: return photo()", namespace)  # noqa: S102 - isolated module
+        app = hug.Group()
+        app.get("/picture")(namespace["picture"])
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.get("/picture", headers={"Accept": "text/plain"}).content, b"Map"
+            )
+            self.assertEqual(
+                client.get(
+                    "/picture", headers={"Accept": "application/json"}
+                ).status_code,
+                406,
+            )
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_collection_alias(self):
+        import typing
+
+        if not hasattr(typing, "TypeAliasType"):
+            self.skipTest("requires Python 3.12")
+        Rows = typing.TypeAliasType("Rows", list[Money])
+        app = hug.Group()
+
+        @app.get("/rows")
+        def rows() -> Rows:
+            return [bill.total]
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/rows").json(), ["19.90 USD"])
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_dynamic_dual_views(self):
+        from typing import Any
+
+        server = hug.MCP("shop")
+        events = []
+
+        def bare() -> list:
+            events.append("bare")
+            return [bill.total]
+
+        def dynamic() -> list[Any]:
+            events.append("dynamic")
+            return [bill.total]
+
+        def scalar():
+            events.append("scalar")
+            return bill.total
+
+        for tool in (bare, dynamic, scalar):
+            server.tool()(tool)
+        if find_spec("_hug_dev"):
+            server.tool(name="label", output_schema=None)(bare)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                tools = {tool.name: tool for tool in await client.list_tools()}
+                for name in ("bare", "dynamic", "scalar"):
+                    reply = await client.call_tool(name, {})
+                    expected = "19.90 USD" if name == "scalar" else ["19.90 USD"]
+                    self.assertEqual(reply.structured_content, {"result": expected})
+                    self.assertIn("USD 19.90", str(reply.content))
+                    if name != "scalar":
+                        schema = tools[name].outputSchema["properties"]["result"]
+                        self.assertEqual(schema["type"], "array")
+                self.assertEqual(events, ["bare", "dynamic", "scalar"])
+                if "label" in tools:
+                    reply = await client.call_tool("label", {})
+                    self.assertIsNone(reply.structured_content)
+                    self.assertIn("USD 19.90", str(reply.content))
+
+        asyncio.run(run())
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_converted_container_contracts(self):
+        from unittest.mock import patch
+
+        self.enterContext(patch.dict(globals()["__hug_formats__"], clear=True))
+        server = hug.MCP("containers")
+
+        def record() -> dict:
+            return {"name": "Ada", "_secret": "hidden"}
+
+        def records() -> list[dict]:
+            return [record()]
+
+        def numbers() -> list:
+            return [1, 2]
+
+        def pair() -> tuple:
+            return (1, 2)
+
+        def unique() -> set:
+            return {1, 2}
+
+        def values() -> tuple:
+            return (1, 2)
+
+        @hug.override(values, tuple, to="json")
+        def array(value) -> list:
+            return list(value)
+
+        server.tool()(values)
+
+        def name(value) -> str:
+            self.assertNotIn("_secret", value)
+            return value["name"]
+
+        def size(value) -> int:
+            return len(value)
+
+        for fn in (record, records):
+            hug.override(fn, dict, to="json")(name)
+            server.tool()(fn)
+        for fn, kind in ((numbers, list), (pair, tuple), (unique, set)):
+            hug.override(fn, kind, to="json")(size)
+            server.tool()(fn)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                tools = {tool.name: tool for tool in await client.list_tools()}
+                for key, expected, shape in (
+                    ("record", "Ada", {"type": "string"}),
+                    (
+                        "records",
+                        ["Ada"],
+                        {"type": "array", "items": {"type": "string"}},
+                    ),
+                    ("numbers", 2, {"type": "integer"}),
+                    ("pair", 2, {"type": "integer"}),
+                    ("unique", 2, {"type": "integer"}),
+                    ("values", [1, 2], {"type": "array", "items": {}}),
+                ):
+                    with self.subTest(tool=key):
+                        schema = tools[key].outputSchema
+                        self.assertIsNotNone(schema)
+                        self.assertEqual(schema["properties"]["result"], shape)
+                        reply = await client.call_tool(key, {})
+                        self.assertEqual(reply.structured_content, {"result": expected})
+
+        asyncio.run(run())
 
     def test_projection(self):
         self.assertIs(invoice(), bill)

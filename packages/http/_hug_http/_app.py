@@ -4,12 +4,12 @@ import json
 import re
 import sys
 import traceback
-from typing import Any
 from urllib.parse import parse_qsl, unquote_to_bytes
 
 import hug
 from hug._errors import public_correction
 from hug._meaning import _Content
+from hug._public import planning
 from hug._wire import examine, flatten, issue_of
 
 from ._routes import AGREED, BODY, EMPTY, UNSAFE, operations
@@ -34,8 +34,8 @@ SHAPE = (
 class Request:
     """What a check may ask about a call. It has the headers and not the body.
 
-    repeated names the headers that stand twice. Nobody can tell which one a proxy
-    acted on, so a call that is checked may have none.
+    Combine Accept lines in order. For other repeated headers, a checked call
+    cannot know which value a proxy acted on and refuses the request.
     """
 
     def __init__(self, method, path, headers):
@@ -43,6 +43,11 @@ class Request:
         self.repeated = {name for name in names if names.count(name) > 1}
         self.method, self.path = method, path
         self.headers = {name.lower(): value for name, value in headers}
+        if "accept" in self.repeated:
+            self.headers["accept"] = ", ".join(
+                value for name, value in headers if name.lower() == "accept"
+            )
+            self.repeated.remove("accept")
         self.context, self.env = {}, {}
 
     def get_header(self, name, default=None):
@@ -130,6 +135,7 @@ def _holds(value):
 class App:
     """The routes of a group, ready to answer."""
 
+    @planning()
     def __init__(self, group, prefix=""):
         self.operations, self.prefix = operations(group), prefix
         self.tree = {}
@@ -227,9 +233,11 @@ class App:
             raise _Refused(428, [issue])
         values, places = self._collect(operation, path, query, given)
         checked = self._check(operation, values, places)
-        accept = request.get_header("accept", "*/*")
+        accept = (
+            "*/*" if operation.status in EMPTY else request.get_header("accept", "*/*")
+        )
         offered = [] if operation.output else ["application/json"]
-        if operation.human or operation.output or operation.hint is Any:
+        if operation.human or operation.output:
             offered.append("text/plain")
         try:
             choice = _choose(accept, offered)
@@ -244,7 +252,7 @@ class App:
             nonlocal text, human
             if (
                 not operation.output
-                and operation.hint is Any
+                and operation.dynamic
                 and operation.status not in EMPTY
                 and isinstance(result, _Content)
             ):
@@ -254,7 +262,7 @@ class App:
                 operation.human
                 and choice == "text/plain"
                 and not operation.output
-                and (operation.hint is not Any or operation.runtime_text(result))
+                and (not operation.dynamic or operation.runtime_text(result))
             ):
                 text = True
                 human = operation.human(result)

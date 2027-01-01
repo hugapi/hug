@@ -104,3 +104,78 @@ process, 12.89 ms with import hug, 40.04 ms with Command access, 59.33 ms
 with output_format access and 63.09 ms for loading and presenting the invoice.
 These local timings include interpreter startup. The saved command import
 regression test passed.
+
+## Collection and negotiation re-review
+
+The next independent review of ef0345484 found that bare pages bypassed
+public item conversion and the full host skipped converters inside bare
+collections. Both now use the dynamic plan. Sets whose item projection can
+collapse distinct values retain both entries without promising uniqueness
+in their JSON schema.
+
+Standalone HTTP joins repeated Accept fields in wire order before selection
+and ignores malformed quality on a bodyless response, as the native host
+does. Full TestClient route and OpenAPI preparation share the public field
+cache so one public annotation is evaluated once per plan. The expanded
+formatter suite has 30 cases. The follow-up wheels measure 55,265 bytes
+for core, 21,757 for HTTP and 15,159,424 for the Linux development host.
+
+## MCP fallback and annotation re-review
+
+Review of 83a6f1aac found that an unrelated label could replace the public
+MCP fallback with a wider record. The two hosts now share the choice of
+human projection. Tests cover an untyped record and a list, including an
+assertion that the JSON converter runs once per call. Additional regressions
+cover Python 3.12 collection aliases and TypedDict annotation reuse across
+route and schema preparation. The 33 focused cases passed on the full host
+and with three expected skips on the split host. The rebuilt core wheel was
+55,705 bytes. Offline installation and distribution checks passed.
+
+## Transparent return declarations
+
+Review of 2a61bc9f found that HTTP lost a text representation through
+Annotated and Python type aliases. Both hosts now select the top-level
+offer through those wrappers while validating the original annotation.
+The installed regression checks JSON, text and OpenAPI together, including
+an alias of an Annotated type. All 34 focused cases passed on the full host
+and three were skipped on the split host. Core measured 55,829 bytes.
+
+## Dynamic MCP results
+
+Review of 2c3ce5a0 identified a lost structured value when a label replaced
+JSON text for unconstrained arrays. The installed regression now checks
+bare lists, lists of Any, untyped scalars and an explicit text-only tool.
+A second integration probe found duplicate JSON conversion through
+Annotated[Any] and aliases of Any. The two adapters now use the unwrapped
+type for fallback selection and the original annotation for projection.
+The 35 focused cases passed on the full host with three expected skips
+on the split installation. Core measured 55,927 bytes.
+
+## Dynamic collection label selection
+
+Review of 2bc10359 found that an unrelated label still triggered a second
+JSON conversion inside list[Any]. An installed regression reproduced the
+same issue through a tuple, a nested dictionary and a page. The label
+check now follows the public projection plan without calling converters.
+The 35 focused cases passed on both hosts with three split-host skips.
+A separate list[Base] probe returned the declared label and excluded the
+subclass field on both installations. Core measured 55,907 bytes.
+
+## Dynamic HTTP declarations
+
+Review of 9663fd91 found that HTTP still treated wrapped Any as a fixed
+representation. The same dynamic check now drives the native host, standalone
+route planning and MCP wrapping. The installed HTTP tests cover Annotated[Any],
+an alias of Any, both wrappers together and an image result in an isolated
+module without a JSON converter. Both hosts passed the 36 focused cases
+with three expected split-host skips. Core measured 55,950 bytes.
+
+## MCP collection contracts
+
+Review of 114d6472 found that fallback schema rules could override explicit
+dictionary and bare collection converters. The 37 focused cases now include
+tools returning a dictionary, a list of dictionaries, a bare list, a tuple
+and a set. Both hosts preserved converted strings, integer counts and an
+explicit array of unconstrained items in the advertised schema and actual
+structured reply. Three split-host cases were skipped. Core measured
+56,010 bytes.
