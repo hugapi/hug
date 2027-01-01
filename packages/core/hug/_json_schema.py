@@ -65,12 +65,16 @@ def entry(item):
         found["format"] = "email"
     if item.get("format") == "nonempty":
         found["pattern"] = r"\S"
+    if "item_help" in item:
+        found["description"] = item["item_help"]
     if item.get("many"):
         found = {"type": "array", "items": found, "maxItems": 128}
     if item.get("nullable"):
         found["type"] = [found["type"], "null"]
         if "enum" in found:
             found["enum"].append(None)
+    if "help" in item:
+        found["description"] = item["help"]
     if "default" in item:
         found["default"] = item["default"]
     return found
@@ -100,28 +104,40 @@ def entries(inputs, whole=""):
     }
 
 
-def result(hint, around=()):
+def result(hint, around=(), *, moment_formats=False):
     """The public shape of a result, which is what the caller gets to see."""
+
+    def child(part, parents=around):
+        return result(part, parents, moment_formats=moment_formats)
+
     if type(hint).__name__ == "TypeAliasType":
-        return result(hint.__value__, around)
+        return child(hint.__value__)
     if typing.get_origin(hint) is typing.Annotated:
         from hug._describe import _read_type
 
         if any(type(mark) is not str for mark in hint.__metadata__):
             item, _ = _read_type("result", hint)
             return entry(item)
-        return result(typing.get_args(hint)[0], around)
+        from ._prose import help_text
+
+        schema = child(typing.get_args(hint)[0])
+        if text := help_text(hint):
+            schema["description"] = text
+        return schema
     if hint is typing.Any:
         return {}
     if hint in (None, type(None)):
         return {"type": "null"}
     if isinstance(hint, type) and hint in _MOMENTS:
-        return {"type": "string", "description": _MOMENTS[hint]}
+        schema = {"type": "string", "description": _MOMENTS[hint]}
+        if moment_formats:
+            schema["format"] = "time" if hint is time else "date-time"
+        return schema
     if isinstance(hint, type) and hint in _RESULTS:
         return dict(_TYPES[_RESULTS[hint]])
     origin, parts = typing.get_origin(hint), typing.get_args(hint)
     if hint is Page or origin is Page:
-        inside = result(parts[0], around) if parts else {}
+        inside = child(parts[0]) if parts else {}
         return {
             "type": "object",
             "properties": {
@@ -135,28 +151,28 @@ def result(hint, around=()):
         kind = {str: "string", bool: "boolean"}.get(type(parts[0]), "integer")
         return {"type": kind, "enum": list(parts)}
     if origin in (typing.Union, types.UnionType):
-        return {"anyOf": [result(part, around) for part in parts]}
+        return {"anyOf": [child(part) for part in parts]}
     if origin is dict:
         return {
             "type": "object",
-            "additionalProperties": result(parts[1], around),
+            "additionalProperties": child(parts[1]),
             "propertyNames": {"not": {"pattern": "^_"}},
         }
     if origin is tuple and parts[1:] != (...,):
         return {
             "type": "array",
-            "prefixItems": [result(part, around) for part in parts],
+            "prefixItems": [child(part) for part in parts],
             "minItems": len(parts),
             "maxItems": len(parts),
         }
     if origin is set:
         return {
             "type": "array",
-            "items": result(parts[0], around),
+            "items": child(parts[0]),
             "uniqueItems": True,
         }
     if origin in (list, tuple):
-        return {"type": "array", "items": result(parts[0], around)}
+        return {"type": "array", "items": child(parts[0])}
     if hint in (list, tuple, set):
         return {"type": "array", "items": {}}
     if isinstance(hint, type) and issubclass(hint, Enum):
@@ -165,7 +181,7 @@ def result(hint, around=()):
         if hint in around:
             return {"type": "object"}  # The record holds itself.
         shapes = {
-            name: result(part, (*around, hint)) for name, part in fields(hint).items()
+            name: child(part, (*around, hint)) for name, part in fields(hint).items()
         }
         return {
             "type": "object",

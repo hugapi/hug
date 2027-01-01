@@ -39,11 +39,15 @@ class Form:
             screen.button(
                 f"{item['name']}: {self.shown(item)}", self.edit, screen, item
             )
+            if item.get("help"):
+                screen.paragraph(item["help"])
             asked = item.get("requirement") or ""
             if item.get("choices"):
                 asked = f"One of {', '.join(map(str, item['choices']))}."
             if asked:
                 screen.line(f"  {asked}")
+        if text := self.prepared.description.get("return_description"):
+            screen.paragraph(f"Returns: {text}")
         screen.button("Submit", self.submit, screen)
         screen.button("Quit", screen.stop)
 

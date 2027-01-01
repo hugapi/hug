@@ -320,6 +320,8 @@ def format_help(plan, prog, columns):
     blocks = [_usage(plan, prog, width)]
     if plan["description"]:
         blocks.append("\n".join(wrap(plan["description"], width)))
+    if text := plan["describes"].get("return_description"):
+        blocks.append("\n".join(wrap(f"Returns: {text}", width)))
     sections = {}
     for item in plan["items"]:
         sections.setdefault(item["section"], []).append(item)

@@ -254,7 +254,7 @@ class Command:
             )
             title, text = help_text.pop(name, (None, None))
             own = getattr(marker, "help", "")
-            if sum(map(bool, (text is not None, own, field.get("help")))) > 1:
+            if text is not None and own:
                 raise TypeError(f"{name}: declare help only once.")
             if title and getattr(marker, "group", ""):
                 raise TypeError(f"{name}: declare its section only once.")

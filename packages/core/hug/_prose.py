@@ -1,0 +1,62 @@
+"""Public prose is presentation data. Never stringify arbitrary metadata."""
+
+from types import NoneType, UnionType
+from typing import Annotated, Union, get_args, get_origin
+
+
+def help_text(hint, name="result"):
+    texts = []
+    while True:
+        origin = get_origin(hint)
+        if origin is Annotated:
+            hint, *marks = get_args(hint)
+            texts.extend(mark for mark in marks if type(mark) is str)
+        elif (
+            origin in (Union, UnionType)
+            and NoneType in get_args(hint)
+            and len(get_args(hint)) == 2
+        ):
+            hint = next(t for t in get_args(hint) if t is not NoneType)
+        elif type(hint).__name__ == "TypeAliasType":
+            hint = hint.__value__
+        else:
+            break
+    if len(texts) > 1:
+        raise TypeError(f"{name}: declare help only once.")
+    if texts:
+        return clean(texts[0])
+
+
+def clean(text):
+    text = " ".join(text.split())
+    return text if text and text.isprintable() else None
+
+
+def sections(doc):
+    """One line per name in Args and one result line, before examples."""
+    found, section = {}, None
+    for line in doc.partition("\f")[0].partition(">>>")[0].splitlines():
+        line = line.strip()
+        if line in ("Args:", "Returns:"):
+            section = line
+        elif not line or line.endswith(":"):
+            section = None
+        elif section == "Args:":
+            key, _, value = line.partition(": ")
+            if text := clean(value):
+                found.setdefault(key, text)
+        elif section == "Returns:":
+            if text := clean(line):
+                found.setdefault("return", text)
+            section = None
+    return found
+
+
+def without_help(hint):
+    """Preserve all non-prose metadata for the existing type readers."""
+    if get_origin(hint) is Annotated:
+        base, *marks = get_args(hint)
+        rest = [m for m in marks if type(m) is not str]
+        if len(rest) != len(marks):
+            return Annotated[base, *rest] if rest else base
+    return hint

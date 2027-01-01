@@ -117,7 +117,15 @@ def _query(name, item):
     schema = entry(item | {"nullable": False})  # A query has no word for null.
     if "default" in schema and schema["default"] in (None, []):
         shown = "null" if schema.pop("default") is None else "[]"
-        schema["description"] = f"Omit this parameter to use the default ({shown})."
+        schema["description"] = " ".join(
+            filter(
+                None,
+                (
+                    schema.get("description"),
+                    f"Omit this parameter to use the default ({shown}).",
+                ),
+            )
+        )
     found = {
         "in": "query",
         "name": name,
@@ -157,9 +165,12 @@ def _responses(operation, takes_body):
             "description": "A person has to agree first",
             "content": content,
         }
-    done = {"description": "Function result"}
+    text = operation.prepared.description.get("return_description")
+    done = {"description": text or "Function result"}
     if operation.status not in EMPTY:
         schema = result(operation.hint)
+        if text:
+            schema["description"] = text
         done["content"] = {"application/json": {"schema": schema}}
         if operation.hint is Any:
             done["content"]["text/plain"] = {"schema": {"type": "string"}}
