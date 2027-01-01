@@ -227,6 +227,57 @@ class Alone(unittest.TestCase):
             self.assertEqual(self.run_all(take, bad).status(), "failed")
         self.assertEqual(calls, [])
 
+    def test_unsupported_record_shapes_never_reach_the_handler(self):
+        from hug_tasks._calls import invoke
+
+        @dataclass
+        class Item:
+            sku: Annotated[str, hug.Length(min=1, max=5)]
+
+        calls = []
+
+        def operation(hint, name):
+            @task(name=name)
+            def take(value: hint) -> str:
+                calls.append(value)
+                return "called"
+
+            return take
+
+        @dataclass
+        class Upload:
+            data: Annotated[bytes, hug.File(max_bytes=4)]
+
+        @task()
+        def many(*items: Item) -> str:
+            calls.append(items)
+            return "called"
+
+        with self.assertRaises(ValueError):
+            self.queue.submit(many, "tea")
+        with self.assertRaises((TypeError, ValueError)):
+            invoke(many, "tea")
+
+        bad = {"sku": "too long"}
+        for index, (hint, value) in enumerate(
+            (
+                (Upload, {"data": 10}),
+                (Item | None, "tea"),
+                (list[Item], [bad]),
+                (tuple[Item, ...], [bad]),
+                (dict[str, Item], {"item": bad}),
+                (list[dict[str, Item]], [{"item": {"sku": "tea"}}]),
+            )
+        ):
+            with self.subTest(hint=hint):
+                take = operation(hint, f"take{index}")
+                with self.assertRaises(ValueError):
+                    self.queue.submit(take, value)
+                with self.assertRaises((TypeError, ValueError)):
+                    invoke(take, value)
+        self.assertEqual(calls, [])
+        self.assertEqual(self.queue.list(), [])
+
     def test_local_words_survive_storage(self):
         @task()
         @hug.local

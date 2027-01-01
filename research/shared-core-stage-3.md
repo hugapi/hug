@@ -293,6 +293,16 @@ checking guarantees. Tests cover private dictionary keys, private record
 fields, a typed heading with a failing guarantee and the default text response.
 A direct Python call still returns the Python value.
 
+## Records inside task arguments
+
+The review of `4cce71ed` confirmed the wrapped task, file and public output
+fixes. It found that hug-dev still passed values inside containers to a
+record constructor without checking the fields. The JSON adapter now refuses
+records inside unions, lists, tuples and mappings at submission and before
+running saved jobs. A separately named record can still have nested record
+fields. Installed tests exercise both task environments and verify that
+refusals leave the queue empty and the handler untouched.
+
 ## Still open
 
 - Case-insensitive `hug.Unique` records the Unicode version of Python. After an

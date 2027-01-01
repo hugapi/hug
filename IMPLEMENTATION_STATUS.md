@@ -46,7 +46,9 @@ confirmation, record and datetime inputs, stream descriptions and public
 content guarantees. A recheck of `6cc57df9` found additional differences in
 task inputs and public result checks. Both task installations now reject
 invalid records and file uploads, and the small HTTP, MCP and terminal hosts
-check guarantees on their public results. Independent sign-off remains pending.
+check guarantees on their public results. The follow-up to `4cce71ed` also
+rejects unsupported task record containers before submission and execution.
+Independent sign-off remains pending.
 
 **31 December 2026 · [Terminal composition](docs/terminal-composition.md).**
 The curses host renders portable sessions with optional Textual embedding,

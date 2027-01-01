@@ -28,7 +28,9 @@ A task with `@hug.action(..., confirm=)` asks the person who runs `hug task`, or
 takes the complete `--yes` flag. This also applies to tasks wrapped by `hug.local`.
 `Queue.submit` is a call of the program and does not ask. Supply record inputs
 as nested dictionaries to `Queue.submit`. Use ISO text for datetimes, including
-a UTC offset when needed. The core-only queue refuses file inputs before enqueueing.
+a UTC offset when needed. Declare each record as a named input. A record
+can contain another record. Both installations refuse optional records,
+containers of records, variadic record inputs and file uploads before enqueueing.
 Use one private trusted directory per principal. The SQLite database includes
 plaintext JSON arguments, checkpoints and results. Never serve the directory.
 

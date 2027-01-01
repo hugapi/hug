@@ -187,18 +187,42 @@ def _bind(sig, args, kwargs, map_params):
     return sig.bind_partial(*args, **named)
 
 
+def _record_plan(hint):
+    from hug import prepare
+
+    def take(record: hint):  # type: ignore[valid-type]
+        return record
+
+    plan = prepare(take)
+    if any(plan.markers.values()):
+        raise TypeError("Unsupported JSON record field.")
+    return plan
+
+
 def json_parameters(fn):
-    """Queued calls cannot receive uploaded files, even from a saved job."""
+    """Refuse inputs the JSON adapter cannot validate, including saved calls."""
     from typing import get_args
 
+    from hug._inputs import record_type
     from hug._meaning import File
 
     def upload(hint):
         return isinstance(hint, File) or any(upload(arg) for arg in get_args(hint))
 
+    def contains_record(hint):
+        return record_type(hint) or any(contains_record(arg) for arg in get_args(hint))
+
     sig = signature(fn)
-    if any(upload(p.annotation) for p in sig.parameters.values()):
-        raise TypeError("A queued task needs inputs that can travel as JSON.")
+    for parameter in sig.parameters.values():
+        hint = parameter.annotation
+        if upload(hint):
+            raise TypeError("File uploads cannot travel as JSON.")
+        if record_type(hint):
+            if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
+                raise TypeError("Declare each record as a named input.")
+            _record_plan(hint)
+        elif any(contains_record(arg) for arg in get_args(hint)):
+            raise TypeError("Declare each record as a named input.")
     return sig
 
 
@@ -244,14 +268,7 @@ def _convert_argument(
                 if record_type(hint):
                     if type(item) is not dict:
                         raise TypeError("Expected a record object.")
-                    from hug import prepare
-
-                    def take(record: hint):  # type: ignore[valid-type]
-                        return record
-
-                    plan = prepare(take)
-                    if any(plan.markers.values()):
-                        raise TypeError("Unsupported task record field.")
+                    plan = _record_plan(hint)
                     return plan.call(plan.flatten({"record": item}), "json")
             return _convert(hint, item, context, cache, local=True)
         except UnsupportedSchema:
