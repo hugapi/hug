@@ -48,6 +48,8 @@ def _array(value) -> _Array:
         width *= length
         if width > 10_000:
             raise ValueError("Expected at most 10,000 entries per level.")
+    # Validate and publish the same snapshot even for shared, mutable arrays.
+    value = value.copy()
     check = {"i": _integer, "u": _integer, "f": _real, "U": _string}.get(dtype.kind)
     if check:
         for item in value.flat:

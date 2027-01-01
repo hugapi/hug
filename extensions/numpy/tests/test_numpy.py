@@ -1,11 +1,13 @@
 """Run outside the checkout against installed wheels."""
 
 import asyncio
+import io
 import json
 import runpy
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
@@ -178,3 +180,36 @@ class Provider(unittest.TestCase):
             view = hug.present(sample, value, to="ui", interface=interface)
             self.assertIn("2×3 float64", view["celsius"])
         self.assertIs(type(value.mean), np.float64)
+
+    def test_denial_and_conversion_failure(self):
+        calls = []
+
+        @self.group.post("/blocked", requires=lambda: False)
+        def blocked() -> np.ndarray:
+            calls.append("blocked")
+            return np.array([1])
+
+        @self.group.post("/log")
+        def log() -> np.ndarray:
+            calls.append("logged")
+            return np.array(["private"], dtype=object)
+
+        with redirect_stderr(io.StringIO()), hug.TestClient(self.group) as client:
+            self.assertEqual(client.post("/blocked").status_code, 403)
+            response = client.post("/log")
+            self.assertEqual(response.status_code, 500)
+            self.assertNotIn(b"private", response.content)
+        self.assertEqual(calls, ["logged"])
+
+    def test_array_schema(self):
+        @self.group.get("/samples")
+        def samples() -> np.ndarray:
+            raise AssertionError("Schemas must not sample the handler")
+
+        response = self.group.openapi()["paths"]["/samples"]["get"]["responses"]["200"]
+        schema = response["content"]["application/json"]["schema"]
+        validator = Draft202012Validator(schema)
+        for value in (np.array(1), np.array([]), np.empty((2, 0)), np.ones((1, 2, 3))):
+            validator.validate(hug.present(samples, value, group=self.group))
+        for invalid in (None, {}, [None], [[[[1]]]]):
+            self.assertFalse(validator.is_valid(invalid))
