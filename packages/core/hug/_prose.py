@@ -6,7 +6,7 @@ from typing import Annotated, Union, get_args, get_origin
 
 def help_text(hint, name="result"):
     texts = []
-    while True:
+    for _ in range(16):
         origin = get_origin(hint)
         if origin is Annotated:
             hint, *marks = get_args(hint)
@@ -21,6 +21,8 @@ def help_text(hint, name="result"):
             hint = hint.__value__
         else:
             break
+    else:
+        return None
     if len(texts) > 1:
         raise TypeError(f"{name}: declare help only once.")
     if texts:
@@ -29,7 +31,7 @@ def help_text(hint, name="result"):
 
 def clean(text):
     text = " ".join(text.split())
-    return text if text and text.isprintable() else None
+    return text if text and text.isprintable() and len(text.encode()) <= 4096 else None
 
 
 def sections(doc):
@@ -43,6 +45,8 @@ def sections(doc):
             section = None
         elif section == "Args:":
             key, _, value = line.partition(": ")
+            if key == "return":
+                continue
             if text := clean(value):
                 found.setdefault(key, text)
         elif section == "Returns:":

@@ -1122,12 +1122,19 @@ fn text_metadata(expr: &Expr) -> Option<TextMetadata> {
     let [Expr::Name(base), hints @ ..] = tuple.elts.as_slice() else {
         return None;
     };
-    if base.id != "str" || !(1..=2).contains(&hints.len()) {
+    let strings = hints
+        .iter()
+        .filter(|m| matches!(m, Expr::StringLiteral(_)))
+        .count();
+    if base.id != "str" || strings > 1 || !(1..=2).contains(&(hints.len() - strings)) {
         return None;
     }
     let mut rule = None;
     let mut rows = None;
     for hint in hints {
+        if matches!(hint, Expr::StringLiteral(_)) {
+            continue;
+        }
         let Expr::Call(call) = hint else { return None };
         match checks::member(call)? {
             name @ ("Email" | "NonEmpty") if rule.is_none() && call.arguments.is_empty() => {

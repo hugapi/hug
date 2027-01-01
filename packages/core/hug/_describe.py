@@ -398,7 +398,7 @@ def _plan(function, provide, stream=False):
                 "max_bytes": mark.max_bytes,
                 "accept": mark.accept,
             }
-            if text := help_text(hint, name):
+            if not _hide_default(name) and (text := help_text(hint, name)):
                 items[name]["help"] = text
             markers[name] = (mark,)
             continue

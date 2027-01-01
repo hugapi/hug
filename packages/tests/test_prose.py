@@ -194,3 +194,24 @@ class Prose(unittest.TestCase):
             for output in outputs:
                 self.assertIn(weight, output)
                 self.assertIn(price, output)
+
+    @unittest.skipIf(hug._dev is None, "needs registered HTTP selection")
+    def test_result_documentation_respects_selection(self):
+        @dataclass
+        class Receipt:
+            price: Price
+            internal: Annotated[str, "excluded metadata"]
+
+        def receipt() -> Annotated[Receipt, "Public receipt."]:
+            return Receipt(12.5, "excluded value")
+
+        group = hug.Group()
+        group.get("/receipt", include=["price"])(receipt)
+        op = group.openapi()["paths"]["/receipt"]["get"]
+        self.assertNotIn("excluded", json.dumps(op))
+        with hug.TestClient(group) as client:
+            self.assertEqual(client.get("/receipt").json(), {"price": 12.5})
+
+
+if __name__ == "__main__":
+    unittest.main()

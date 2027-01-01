@@ -563,3 +563,30 @@ if __name__ == "__main__":
         assert!(command_docs(root, file).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn grouped_docs_keep_local_help_and_shared_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let source = r#"
+import hug
+from typing import Annotated
+raise RuntimeError("do not import")
+app = hug.CLI()
+@app.cli()
+def quote(weight: Annotated[float, "Mass."], *, units: Annotated[int, "Count.", hug.Option(help="Pieces.")] = 1) -> Annotated[float, "Price."]:
+    """Quote.
+
+    Args:
+        weight: old
+    Returns:
+        old price
+    """
+"#;
+    fs::write(dir.path().join(file), source).unwrap();
+    let report = command_docs(dir.path(), file).unwrap();
+    let command = &report["commands"][0];
+    assert_eq!(command["parameters"][0]["help"], "Mass.");
+    assert_eq!(command["parameters"][1]["help"], "Pieces.");
+    assert_eq!(command["return_description"], "Price.");
+}
