@@ -57,6 +57,15 @@ void main() {
                       'preview_kind': {'value': 'clock'},
                     },
                   },
+                  {
+                    '_path': <int>[4],
+                    'kind': 'opaque',
+                    'properties': {
+                      'preview_kind': {'value': 'display'},
+                      'key': {'value': 'total'},
+                      'refresh_on': {'value': '["buy"]'},
+                    },
+                  },
                 ],
               },
             ),
@@ -67,6 +76,7 @@ void main() {
       expect(find.text('Graphical'), findsOneWidget);
       expect(find.textContaining('fallback only'), findsOneWidget);
       expect(find.textContaining('12:34:56'), findsOneWidget);
+      expect(find.textContaining('total reads after ["buy"]'), findsOneWidget);
       await t.tap(find.text('40×16'));
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Terminal style sources'));

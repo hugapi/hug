@@ -61,6 +61,8 @@ List<_Line> _terminalLines(VisualPreview canvas) {
     if (form == null && result == null) {
       final preview = kind == 'opaque' ? prop('preview_kind') ?? kind : kind;
       switch (preview) {
+        case 'display':
+          add("${prop('key')} reads after ${prop('refresh_on')}", address: id);
         case 'button':
           add('[ Button ]', address: id);
         case 'clock':
