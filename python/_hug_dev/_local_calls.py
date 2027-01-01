@@ -201,7 +201,7 @@ def _record_plan(hint):
 
 def json_parameters(fn):
     """Refuse inputs the JSON adapter cannot validate, including saved calls."""
-    from typing import get_args
+    from typing import get_args, get_origin
 
     from hug._inputs import record_type
     from hug._meaning import File
@@ -219,6 +219,10 @@ def json_parameters(fn):
                     "Use a nonrecursive type alias with fewer than 16 layers."
                 )
             check(hint.__value__, (*aliases, hint))
+        # Parcel[str] carries the record class in its origin, not its arguments.
+        origin = get_origin(hint)
+        if origin is not None and origin is not hint:
+            check(origin, aliases)
         for arg in get_args(hint):
             check(arg, aliases)
 

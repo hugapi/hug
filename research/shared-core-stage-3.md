@@ -307,7 +307,10 @@ The review of `9b151aa7` found that local conversion expanded Python 3.12
 type aliases after the adapter had checked the input declaration. The adapter
 now checks alias targets inside containers too. Tests cover submission and
 saved-job invocation for aliases of records, record lists and bounded file
-inputs. A scalar integer alias still converts successfully.
+inputs. A scalar integer alias still converts successfully. The review of
+`a308412b` found that a specialized record such as `Parcel[str]` stores
+its class in the type origin. The adapter now checks that origin as well as
+the arguments, including inside aliases and lists.
 
 ## Still open
 

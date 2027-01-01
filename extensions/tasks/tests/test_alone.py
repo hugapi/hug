@@ -280,7 +280,7 @@ class Alone(unittest.TestCase):
 
     @unittest.skipUnless(sys.version_info >= (3, 12), "needs PEP 695 aliases")
     def test_aliases_cannot_hide_records_or_uploads(self):
-        from typing import TypeAliasType
+        from typing import Generic, TypeAliasType, TypeVar
 
         from hug_tasks._calls import invoke
 
@@ -288,12 +288,22 @@ class Alone(unittest.TestCase):
         class Item:
             sku: Annotated[str, hug.Length(min=1, max=5)]
 
+        T = TypeVar("T")
+
+        @dataclass
+        class Parcel(Generic[T]):
+            sku: Annotated[str, hug.Length(min=1, max=5)]
+            extra: T | None = None
+
         single = TypeAliasType("Single", Item)
         items = TypeAliasType("Items", list[Item])
         upload = TypeAliasType("Upload", Annotated[bytes, hug.File(max_bytes=4)])
         calls = []
         for index, (hint, value) in enumerate(
             (
+                (Parcel[str], "too long"),
+                (list[Parcel[str]], ["too long"]),
+                (TypeAliasType("Specialized", Parcel[str]), "too long"),
                 (single, "too long"),
                 (items, ["too long"]),
                 (list[single], ["too long"]),
