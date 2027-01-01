@@ -59,3 +59,48 @@ when another test has already replaced standard streams in a shared process.
   passed. The separate SDK typing suite still reports a storage result inferred
   as Any and an unused ignore with mypy 2.5.0. The same two errors reproduce
   from the unchanged Stage 3 sources.
+
+## Integration review and follow-up
+
+An independent Astra review of 721ad0ea requested changes. The follow-up
+at f2b1dad6 includes regression coverage for all five findings.
+
+- A converter failure inside a collection union withholds the result. It
+  cannot fall through to a broader branch that reveals additional fields.
+- An image in HTTP JSON uses its alternative text, including nested and
+  dynamically typed results. Nested ordinary text retains its JSON structure.
+- A converter for a constrained scalar changes the published schema while
+  the domain constraint still checks the original value. Both OpenAPI and
+  MCP report the converter's declared output.
+- Dynamic HTTP envelopes can choose a media type after invocation. Only then
+  can the host reject a mismatch. Such a 406 does not imply no effect occurred.
+- A known JSON-only result rejects incompatible requests before invocation.
+  This includes an application's own root route. A browser offering a
+  wildcard still receives JSON. A request accepting only HTML and XHTML
+  receives 406. Bodyless responses do not negotiate a representation.
+
+The native host reads only Accept when negotiation is the only reason for
+request metadata. This preserves existing handling of unrelated repeated
+headers. A shared planning cache keeps reused field annotations from being
+evaluated repeatedly during live inspection.
+
+Installed wheels measured 55,181 bytes for core, 23,573 for CLI, 21,669 for
+HTTP, 13,447 for MCP and 41,793 for terminal. The Linux development host
+measured 15,159,405 bytes. The 203 package cases ran with 10 expected skips
+in split installs on CPython 3.11, 3.12 and 3.14, and 19 on the 3.12 full
+host. All 852 Rust tests passed. The extension boundary scan covered the
+239 extension, designer and Flutter sources. Its archive mode enforces
+public APIs for third-party extensions and rejects the framework's own
+private imports. Use the offline wheel checker for the framework itself.
+
+All 469 top-level host test files ran in separate processes. The script
+cancellation case exceeded its three-second deadline under six-way parallel
+load. Its entire 14-test file passed on an isolated rerun. The optional
+strict SDK typing check described above ran separately with mypy installed.
+
+On the installed core plus CLI, median wall time across 31 fresh CPython
+3.12 processes with bytecode writes disabled was 10.11 ms for an empty
+process, 12.89 ms with import hug, 40.04 ms with Command access, 59.33 ms
+with output_format access and 63.09 ms for loading and presenting the invoice.
+These local timings include interpreter startup. The saved command import
+regression test passed.
