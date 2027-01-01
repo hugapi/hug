@@ -16,7 +16,7 @@ except ModuleNotFoundError as error:
     from . import _ui_alone as _registry
 
 if TYPE_CHECKING:
-    from ._components import Form
+    from ._components import Form, _Success
     from ._ui_extension import Extension
 
 
@@ -80,6 +80,9 @@ class Node(_Content):
     callback: Callable | None = None
     args: tuple = ()
     event: dict[str, str] = field(default_factory=dict)
+
+    refresh_on: tuple[str | _Success, ...] = ()
+    read: Callable[[str], str | None] | None = None
 
     def __str__(self):
         if self.kind == "display" and type(self.label) is str:
@@ -164,8 +167,30 @@ class UI:
         return Node("grid", children, style, key, props={"columns": columns})
 
     @staticmethod
-    def display(value: str, *, style: Style = DEFAULT, key: str | None = None) -> Node:
-        return Node("display", style=style, key=key, label=value)
+    def display(
+        value: str,
+        *,
+        style: Style = DEFAULT,
+        key: str | None = None,
+        refresh_on: str | _Success | tuple[str | _Success, ...] | None = None,
+        read: Callable[[str], str | None] | None = None,
+    ) -> Node:
+        """After a linked success, read public text using only the source key.
+
+        Return None to show the ordinary value. Omit both options to disconnect.
+        """
+        sources = (
+            ()
+            if refresh_on is None
+            else (refresh_on if isinstance(refresh_on, tuple) else (refresh_on,))
+        )
+        if (refresh_on is not None or read is not None) and (
+            not sources or not key or not callable(read)
+        ):
+            raise ValueError("Give a linked display a key, refresh_on and read")
+        return Node(
+            "display", style=style, key=key, label=value, refresh_on=sources, read=read
+        )
 
     @staticmethod
     def clock(
@@ -203,6 +228,28 @@ class UI:
             shortcuts,
             None if disabled else action,
             args,
+        )
+
+    @staticmethod
+    def buttons(
+        labels,
+        action: Callable,
+        /,
+        *,
+        shortcuts=None,
+        style: Style | Callable[[str], Style] = DEFAULT,
+    ) -> tuple[Node, ...]:
+        """Bind each public label as its key and argument. Shortcuts are opt-in."""
+        return tuple(
+            UI.button(
+                label,
+                action,
+                label,
+                key=label,
+                shortcuts=() if shortcuts is None else shortcuts.get(label, ()),
+                style=style(label) if callable(style) else style,
+            )
+            for label in labels
         )
 
     @staticmethod

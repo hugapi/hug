@@ -9,10 +9,13 @@ from contextlib import suppress
 from hug._errors import InputError, public_correction
 
 try:
-    from ._components import Form
+    from ._components import Form, _Success
 except ModuleNotFoundError as error:
     if error.name != "hug._components":
         raise
+
+    class _Success:
+        pass
 
     class Form:
         """A form inside a page is part of hug-dev. Use hug.tui.form here."""
@@ -104,6 +107,7 @@ class Session:
         self.closed = False
         self.actions = {}
         self.forms = {}
+        self.connections = {}
         self.revision = 0
         self.token = secrets.token_hex(24)
         try:
@@ -112,19 +116,23 @@ class Session:
             self.close()
             raise
 
-    def _render(self):
+    def _render(self, success=None):
         keys = set()
         shortcuts = set()
         actions = {}
         generations = {}
 
+        sources = {}
+        displays = []
         forms = {}
         version = 1
 
         def project(node):
             nonlocal version
             if type(node) is Form:
+                event = node.success
                 node, prepared = _form(node)
+                sources[event] = node.key
                 forms[node.key] = prepared
             elif type(node) is Node and node.kind == "form":
                 raise ValueError("Use hug.form to declare a form")
@@ -154,7 +162,9 @@ class Session:
                     if _unchanged(self.actions.get(key), node)
                     else self.revision
                 )
-            return {
+            if node.kind in ("form", "button", "checkbox", "custom") and key:
+                sources[key] = key
+            result = {
                 "kind": node.kind,
                 "key": key,
                 "label": node.label,
@@ -164,10 +174,45 @@ class Session:
                 "binding": generations.get(key),
                 "change": dict(node.event) if node.callback is not None else None,
                 "shortcuts": list(node.shortcuts),
-                "children": [project(child) for child in node.children],
             }
+            if node.refresh_on:
+                if (
+                    node.kind != "display"
+                    or not key
+                    or inspect.iscoroutinefunction(node.read)
+                ):
+                    raise ValueError(
+                        "Link only keyed displays with synchronous readers"
+                    )
+                displays.append((node, result))
+            result["children"] = [project(child) for child in node.children]
+            return result
 
         tree = project(self.view(self.state))
+        connections = {}
+        for display, result in displays:
+            triggers = []
+            for source in display.refresh_on:
+                if type(source) not in (str, _Success) or source not in sources:
+                    raise ValueError("Use a control key or form.success on this page")
+                if sources[source] in triggers:
+                    raise ValueError("Link each source to a display only once")
+                triggers.append(sources[source])
+            connections[display.key] = tuple(triggers)
+        # A newly attached or removed edge cannot consume a previous event.
+        for display, result in displays:
+            if success in connections[display.key] and success in self.connections.get(
+                display.key, ()
+            ):
+                try:
+                    text = _sync(display.read(success))
+                    if text is not None:
+                        if type(text) is not str:
+                            raise TypeError("Expected public text")
+                        result["label"] = text
+                except Exception:  # noqa: BLE001 - isolate read failures after commit
+                    result["label"] = "Action completed. Refresh unavailable."
+        self.connections = connections
         self.root = {
             "kind": "components",
             "version": version,
@@ -181,7 +226,11 @@ class Session:
 
     def respond(self, message):
         with self.lock:
-            if self.closed or type(message) is not dict:
+            if (
+                self.closed
+                or self.root["revision"] != self.revision
+                or type(message) is not dict
+            ):
                 return {"denied": True}
             if message == {"action": "open"}:
                 return {"root": self.root}
@@ -244,13 +293,16 @@ class Session:
                 self.close()
                 return {"error": "Outcome unknown. Check before reopening."}
             try:
-                self._render()
+                completed = (
+                    "correction" not in response
+                    and "errors" not in response.get("form", {})
+                )
+                self._render(node.key if completed else None)
             except Exception:  # noqa: BLE001 - never repeat a completed write
                 self.close()
                 return {
                     "error": "View unavailable.",
-                    "completed": "correction" not in response
-                    and "errors" not in response.get("form", {}),
+                    "completed": completed,
                 }
             return {"root": self.root, **response}
 
@@ -261,6 +313,7 @@ class Session:
             self.closed = True
             self.actions.clear()
             self.forms.clear()
+            self.connections = {}
             with suppress(
                 Exception
             ):  # Cleanup failures must not retain other sessions.
