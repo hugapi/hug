@@ -320,9 +320,12 @@ class HTTPRouter(InternalValidation):
         self, *origins, methods=None, max_age=None, credentials=None, headers=None, **overrides
     ):
         """Convenience method for quickly allowing other resources to access this one"""
-        response_headers = {}
+        response_headers = {
+            name: value for name, value in self.route.get("response_headers", {}).items()
+            if name.lower() != "access-control-allow-origin"
+        }
         if not origins or "*" in origins:
-            origins = ()
+            origins = ("*",)
             response_headers["Access-Control-Allow-Origin"] = "*"
 
         if methods:
@@ -333,7 +336,7 @@ class HTTPRouter(InternalValidation):
             response_headers["Access-Control-Allow-Credentials"] = str(credentials).lower()
         if headers:
             response_headers["Access-Control-Allow-Headers"] = headers
-        return self.add_response_headers(response_headers, allow_origins=origins, **overrides)
+        return self.response_headers(response_headers, allow_origins=origins, **overrides)
 
 
 class NotFoundRouter(HTTPRouter):

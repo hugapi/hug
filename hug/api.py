@@ -405,12 +405,35 @@ class HTTPInterfaceAPI(InterfaceAPI):
             request, response, api_version=request_version, **kwargs
         )
 
-    @staticmethod
-    def answer_options(methods, origins, request, response, **kwargs):
-        """Answers an OPTIONS request as Falcon does, for a URL with routes that allow some origins"""
-        response.set_header("Allow", ", ".join(sorted(methods)))
-        response.set_header("Content-Length", "0")
-        hug.interface.set_allowed_origin(origins, request, response)
+    def options_handler(self, methods):
+        """Keep route parameters separate from the policy for the requested method."""
+        allowed = ", ".join(sorted(methods))
+
+        def answer_options(*args, **params):
+            request, response = args
+            response.set_header("Allow", allowed)
+            response.set_header("Content-Length", "0")
+            response.append_header("Vary", "Access-Control-Request-Method, X-API-Version")
+            method = request.get_header("Access-Control-Request-Method")
+            if not method and len(methods) == 1:
+                method = next(iter(methods))
+            versions = methods.get(method, {})
+            try:
+                version = self.determine_version(request, params.get("api_version"))
+            except ValueError:  # Conflicting version selectors
+                return
+            if version and not isinstance(version, int):
+                return
+            interface = versions.get(version or False, versions.get(None))
+            origins = getattr(interface, "allow_origins", ())
+            if not origins:
+                return
+            hug.interface.set_allowed_origin(origins, request, response)
+            for name, value in interface.response_headers:
+                if name.lower().startswith("access-control-"):
+                    response.set_header(name, str(value))
+
+        return answer_options
 
     def server(self, default_not_found=True, base_url=None):
         """Returns a WSGI compatible API server for the given Hug API module"""
@@ -457,14 +480,12 @@ class HTTPInterfaceAPI(InterfaceAPI):
                             self.version_router, versions=versions, not_found=not_found_handler
                         )
 
-                origins = {
-                    origin
+                if "on_options" not in router and any(
+                    getattr(interface, "allow_origins", ())
                     for versions in methods.values()
                     for interface in versions.values()
-                    for origin in getattr(interface, "allow_origins", ())
-                }
-                if origins and "on_options" not in router:
-                    router["on_options"] = partial(self.answer_options, tuple(methods), origins)
+                ):
+                    router["on_options"] = self.options_handler(methods)
 
                 router = namedtuple("Router", router.keys())(**router)
                 if not self.api.future:

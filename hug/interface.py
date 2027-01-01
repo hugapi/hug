@@ -98,6 +98,9 @@ def _cli_type(converter):
 
 def set_allowed_origin(origins, request, response):
     """Lets the origin of the request read the response, if it is one of the given origins"""
+    if "*" in origins:
+        response.set_header("Access-Control-Allow-Origin", "*")
+        return
     response.append_header("Vary", "Origin")
     origin = request.get_header("ORIGIN")
     if origin in origins:
