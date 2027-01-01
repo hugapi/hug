@@ -112,8 +112,17 @@ absent without it.
 - The TUI explorer and the desktop app still ask for a finite number.
 - `abbreviate=` of one command stops working in `group.main` when another command
   needs the runner of hug-dev. This is older than the stage.
-- A built-in such as `print` cannot be marked, so MCP does not see that a guarded
-  group has it.
+- **A guarded function can still be offered without the policy of its group.** The
+  fifth review listed the ways. Some never mark the function: `CLI(default=)` with
+  a policy, `CLI.callback` after `add`, and a wrapper passed to `add`. Others do
+  not ask: `cli` and routes of another group, module decorators, `hug.ui`, pages,
+  forms and tables. `CLI(commands=[f])` refuses what `CLI().cli(f)` accepts. This
+  needs the one rule above, not another mark.
+- Numbers inside a Pydantic model, a `dict[str, float]` or a nested list may be NaN
+  or infinite, also as JSON text. Pydantic's own rules apply there.
+- `hug.call` and `hug.managed` do not check a default, so it can be NaN.
+- A built-in such as `print`, or an object with slots, cannot be marked, so
+  MCP does not see that a guarded group has it.
 - `hug check` does not see needs outside the interfaces, such as hug[templates].
 - pyright warns (reportMissingModuleSource) about `import hug.store`, though it knows the types.
 - The older hug-core, hug-http, hug-mcp and hug-tui builds are unchanged. Stage 3
@@ -191,6 +200,12 @@ that no handler gets the text "inf", on any interface. Fixed, each with a test:
 - MCP blamed the tool, not the argument, for "inf" and "nan" as text.
 - `--x -inf` needed an equals sign, `Decimal("1e400")` became infinity, and
   `hug check` mixed the names of `match` cases.
+
+A fifth review did not sign off. It found that a saved command did not check a
+default that was edited later, which is fixed: it checks the live default at each
+start. An integer default too large for a float and one outside
+`hug.Option(choices=)` are refused too. Its other two blocking findings are about
+guarded functions, under "Still open". They wait for the maintainer's decision.
 
 ## Reproduce
 

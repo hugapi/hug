@@ -369,6 +369,31 @@ def _reader(item, source):
     return read
 
 
+def _sound(item, value):
+    """Refuse a default that the declaration itself rules out.
+
+    Nobody reads a default again when an input is left out. A default of another
+    type, such as a marker, is the function's own business.
+    """
+    if item["kind"] == "float":
+        for part in value if type(value) in (list, tuple) else (value,):
+            if type(part) is float and part != part:  # noqa: PLR0124 - NaN
+                raise ValueError(f"{item['name']}: NaN cannot be a default.")
+            if type(part) is int:
+                try:
+                    float(part)
+                except OverflowError:
+                    raise ValueError(
+                        f"{item['name']}: The default is too large for a float."
+                    ) from None
+    if item.get("choices") or requirement(item):
+        kept = {k: item[k] for k in ("kind", "many", "nullable") if k in item}
+        if _reader(kept, "python")(value)[1] is None:
+            problem = _reader(item, "python")(value)[1]
+            if problem:
+                raise ValueError(f"{item['name']}: Invalid default. {problem}")
+
+
 def _required(function):
     """Parameters without a default, in order."""
     code, count = function.__code__, len(function.__defaults__ or ())
@@ -506,6 +531,10 @@ class Prepared:
         self._ensure = function.__dict__.get("__hug_ensure__", ())
         self.defaults = _defaults(function)
         self._defaults = self.defaults.copy()
+        # A saved command comes here too, and its defaults are the live ones.
+        for item in self._items:
+            if item["name"] in self.defaults:
+                _sound(item, self.defaults[item["name"]])
         result = description["result"]
         self._result = _reader(_own(result), "result") if result else None
 

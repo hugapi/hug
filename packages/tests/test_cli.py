@@ -738,6 +738,33 @@ main = hug.Command(work.go, options=Quiet(x=hug.Option(choices={})), result="pri
         ):
             self.differ(loose, text.format(total, kind), "--y=2")
 
+    def test_a_default_that_became_wrong_is_refused(self):
+        """A saved command reads the live default, so it checks that one."""
+        head = "import hug\nfrom typing import *\n"
+        last = "main = hug.Command(go, result='print')\n"
+        path = self.folder / "orders.py"
+        for hint, good, wrong in (
+            ("float", "1.0", "float('nan')"),
+            ("float", "1.0", "10**400"),
+            ("Annotated[int, hug.Range(ge=1)]", "2", "0"),
+            ("Literal['a', 'b']", "'a'", "'c'"),
+        ):
+            go = f"def go(*, pin: {hint} = {{}}): return repr(pin)\n"
+            path.write_text(head + go.format(good) + last)
+            (self.folder / "launch.py").unlink(missing_ok=True)
+            self.assertEqual(self.save("orders:main")[0], 0)
+            self.assertEqual(self.python("launch.py")[0], 0)
+            path.write_text(head + go.format(wrong) + last)
+            code, out, err = self.python("launch.py")
+            self.assertEqual((code, out), (1, ""), err)
+            self.assertIn("default", err.splitlines()[-1])
+        with self.assertRaisesRegex(ValueError, "one of the choices"):
+            options = {"item": hug.Option(choices=("a", "b"))}
+
+            def pick(*, item: str = "c"): ...
+
+            hug.Command(pick, options=options).parse_args([])
+
     def test_a_command_made_with_the_function_is_compared(self):
         """Settings, another function and a removed command count there."""
         make = "main = quoting.main\n"
