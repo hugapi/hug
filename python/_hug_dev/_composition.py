@@ -7,10 +7,11 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, TypeVar
 
+from hug._check import evaluate
 from hug._errors import InputError
 
 from ._effects import _eager, original
-from ._invariants import evaluate, requirements
+from ._invariants import requirements
 from ._local_calls import raw
 from ._signatures import _hide_default, resolve
 

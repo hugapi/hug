@@ -52,6 +52,36 @@ class GuaranteeError(RuntimeError):
     """The function ran and broke its promise about the result."""
 
 
+def evaluate(rules, read, prefix=""):
+    """Check every hug.require. Only False may show a rule's own message."""
+    for rule, given, field, message in rules:
+        try:
+            accepted = rule(**{name: read(name) for name in given})
+        except Exception:  # noqa: BLE001 - its details may be private
+            raise RuleError("A rule could not be checked.") from None
+        if type(accepted) is not bool:
+            raise RuleError("A rule must return a bool.")
+        if not accepted:
+            raise InputError(prefix + field, message)
+
+
+def guarantee(rules, result, read):
+    """Check every hug.ensure. Each rule gets its own copy of the result."""
+    for rule, given in rules:
+        try:
+            accepted = rule(
+                result=_copy(result), **{name: read(name) for name in given}
+            )
+        except Exception:  # noqa: BLE001 - never mistake this for a refusal
+            accepted = None
+        if accepted is not True:
+            reason = "failed" if accepted is False else "could not be checked"
+            raise GuaranteeError(
+                f"Output guarantee {reason} after the function returned. "
+                "Result withheld. Check for saved changes before trying again."
+            ) from None
+
+
 def plain(function):
     """Refuse what these checks cannot hold, instead of leaving it out."""
     given, function = function, raw(function)
@@ -500,20 +530,13 @@ class Prepared:
         for name in self._needed:
             if name not in checked:
                 raise InputError(name, "Required.")
-        for rule, given, field, message in self._require:
-            try:
-                accepted = rule(**self._inputs(given, checked))
-            except Exception:  # noqa: BLE001 - its details may be private
-                raise RuleError("A rule could not be checked.") from None
-            if type(accepted) is not bool:
-                raise RuleError("A rule must return a bool.")
-            if not accepted:
-                raise InputError(field, message)
+        if self._require:
+            evaluate(self._require, self._effective(checked))
         return checked
 
-    def _inputs(self, given, checked):
+    def _effective(self, checked):
         defaults = self._defaults
-        return {n: checked[n] if n in checked else defaults[n] for n in given}
+        return lambda name: checked[name] if name in checked else defaults[name]
 
     def call(self, values: "dict[str, Any]", source: "_Source" = "python") -> "Any":
         """Check the inputs, call the function and check its result."""
@@ -536,17 +559,8 @@ class Prepared:
                     "type. Result withheld. Check for saved changes before trying "
                     "again."
                 )
-        for rule, given in self._ensure:
-            try:
-                accepted = rule(result=_copy(result), **self._inputs(given, checked))
-            except Exception:  # noqa: BLE001 - never mistake this for a refusal
-                accepted = None
-            if accepted is not True:
-                reason = "failed" if accepted is False else "could not be checked"
-                raise GuaranteeError(
-                    f"Output guarantee {reason} after the function returned. "
-                    "Result withheld. Check for saved changes before trying again."
-                ) from None
+        if self._ensure:
+            guarantee(self._ensure, result, self._effective(checked))
         return result
 
 

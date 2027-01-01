@@ -11,8 +11,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
 
-from hug._invariants import PreconditionError
-
 import hug
 from hug import _native, _worker, store
 from test_runtime import HUG
@@ -167,7 +165,7 @@ class RecordRequirements(unittest.TestCase):
         self.assertEqual(jobs.add(job, operation="task-1"), item)
         with self.assertRaises(store.Conflict):
             jobs.update(item, 2, minutes=3)
-        with self.assertRaises(PreconditionError) as failed:
+        with self.assertRaises(hug.RuleError) as failed:
             jobs.update(item, 1, minutes=7)
         self.assertNotIn("private-error", str(failed.exception))
         self.assertEqual(jobs.get(item), before)

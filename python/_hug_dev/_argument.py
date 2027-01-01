@@ -718,7 +718,7 @@ def bounds(**limits: _Limits) -> Callable[[_Function], _Function]:
     Use None for an open end, e.g. @hug.bounds(age=(18, None)). The command
     rejects values outside the range. Direct Python calls are unchanged.
     """
-    from ._invariants import Range
+    from hug._rules import Range
 
     if not limits:
         raise ValueError("Specify at least one parameter for bounds.")

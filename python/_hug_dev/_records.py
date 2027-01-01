@@ -4,9 +4,11 @@ import inspect
 from dataclasses import MISSING, fields, is_dataclass
 from typing import get_args, get_origin
 
+from hug._check import evaluate
 from hug._errors import InputError
+from hug._rules import Duration
 
-from ._invariants import Duration, control_rules, evaluate, record_requirements
+from ._invariants import control_rules, record_requirements
 from ._projection import _plain_fields, _public_hints
 from ._references import InputFields, Reference
 from ._signatures import _hide_default, shape

@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from hug._check import GuaranteeError
+
 from . import _native, _worker
 from ._signatures import _hide_default
 
@@ -310,7 +312,7 @@ def _dispatch(path, contract, event, generation, loaded):
         reply = _worker._async_worker(execute)
         encode(reply)
         return reply
-    except _worker.ProjectionError:
+    except GuaranteeError:
         return {"status": "output_failed"}
     except Exception:  # noqa: BLE001 - withhold private project errors
         return {"status": "failed"}

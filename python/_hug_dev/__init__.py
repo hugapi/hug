@@ -16,20 +16,9 @@ REPLACES = frozenset(
     [
         "Argument",
         "Command",
-        "Duration",
-        "Email",
         "Group",
-        "Length",
-        "NonEmpty",
         "Option",
-        "Range",
-        "ensure",
-        "example",
         "launch",
         "local",
-        "not_before",
-        "require",
-        "required_if",
-        "requires_positive",
     ]
 )

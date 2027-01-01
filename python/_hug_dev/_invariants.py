@@ -2,45 +2,14 @@
 
 import inspect
 import json
-from collections.abc import Callable, Container
-from dataclasses import dataclass, fields, is_dataclass
-from datetime import UTC, datetime
-from enum import Enum
-from typing import Annotated, TypeVar, get_args, get_origin
+from collections.abc import Container
+from dataclasses import dataclass
+from typing import Annotated, get_args, get_origin
 
-from hug._errors import InputError
+from hug._check import evaluate
+from hug._rules import Dependency, Duration, Length, Range
 
-from ._signatures import _hide_default, shape
 from ._unique import Unique
-
-
-@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class Range:
-    """Bounds on a finite number. Use ge/le for inclusive and gt/lt for exclusive."""
-
-    ge: int | float | None = None
-    gt: int | float | None = None
-    le: int | float | None = None
-    lt: int | float | None = None
-
-
-@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class Length:
-    """Inclusive bounds in Unicode code points. Spaces count."""
-
-    min: int | None = None
-    max: int | None = None
-
-
-@dataclass(frozen=True, slots=True, eq=False)
-class Duration:
-    """Nonnegative count in the stated unit, passed to Python unchanged."""
-
-    unit: str
-
-    def __post_init__(self):
-        if type(self.unit) is not str or self.unit not in ("seconds", "minutes"):
-            raise ValueError("Choose seconds or minutes for a duration.")
 
 
 def _external_bounds(metadata, name, patterns=None):
@@ -141,9 +110,9 @@ def bounds(base, metadata, name, *, patterns=None):
             f"{name}: use just one Range with int or float, or one Length with str"
         )
     limits = {
-        key.name: value
-        for key in fields(rule)
-        if (value := getattr(rule, key.name)) is not None
+        key: value
+        for key in ("ge", "gt", "le", "lt", "min", "max")
+        if (value := getattr(rule, key, None)) is not None
     }
     if any(
         type(value) is int and not -(2**63) <= value < 2**63
@@ -198,170 +167,6 @@ def control(kind, choices):
     return kind, choices, ""
 
 
-_F = TypeVar("_F", bound=Callable)
-
-
-def require(
-    predicate: Callable[..., bool], *, field: str, message: str
-) -> Callable[[_F], _F]:
-    """Check public inputs on a Hug action or put the rule above @dataclass.
-
-    Use a synchronous predicate with the same parameter names as the inputs it
-    needs. False rejects the named field with the supplied public correction.
-    A record rule applies on form, CLI and HTTP input and separately on store
-    inserts and updates. Direct Python calls and constructors stay unchanged.
-    Return a bool and keep application effects out of these checks.
-    """
-    if (
-        not inspect.isfunction(predicate)
-        or inspect.iscoroutinefunction(predicate)
-        or inspect.isgeneratorfunction(predicate)
-        or inspect.isasyncgenfunction(predicate)
-    ):
-        raise TypeError("Use a synchronous Python function for hug.require.")
-    params = shape(predicate).parameters
-    if (
-        field not in params
-        or any(
-            name.startswith("_")
-            or _hide_default(name)
-            or param.kind not in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY)
-            for name, param in params.items()
-        )
-        or type(message) is not str
-        or not message.strip()
-        or not message.isprintable()
-        or len(message) > 512
-    ):
-        raise ValueError(
-            "Use named public inputs, a field among them and a short public message."
-        )
-
-    def declare(function: _F) -> _F:
-        if isinstance(function, type) and is_dataclass(function):
-            if not {f.name for f in fields(function) if f.init}.issuperset(params):
-                raise ValueError("Use public constructor fields for a record rule.")
-        elif not inspect.isfunction(function):
-            raise TypeError(
-                "Apply hug.require to a Python function or above @dataclass."
-            )
-        from ._local_calls import raw
-
-        original = function
-        function = raw(function)
-        previous = vars(function).get("__hug_require__", ())
-        function.__hug_require__ = (
-            (predicate, tuple(params), field, message),
-            *previous,
-        )
-        return original
-
-    return declare
-
-
-@dataclass(frozen=True, slots=True)
-class _Dependency:
-    source: str
-    target: str
-    op: str
-    equals: str | None = None
-
-    def __call__(self, **inputs):
-        source, value = inputs[self.source], inputs[self.target]
-        if self.op == "positive":
-            if type(value) is not bool or type(source) is not int:
-                raise TypeError("Expected a switch and an integer.")
-            return not value or source > 0
-        if self.op == "not_before":
-            if value is None:
-                return True
-            if isinstance(source, datetime) and (source.utcoffset() is None) != (
-                value.utcoffset() is None
-            ):
-                return False
-            if isinstance(source, datetime) and source.utcoffset() is not None:
-                # An aware pair may straddle a repeated local hour. Python
-                # ignores fold when both operands use the same tzinfo.
-                return value.astimezone(UTC) >= source.astimezone(UTC)
-            return value >= source
-        if isinstance(source, Enum):
-            source = inspect.getattr_static(source, "_value_")
-        active = source is True if self.op == "true" else source == self.equals
-        return not active or (
-            value is not None and (type(value) is not str or bool(value.strip()))
-        )
-
-
-def required_if(source: str, *, field: str, message: str, equals: str | None = None):
-    """Require a value when a switch is on or a choice matches equals.
-
-    A missing value or blank text fails. Zero and False are valid values.
-    Use above @dataclass or a function. Direct Python calls stay unchanged.
-    """
-    if equals is not None and (
-        type(equals) is not str
-        or not equals
-        or not equals.isprintable()
-        or len(equals) > 128
-    ):
-        raise ValueError("Use a short, printable choice for equals.")
-    return _dependency(
-        _Dependency(source, field, "true" if equals is None else "equals", equals),
-        message,
-    )
-
-
-def not_before(source: str, *, field: str, message: str):
-    """Reject an earlier end date, time or datetime. A nullable end may be open."""
-    return _dependency(_Dependency(source, field, "not_before"), message)
-
-
-def requires_positive(source: str, *, field: str, message: str):
-    """Only allow a switch to be enabled with a positive integer input.
-
-    For example, @hug.requires_positive("minutes", field="alarm",
-    message="Set a duration first.") above @dataclass or a form action.
-    Direct Python calls remain unchanged.
-    """
-    return _dependency(_Dependency(source, field, "positive"), message)
-
-
-def _dependency(predicate, message):
-    source, field = predicate.source, predicate.target
-    if (
-        source == field
-        or any(
-            type(name) is not str
-            or not name.isidentifier()
-            or name.startswith("_")
-            or _hide_default(name)
-            for name in (source, field)
-        )
-        or type(message) is not str
-        or not message.strip()
-        or not message.isprintable()
-        or len(message) > 512
-    ):
-        raise ValueError("Choose two distinct public fields and a short correction.")
-
-    def declare(target):
-        if isinstance(target, type) and is_dataclass(target):
-            if not {f.name for f in fields(target) if f.init}.issuperset(
-                (source, field)
-            ):
-                raise ValueError("Choose public constructor fields.")
-        elif not inspect.isfunction(target):
-            raise TypeError("Apply the rule above @dataclass or a function.")
-        rule = (predicate, (source, field), field, message)
-        from ._local_calls import raw
-
-        function = raw(target)
-        function.__hug_require__ = (rule, *vars(function).get("__hug_require__", ()))
-        return target
-
-    return declare
-
-
 @dataclass(frozen=True, slots=True)
 class RuleInput:
     """Only the type facts needed to check a fixed relationship."""
@@ -391,7 +196,7 @@ def rule_hints(groups, inputs):
     available, conditions = {}, {}
     for prefix, rules in groups:
         for predicate, _, field, message in rules:
-            if not isinstance(predicate, _Dependency):
+            if not isinstance(predicate, Dependency):
                 continue
             source, target = prefix + predicate.source, prefix + field
             left, right = inputs.get(source), inputs.get(target)
@@ -399,7 +204,9 @@ def rule_hints(groups, inputs):
                 raise ValueError(
                     f"{target}: choose an existing non-null trigger and a public target"
                 )
-            op = predicate.op
+            op = {"requires_positive": "positive", "not_before": "not_before"}.get(
+                predicate.kind, "true" if predicate.equals is None else "equals"
+            )
             hint = {"field": source, "op": op, "message": message}
             if target in conditions or target in available:
                 raise ValueError(f"{target}: use one built-in dependency per field")
@@ -447,10 +254,6 @@ def rule_hints(groups, inputs):
     return available, conditions
 
 
-class PreconditionError(RuntimeError):
-    """The implementation could not evaluate an authored predicate."""
-
-
 def record_requirements(cls, scalar_fields):
     """Include inherited declarations once, even for multiple inheritance."""
     rules = tuple(
@@ -462,19 +265,6 @@ def record_requirements(cls, scalar_fields):
         if not scalar_fields.issuperset(names):
             raise ValueError(f"{field}: bind hug.require to public scalar fields")
     return rules
-
-
-def evaluate(rules, read, prefix=""):
-    """Only the declared False answer can publish a field correction."""
-    for predicate, names, field, message in rules:
-        try:
-            accepted = predicate(**{name: read(name) for name in names})
-        except Exception:  # noqa: BLE001 - private failures are never public corrections
-            raise PreconditionError("Precondition could not be checked.") from None
-        if type(accepted) is not bool:
-            raise PreconditionError("A precondition must return a bool.")
-        if not accepted:
-            raise InputError(prefix + field, message)
 
 
 def requirements(function):

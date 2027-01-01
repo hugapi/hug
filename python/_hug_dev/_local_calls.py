@@ -7,7 +7,9 @@ from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from functools import partial, wraps
 
-from ._invariants import evaluate, requirements
+from hug._check import evaluate
+
+from ._invariants import requirements
 from ._marshmallow import UnsupportedSchema, local_dump
 from ._marshmallow import is_schema as marshmallow_schema
 from ._signatures import require_shared_args, signature
@@ -78,12 +80,13 @@ def add_checks(fn, checks):
 
 def raw(fn):
     target = getattr(fn, "__func__", fn)
+    original = getattr(target, "__hug_local__", None)
     if (
         not inspect.isfunction(target)
-        or getattr(target, "__hug_local__", None) is not target
+        or original is None
+        or target.__wrapped__ is not original  # functools.wraps copied the name.
     ):
         return fn
-    original = target.__wrapped__
     return original.__get__(fn.__self__) if inspect.ismethod(fn) else original
 
 
@@ -517,7 +520,7 @@ def local(
 
         if requires is not None:
             add_checks(fn, hooks(requires))
-        wrapper.__hug_local__ = wrapper
+        wrapper.__hug_local__ = fn
         wrapper.__hug_local_binding__ = mapping, options["directives"]
         wrapper.raw = fn
         return wrapper

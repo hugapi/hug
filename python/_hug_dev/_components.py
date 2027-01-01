@@ -34,16 +34,6 @@ class Page(Generic[T]):
 
 
 @dataclass(frozen=True, slots=True)
-class Email:
-    """Check email syntax when binding external inputs."""
-
-
-@dataclass(frozen=True, slots=True)
-class NonEmpty:
-    """Reject blank text without trimming valid input."""
-
-
-@dataclass(frozen=True, slots=True)
 class TextArea:
     """Present a str parameter as a multiline field in a browser."""
 

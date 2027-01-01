@@ -24,6 +24,8 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from types import UnionType
 from typing import Annotated, Any, Literal, Never, Union, get_args, get_origin
 
+from hug._rules import Range
+
 from . import _help_layout, _native, console
 from ._argument import (
     _PYDANTIC_DATETIME,
@@ -37,7 +39,6 @@ from ._argument import (
 )
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
-from ._invariants import Range
 from ._lifespan import registered, resources
 from ._registry import UNSET, _check_status
 from ._signatures import _hide_default, shape, signature

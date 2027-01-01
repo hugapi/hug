@@ -1,8 +1,8 @@
 """Examples attached to an ordinary function. They never call it."""
 
-from ._check import MAX_DIGITS, plain
+from ._check import MAX_DIGITS, _required
 from ._errors import InputError, _safe_message
-from ._rules import names, raw
+from ._rules import _FUNCTION, names, raw
 from ._sensitive import _hide_default
 
 TYPE_CHECKING = False
@@ -34,11 +34,18 @@ def wire(value):
         return value
     if type(value) in (list, tuple) and len(value) <= 64:
         return [wire(part) for part in value]
+    if hasattr(value, "_value_"):  # A member of an Enum.
+        return wire(value._value_)
+    if hasattr(value, "as_tuple") and value.is_finite():  # A Decimal.
+        return str(value)
     if hasattr(value, "isoformat"):
         return value.isoformat()
     if hasattr(value, "__fspath__"):
         return str(value)
-    raise ValueError("Use short text, numbers, booleans, dates, paths or None.")
+    raise ValueError("Use short text, numbers, choices, dates, paths or None.")
+
+
+_ReadOnly = type(type.__dict__)  # types.MappingProxyType, without the import.
 
 
 class Example:
@@ -51,12 +58,12 @@ class Example:
             if not _public(name):
                 raise ValueError("Use public, nonsensitive inputs in hug.example.")
             wire(value)
-        self.inputs = inputs
+        self.inputs = _ReadOnly(inputs)
         self.name = self.expected = self.error = self.field = self.message = None
         self.kind = "input"
 
     def _with(self, **changes):
-        copy = Example(self.inputs)
+        copy = Example(dict(self.inputs))
         for key in self.__slots__:
             setattr(copy, key, changes.get(key, getattr(self, key)))
         return copy
@@ -103,8 +110,11 @@ class Example:
         return self._with(kind="raises", error=error, field=field, message=message)
 
     def __call__(self, function: "_F") -> "_F":
-        target = plain(raw(function))
-        known = names(target)
+        target = raw(function)
+        if type(target) is not _FUNCTION:
+            raise TypeError("Apply hug.example to a Python function.")
+        # The interface that runs the function decides whether it can.
+        known = names(target)[target.__code__.co_posonlyargcount :]
         open_ended = target.__code__.co_flags & 0x08  # **options: Unpack[...]
         if not open_ended and (
             any(name not in known for name in self.inputs)
@@ -112,6 +122,8 @@ class Example:
             and self.field not in known
         ):
             raise ValueError("Use the function's own parameter names in hug.example.")
+        if any(name not in self.inputs for name in _required(target)):
+            raise ValueError("Give every required input by name in hug.example.")
         previous = target.__dict__.get("__hug_examples__", ())
         for other in previous:
             if self.name and other.name == self.name:

@@ -103,7 +103,9 @@ def flat_form(schema):
 
 
 def array_limits(metadata):
-    from ._invariants import Length, _external_bounds
+    from hug._rules import Length
+
+    from ._invariants import _external_bounds
 
     result = {}
     for rule in _external_bounds(metadata, "collection"):

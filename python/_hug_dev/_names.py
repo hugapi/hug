@@ -175,9 +175,7 @@ OWNERS = {
     **{
         name: ("_components", name)
         for name in (
-            "Email",
             "File",
-            "NonEmpty",
             "Page",
             "TextArea",
             "column",
@@ -204,25 +202,11 @@ OWNERS = {
             "preview",
         )
     },
-    **{name: ("_example_runs", name) for name in ("example",)},
-    **{
-        name: ("_invariants", name)
-        for name in (
-            "Duration",
-            "Length",
-            "Range",
-            "not_before",
-            "require",
-            "required_if",
-            "requires_positive",
-        )
-    },
     **{name: ("_lifespan", name) for name in ("lifespan", "startup")},
     **{
         name: ("_local_calls", name)
         for name in ("call", "context_factory", "delete_context", "local")
     },
-    **{name: ("_postconditions", name) for name in ("ensure",)},
     **{name: ("_references", name) for name in ("Reference",)},
     **{
         name: ("_registry", name)

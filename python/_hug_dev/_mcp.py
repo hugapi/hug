@@ -10,11 +10,13 @@ from importlib import import_module
 from pathlib import Path
 from types import ModuleType
 
+from hug._examples import wire
+
 from . import _native, _worker
 from ._async import AsyncBridge
 from ._composition import _InjectionError, _reject_injection
 from ._effects import describe
-from ._example_runs import examples, wire_value
+from ._example_runs import examples
 from ._execution import source
 from ._signatures import _hide_default, signature
 from ._snapshot import _shape
@@ -358,7 +360,7 @@ def _describe(fn, bridge, *, inputs=None, resource=False, prompt=False, dispatch
             if key in schema.get("properties", {}):
                 schema["properties"][key].update(metadata)
     samples = [
-        {k: wire_value(v) for k, v in case.inputs.items()}
+        {k: wire(v) for k, v in case.inputs.items()}
         for case in examples(fn)
         if case.kind != "raises"
     ]

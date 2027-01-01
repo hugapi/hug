@@ -8,8 +8,10 @@ import stat
 import sys
 from pathlib import Path
 
+from hug._examples import example
+
 from . import _adapt
-from ._example_runs import _literal, example
+from ._example_runs import _literal
 from ._example_suite import _SCALARS
 from ._fixtures import _json
 from ._signatures import _hide_default
@@ -122,6 +124,7 @@ def _matches_input(annotation, value):
 
 def _with_example(source, inputs, expected):
     # Use the same public-literal restrictions as a handwritten example.
+    _literal(expected)
     example(**inputs).returns(expected)
     function = ast.parse(source).body[-1]
     args = function.args

@@ -7,8 +7,10 @@ from copy import deepcopy
 from http import HTTPStatus
 from itertools import count
 
+from hug._examples import wire
+
 from ._effects import describe
-from ._example_runs import examples, wire_value
+from ._example_runs import examples
 from ._projection import planning
 from ._response import (
     FileResponse,
@@ -94,7 +96,7 @@ def _inputs(entry, plan, result):
             if param["in"] == "header" and param["schema"].get("type") == "array":
                 param.update(style="simple", explode=False)
         samples = {
-            f"case{i}": {"value": wire_value(case.inputs[name])}
+            f"case{i}": {"value": wire(case.inputs[name])}
             for i, case in enumerate(cases, 1)
             if case.inputs.get(name) is not None
         }
@@ -117,7 +119,7 @@ def _inputs(entry, plan, result):
                 value = None
             else:
                 value = {
-                    k: wire_value(v)
+                    k: wire(v)
                     for k, v in case.inputs.items()
                     if k in media["schema"]["properties"]
                 }

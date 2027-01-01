@@ -17,11 +17,13 @@ from types import (
 )
 from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
+from hug._check import GuaranteeError
+
 from ._components import Page
 from ._models import is_model, public_fields, wire_name
 
 
-class ProjectionError(ValueError):
+class ProjectionError(GuaranteeError, ValueError):
     """Safe result diagnostic containing a location but no response data."""
 
 

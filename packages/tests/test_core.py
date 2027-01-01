@@ -9,7 +9,10 @@ import json
 import subprocess
 import sys
 import unittest
+from dataclasses import dataclass
+from dataclasses import field as record_field
 from datetime import UTC, date, datetime, time, timedelta, timezone
+from enum import Enum
 from importlib.util import find_spec
 from pathlib import Path, PurePosixPath
 from typing import Annotated, List, Literal, NotRequired, TypedDict, Unpack  # noqa: UP035
@@ -253,6 +256,53 @@ class Rules(unittest.TestCase):
             with self.assertRaises(hug.InputError):
                 span(start=at, end=end)
 
+    def test_a_rule_above_a_record(self):
+        from hug._check import evaluate
+
+        positive = hug.requires_positive("minutes", field="alarm", message="Time it.")
+
+        @positive
+        @hug.require(lambda minutes: minutes < 9, field="minutes", message="Less.")
+        @dataclass
+        class Base:
+            minutes: int
+            alarm: bool = False
+            saved: bool = record_field(default=False, init=False)
+
+        rules = Base.__hug_require__
+        self.assertEqual([rule[2] for rule in rules], ["alarm", "minutes"])
+        with self.assertRaises(hug.InputError) as caught:
+            evaluate(rules, {"minutes": 0, "alarm": True}.get, "job.")
+        self.assertEqual(caught.exception.field, "job.alarm")
+        with self.assertRaises(hug.RuleError):
+            evaluate(rules, {"minutes": "1", "alarm": True}.get)
+        self.assertEqual(Base(99).minutes, 99)
+
+        @hug.require(lambda minutes: minutes > 1, field="minutes", message="More.")
+        @dataclass
+        class Child(Base):
+            pass
+
+        self.assertEqual(len(Child.__dict__["__hug_require__"]), 1)
+        for wrong in (
+            lambda: positive(type("Plain", (), {})),
+            lambda: hug.ensure(lambda result: True)(Base),
+            lambda: hug.required_if("saved", field="alarm", message="No.")(Base),
+        ):
+            with self.assertRaises((TypeError, ValueError)):
+                wrong()
+
+    def test_required_if_an_enum_member_matches(self):
+        from hug._rules import Dependency
+
+        class Kind(Enum):
+            CARD = "card"
+            CASH = "cash"
+
+        rule = Dependency("required_if", "kind", "number", "card")
+        self.assertFalse(rule(kind=Kind.CARD, number=""))
+        self.assertTrue(rule(kind=Kind.CASH, number=""))
+
     def test_required_if_a_choice_matches(self):
         @hug.local
         @hug.required_if("how", field="room", message="Name it.", equals="room")
@@ -296,6 +346,8 @@ class Rules(unittest.TestCase):
             lambda: hug.example(api_key="x"),
             lambda: hug.example(other=1)(add),
             lambda: hug.example(count=object()),
+            lambda: hug.example()(lambda count: count),
+            lambda: hug.example(count=1)(Path),
             lambda: hug.Duration("days"),
         ):
             with self.assertRaises((TypeError, ValueError)):

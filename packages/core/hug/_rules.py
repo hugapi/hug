@@ -132,14 +132,27 @@ def _correction(message):
 def _declare(kind, rule):
     def decorate(function):
         target = raw(function)
-        if type(target) is not _FUNCTION:
-            raise TypeError(f"Apply hug.{kind} to a Python function.")
+        if kind != "ensure" and isinstance(target, type):
+            _record(target, rule[1])
+        elif type(target) is not _FUNCTION:
+            above = "" if kind == "ensure" else " or above @dataclass"
+            raise TypeError(f"Apply hug.{kind} to a Python function{above}.")
         key = "__hug_ensure__" if kind == "ensure" else "__hug_require__"
         # Python applies the bottom decorator first. Keep the order on the page.
-        setattr(target, key, (rule, *getattr(target, key, ())))
+        setattr(target, key, (rule, *target.__dict__.get(key, ())))
         return function
 
     return decorate
+
+
+def _record(target, given):
+    """A rule on a record compares the fields its constructor takes."""
+    from dataclasses import fields, is_dataclass
+
+    if not is_dataclass(target):
+        raise TypeError("Put the rule above @dataclass.")
+    if not {field.name for field in fields(target) if field.init}.issuperset(given):
+        raise ValueError("Use public constructor fields in a rule on a record.")
 
 
 def require(
@@ -149,7 +162,8 @@ def require(
 
     The predicate takes the inputs it needs by name and returns a bool. False
     rejects the named field with the message. Keep effects out of it. Calling
-    the function directly in Python stays unchanged.
+    the function directly in Python stays unchanged. Above @dataclass, the rule
+    applies wherever an interface or hug.store reads that record.
     """
     given = _predicate(predicate, "hug.require")
     if field not in given:
@@ -191,6 +205,8 @@ class Dependency:
     def __call__(self, **inputs):
         source, value = inputs[self.source], inputs[self.target]
         if self.kind == "requires_positive":
+            if type(value) is not bool or type(source) is not int:
+                raise TypeError("Expected a switch and an integer.")
             return not value or source > 0
         if self.kind == "not_before":
             if value is None:
@@ -206,6 +222,8 @@ class Dependency:
                     source = source.astimezone(UTC)
                     value = value.astimezone(UTC)
             return value >= source
+        # A choice may be a member of an Enum, which an application can change.
+        source = getattr(source, "_value_", source)
         active = source is True if self.equals is None else source == self.equals
         return not active or (
             value is not None and (type(value) is not str or bool(value.strip()))

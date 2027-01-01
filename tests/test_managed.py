@@ -1804,7 +1804,7 @@ def price(main:Line,others:list[Line])->int:
         ]
         with self.assertRaises(hug.InputError):
             hug.call(post, "-1")
-        with self.assertRaisesRegex(ValueError, "Result withheld"):
+        with self.assertRaisesRegex(hug.GuaranteeError, "Result withheld"):
             hug.call(post, "7")
         self.assertEqual(hug.call(post, amount="2"), 2)
         self.assertEqual(events, expected)
@@ -1845,7 +1845,7 @@ def price(main:Line,others:list[Line])->int:
 
         with self.assertRaises(hug.InputError):
             asyncio.run(hug.call(Account.credit, "-1"))
-        with self.assertRaisesRegex(ValueError, "Result withheld"):
+        with self.assertRaisesRegex(hug.GuaranteeError, "Result withheld"):
             asyncio.run(hug.call(Account.credit, "6"))
         self.assertEqual(asyncio.run(hug.call(Account.credit, "4")), 4)
         self.assertEqual(calls, [(Account, 6), (Account, 4)])

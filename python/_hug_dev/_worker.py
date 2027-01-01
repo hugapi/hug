@@ -12,11 +12,11 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 
+from hug._check import GuaranteeError, RuleError
 from hug._errors import Busy, InputError, _Corrections, _safe_message
+from hug._rules import Duration, Email, NonEmpty
 
 from ._invariants import (
-    Duration,
-    PreconditionError,
     bounds,
     control,
     control_rules,
@@ -317,7 +317,7 @@ def _fields(
         choices = []
         kind = None
         if get_origin(annotation) is Annotated:
-            from ._components import Email, File, NonEmpty, TextArea
+            from ._components import File, TextArea
 
             annotation, *metadata = get_args(annotation)
             if any(isinstance(entry, Reference) for entry in metadata):
@@ -1265,7 +1265,7 @@ def _application(
             raise
         print(f"{filename}: {exc}", file=sys.stderr)
         return 2
-    except (ProjectionError, PreconditionError) as exc:
+    except (GuaranteeError, RuleError) as exc:
         if proxy is not None:
             raise
         print(f"{name}: {exc}", file=sys.stderr)

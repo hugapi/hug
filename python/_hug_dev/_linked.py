@@ -3,8 +3,9 @@
 import json
 from secrets import randbelow
 
+from hug._check import evaluate
+
 from . import _unique, store
-from ._invariants import evaluate
 from ._signatures import _hide_default
 
 _MAX = (1 << 53) - 1
