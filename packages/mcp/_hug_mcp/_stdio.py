@@ -36,6 +36,13 @@ def _constant(name):
     raise ValueError(name)
 
 
+def _object(pairs):
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("Duplicate JSON key")
+    return value
+
+
 def serve(app):
     from threading import Lock
 
@@ -58,7 +65,9 @@ def serve(app):
                 continue
             try:
                 text = line.decode("utf-8")
-                message = json.loads(text, parse_constant=_constant)
+                message = json.loads(
+                    text, parse_constant=_constant, object_pairs_hook=_object
+                )
             except (ValueError, RecursionError):
                 reply = {
                     "jsonrpc": "2.0",

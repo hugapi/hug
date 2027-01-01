@@ -168,6 +168,20 @@ class Alone(unittest.TestCase):
             done = self.command("task", name, "1", "--yes")
             self.assertEqual((done.returncode, done.stdout), (0, "1\n"), done)
 
+    def test_worker_refuses_new_confirmation(self):
+        calls = []
+
+        @task()
+        @hug.local
+        def clean(n: int) -> None:
+            calls.append(n)
+
+        job = self.queue.submit(clean, 7)
+        hug.action("delete", confirm="Delete now?")(clean)
+        self.queue.drain()
+        self.assertEqual(job.status(), "incompatible")
+        self.assertEqual(calls, [])
+
     def test_offsets_and_record_inputs(self):
         @dataclass
         class Item:

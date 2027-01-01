@@ -169,6 +169,14 @@ class Tools(unittest.TestCase):
                         if "id" in message:
                             reply = json.loads(process.stdout.readline())
                             found[reply["id"]] = reply
+                if ALONE:
+                    process.stdin.write(
+                        '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"add","arguments":{"confirm":false,"confirm":true}}}\n'
+                    )
+                    process.stdin.flush()
+                    self.assertEqual(
+                        json.loads(process.stdout.readline())["error"]["code"], -32700
+                    )
                 process.stdin.close()
                 self.assertEqual(process.wait(20), 0)
         self.assertEqual(found[2]["result"]["protocolVersion"], "2025-06-18")

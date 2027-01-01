@@ -11,7 +11,7 @@ ASGI application. It uses the public names that exist already.
 
 | Gate | Result |
 | --- | --- |
-| API-only install at most 500 KB | 70,572 bytes including hug (49,861) and hug-http (20,711) |
+| API-only install at most 500 KB | 70,614 bytes including hug (49,899) and hug-http (20,715) |
 | No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
 | HTTP contract after the approved text fallback | 340 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
 | Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
@@ -126,7 +126,7 @@ resources, templates, prompts, completions and mounted applications too.
 
 ## The core
 
-49,861 bytes of at most 50,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
+49,899 bytes of at most 50,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
 
 The Stage 1 benchmark on the declaration wheels at `6cc57df9`, 30 samples per case on CPython 3.12,
 gave median isort startup of 16.9 ms for help, 15.7 ms for version, 15.4 ms for an
@@ -323,6 +323,25 @@ passed with their environment-specific skips on Linux x86-64. The installed
 task parity tests passed with and without hug-dev on Python 3.11, 3.12 and
 3.14. The alias test requires 3.12 or later. Wheel and extension boundary
 checks passed.
+
+## End-to-end review of `71feb48f`
+
+The review found six blockers and three related concerns. The revised tests
+cover permission iterators, terminal refusal, wrapped response types,
+stored Email and NonEmpty fields, stale task consent, duplicate MCP keys,
+shortened CLI consent flags, changed HTTP actions, command output and
+wrong-type record defaults.
+
+Permission iterators are captured once. A form returns its first correction
+without retrying. The standalone MCP reader rejects duplicate object keys
+at every depth. Command confirmation requires a separate `--yes`. The worker
+compares the action and confirmation text recorded for each node before
+claiming a job. A prepared HTTP route refuses a changed action.
+
+HTTP, MCP and forms resolve the result type on the underlying function.
+Printed command records use the public representation. Record defaults
+are validated as Python values. Storage applies Email and NonEmpty on
+inserts and updates, including fields of nested records.
 
 ## Still open
 

@@ -21,9 +21,15 @@ class Account:
     _token: str
 
 
+@dataclass
+class Internal(Account):
+    cost: int
+
+
+@hug.local
 @hug.ensure(lambda result: result == {"name": "Ada"})
 def account() -> Account:
-    return Account("Ada", "private")
+    return Internal("Ada", "private", 73)
 
 
 class Content(unittest.TestCase):
@@ -46,6 +52,10 @@ class Content(unittest.TestCase):
         with redirect_stdout(output):
             hug.Command(read, result="print").main([])
         self.assertEqual(output.getvalue(), "Orders\n")
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(hug.Command(account, result="print").main([]), 0)
+        self.assertEqual(output.getvalue(), "{'name': 'Ada'}\n")
 
     @unittest.skipUnless(find_spec("_hug_tui"), "needs hug-tui")
     def test_form(self):

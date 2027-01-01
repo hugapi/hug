@@ -25,7 +25,9 @@ Run `hug task double 21` or enqueue with `hug task double 21 --enqueue`.
 Run `hug worker . --once` in another process. Omit --once for a foreground
 poller. Use `hug tasks --ui`, `hug tasks logs ID` and `hug tasks cancel ID`.
 A task with `@hug.action(..., confirm=)` asks the person who runs `hug task`, or
-takes the complete `--yes` flag. This also applies to tasks wrapped by `hug.local`.
+takes the complete `--yes` flag. Each job records its action and confirmation
+text. A worker marks the job incompatible if either declaration changes
+before it claims the job. This also applies to tasks wrapped by `hug.local`.
 `Queue.submit` is a call of the program and does not ask. Supply record inputs
 as nested dictionaries to `Queue.submit`. Use ISO text for datetimes, including
 a UTC offset when needed. Declare each record as a named input. A record

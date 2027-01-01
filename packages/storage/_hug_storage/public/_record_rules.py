@@ -15,9 +15,16 @@ from ._unique import Unique
 class Limits:
     """What the core says about limits, in the form of the compiled rule."""
 
-    def __init__(self, scalar, limits):
+    def __init__(self, scalar, limits, *, text_format=None):
         self._kind = {"int": int, "float": float, "str": str}[scalar]
-        item = {"kind": scalar, "limits": _limits("value", scalar, json.loads(limits))}
+        item = (
+            {"kind": scalar, "format": text_format}
+            if text_format
+            else {
+                "kind": scalar,
+                "limits": _limits("value", scalar, json.loads(limits)),
+            }
+        )
         self._test, self._text = _rule(item), requirement(item)
 
     def accepts(self, value):

@@ -94,6 +94,11 @@ A command with `result="print"`, a tool and a terminal form show the text, the
 image description or the label and fixed path. A link to a function shows only
 its label. No callback runs to produce the text.
 
+A command that prints records uses their declared public fields and omits
+underscore-prefixed fields and dictionary keys. A direct Python invocation
+still returns the original object. For commands that require confirmation,
+pass `--yes` as a separate word even when other options can be abbreviated.
+
 With hug-dev, a column or row shows its children in reading order. A table shows
 its declared column names without calling the reader. HTTP sends a top-level component as
 `text/plain; charset=utf-8` when no format or response schema is declared. An
@@ -540,7 +545,7 @@ a command needs has moved.
 | Sensitive names | All | In the core |
 | Groups: names, groups inside groups, description, version, tags | CLI, HTTP, MCP | In the core |
 | Permission for a group or one entry, without knowing the caller | CLI, HTTP, MCP, terminal | In the core. Only True allows |
-| Public form of a result: records without private fields, dates, enums | HTTP, MCP | In the core |
+| Public form of a result: records without private fields, dates, enums | CLI, HTTP, MCP, terminal | In the core |
 | Records as input | CLI, HTTP, MCP, terminal | In the core |
 | Files and stream items | HTTP, forms, Python and description tools | Core declarations. Transport and resource cleanup belong to the host |
 | Lists of records as input | HTTP, MCP, terminal, storage | Requires hug-dev |

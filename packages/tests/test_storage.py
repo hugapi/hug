@@ -26,6 +26,22 @@ class Storage(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
+    def test_text_rules_survive_storage(self):
+        @dataclass
+        class Item:
+            address: Annotated[str, hug.Email()]
+            name: Annotated[str, hug.NonEmpty()]
+
+        items = hug.store.memory().collection("items", Item)
+        for item in (Item("bad", "Tea"), Item("ok@example.org", " ")):
+            with self.assertRaises(hug.InputError):
+                items.add(item)
+        key = items.add(Item("ok@example.org", "Tea"))
+        for change in ({"address": "bad"}, {"name": " "}):
+            with self.assertRaises(hug.InputError):
+                items.update(key, 1, **change)
+        self.assertEqual(items.recent().items[0].name, "Tea")
+
     def test_a_file_from_before_still_opens(self):
         """And gives the same records, which can still be changed."""
         import stored_records

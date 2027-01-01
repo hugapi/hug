@@ -21,6 +21,20 @@ CLI = find_spec("_hug_cli")
 
 
 class Declaration(unittest.TestCase):
+    def test_record_defaults_must_match_their_type(self):
+        from dataclasses import dataclass
+        from typing import Annotated
+
+        @dataclass
+        class Item:
+            amount: Annotated[int, hug.Range(ge=1)] = False
+
+        def use(item: Item) -> int:
+            return item.amount
+
+        with self.assertRaisesRegex(ValueError, "Invalid default"):
+            hug.prepare(use)
+
     def test_a_description_says_only_what_was_stated(self):
         def plain() -> None: ...
 
@@ -104,6 +118,24 @@ class Commands(unittest.TestCase):
         text = COMMAND.replace("START", start).replace("(SETTINGS)", f"({settings})")
         path.write_text(text, "utf-8")
         return path
+
+    def test_confirmation_is_a_whole_word(self):
+        from typing import Annotated
+
+        calls = []
+
+        @hug.action("delete", confirm=TEXT)
+        def delete(verbose: Annotated[bool, hug.Option("-v")] = False) -> None:
+            calls.append(verbose)
+
+        for shortened in (False, True):
+            command = hug.Command(delete, abbreviate=shortened)
+            for words in (["-v-yes"], ["-vv-yes"], ["--y"], ["--ye"]):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    command.main(words)
+            self.assertEqual(calls, [])
+        self.assertEqual(command.main(["-v", "--yes"]), 0)
+        self.assertEqual(calls, [True])
 
     def test_without_a_person(self):
         """A script or a pipe has to say --yes. Mistakes come first."""
@@ -223,6 +255,38 @@ class Http(unittest.TestCase):
     def client(self, group):
         with redirect_stdout(io.StringIO()):
             return hug.TestClient(group).__enter__()
+
+    def test_iterator_permission_is_retained(self):
+        calls = []
+
+        def deny():
+            calls.append("checked")
+            return False
+
+        app = hug.Group(requires=iter([deny]))
+
+        @app.get("/restricted")
+        def restricted() -> str:
+            calls.append("ran")
+            return "private"
+
+        with hug.TestClient(app) as client:
+            for _ in range(2):
+                self.assertEqual(client.get("/restricted").status_code, 403)
+        self.assertEqual(calls, ["checked", "checked"])
+
+    def test_changed_action_invalidates_the_route(self):
+        app, calls = hug.Group(), []
+
+        @app.get("/read")
+        def read() -> str:
+            calls.append("ran")
+            return "done"
+
+        with hug.TestClient(app) as client, redirect_stderr(io.StringIO()):
+            hug.action("delete", confirm=TEXT)(read)
+            self.assertEqual(client.get("/read").status_code, 500)
+        self.assertEqual(calls, [])
 
     def test_confirmation(self):
         calls = []
@@ -368,9 +432,9 @@ class Tools(unittest.TestCase):
     def test_permission(self):
         """It works as for hug.Group, and a refused tool is not even listed."""
         calls, allowed = [], {"app": True, "tool": True}
-        app = hug.MCP("shop", requires=lambda: allowed["app"])
+        app = hug.MCP("shop", requires=iter([lambda: allowed["app"]]))
 
-        @app.tool(requires=[lambda: allowed["tool"]])
+        @app.tool(requires=iter([lambda: allowed["tool"]]))
         def guarded(a: int) -> int:
             calls.append("guarded")
             return a
@@ -452,6 +516,28 @@ class Tools(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("_hug_tui") and find_spec("curses"), "needs hug-tui")
 class Form(unittest.TestCase):
+    def test_refused_input_cannot_turn_into_agreement(self):
+        from hug._tui_form import Form
+
+        answers, calls = iter([False, True]), []
+
+        @hug.action("delete", confirm=TEXT)
+        @hug.require(lambda n: next(answers), field="n", message="Refused.")
+        def delete(n: int) -> None:
+            calls.append(n)
+
+        class Screen:
+            def confirm(self, text):
+                calls.append(text)
+                return False
+
+        form, screen = Form(delete), Screen()
+        form.draft["n"] = "7"
+        form.submit(screen)
+        self.assertEqual((screen.message, calls), ("n: Refused.", []))
+        form.submit(screen)
+        self.assertEqual(calls, [TEXT])
+
     def test_it_asks_about_a_call_that_can_work(self):
         from hug._tui_form import Form
 

@@ -28,13 +28,14 @@ from weakref import finalize
 
 from hug._check import evaluate
 from hug._errors import InputError
-from hug._rules import Duration
+from hug._rules import Duration, Email, NonEmpty
 
 from . import _unique
 from ._enums import Choices
 from ._meaning import Page
 from ._record import _plain_fields, _read, _scalar
 from ._record_rules import (
+    Limits,
     RuleInput,
     record_requirements,
     result_bounds,
@@ -287,7 +288,15 @@ def _stored_type(hint):
     refs = [item for item in metadata if isinstance(item, Reference)]
     if refs and (hint is not int or len(metadata) != 1):
         raise TypeError("Use one Reference on a stored int or nullable int.")
-    rule = result_bounds(Annotated[hint, *metadata]) if metadata else None
+    formats = [m for m in metadata if isinstance(m, (Email, NonEmpty))]
+    if formats:
+        if hint is not str or len([m for m in metadata if not isinstance(m, str)]) != 1:
+            raise TypeError("Use one Email or NonEmpty rule on a stored string.")
+        kind = "email" if isinstance(formats[0], Email) else "nonempty"
+        rule = Limits("str", None, text_format=kind)
+    else:
+        bounds = result_bounds(Annotated[hint, *metadata]) if metadata else None
+        rule = bounds[0] if bounds else None
     unit = next((item.unit for item in metadata if isinstance(item, Duration)), None)
     return hint, nullable, refs[0] if refs else None, rule, unit, unique
 
@@ -380,7 +389,7 @@ class _RecordShape(Generic[_T]):
             if reference is not None:
                 self._references[f.name] = reference
             if rule is not None:
-                self._bounds[f.name] = rule[0]
+                self._bounds[f.name] = rule
 
         self._requirements = record_requirements(
             record,

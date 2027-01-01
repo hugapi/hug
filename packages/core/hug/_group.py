@@ -154,11 +154,13 @@ def _checks(requires):
     """One check or several, none of which could pass by accident."""
     if requires is None:
         return ()
-    if callable(requires):
-        requires = (requires,)
-    if not hasattr(requires, "__iter__") or not all(map(callable, requires)):
+    checks = (
+        (requires,)
+        if callable(requires) or not hasattr(requires, "__iter__")
+        else tuple(requires)
+    )
+    if not all(map(callable, checks)):
         raise TypeError("Use a callable that returns a bool, or several, in requires=.")
-    checks = tuple(requires)
     for check in checks:
         code = getattr(_called(check), "__code__", None)
         if code is not None and code.co_flags & _DEFERRED:

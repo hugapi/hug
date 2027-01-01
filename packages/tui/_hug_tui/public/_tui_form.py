@@ -27,7 +27,7 @@ class Form:
         about = self.prepared.description
         self.title = function.__name__.replace("_", " ").capitalize()
         self.text, self.inputs = about["text"], about["inputs"]
-        hints = get_type_hints(function, include_extras=True)
+        hints = get_type_hints(self.prepared.function, include_extras=True)
         self.dynamic = hints.get("return", Any) is Any
         self.publish = publisher(hints.get("return", Any))
         self.draft = {}
@@ -100,15 +100,17 @@ class Form:
         return found
 
     def submit(self, screen):
+        confirmed = False
         if text := self.prepared.confirm:
             try:
                 self.prepared.read(self.values(), "text")
-            except hug.InputError:
-                pass  # The answer below says what to correct.
-            else:
-                if not screen.confirm(text):
-                    screen.message = "Stopped. Nothing was done."
-                    return
+            except hug.InputError as error:
+                screen.message = self.correction(error)
+                return
+            confirmed = screen.confirm(text)
+            if not confirmed:
+                screen.message = "Stopped. Nothing was done."
+                return
         # What the function prints would break the screen.
         with (
             open(os.devnull, "w") as quiet,
@@ -116,7 +118,7 @@ class Form:
             redirect_stderr(quiet),
             execution(self._reporter(screen)),
         ):
-            screen.message = self.answer()
+            screen.message = self.answer(confirmed=confirmed)
 
     def _reporter(self, screen):
         """Draw hug.progress below the form. Only the thread of the screen may."""
@@ -130,20 +132,23 @@ class Form:
 
         return report
 
-    def answer(self):
+    def correction(self, error):
+        error = self.prepared.correct(error)
+        return f"{error.field}: {error.message}" if error.field else error.message
+
+    def answer(self, *, confirmed=False):
         """The result, or what to correct. Nothing is tried a second time."""
         try:
             shown = self.prepared.call(
                 self.values(),
                 "text",
-                confirmed=True,
+                confirmed=confirmed,
                 publish=lambda result: self.publish(
                     plain(result) if self.dynamic else result
                 ),
             )
         except hug.InputError as error:
-            error = self.prepared.correct(error)
-            return f"{error.field}: {error.message}" if error.field else error.message
+            return self.correction(error)
         except hug.Busy:
             return "Busy. Wait a moment, then submit again."
         except hug.GuaranteeError as error:

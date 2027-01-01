@@ -278,7 +278,7 @@ class Tool:
         for name in self.inputs:
             if _sensitive(name):  # A model would read it, and a log keep it.
                 raise ValueError(f"{name}: secret values require a custom interface")
-        hints = typing.get_type_hints(function, include_extras=True)
+        hints = typing.get_type_hints(self.prepared.function, include_extras=True)
         self.hint = hints.get("return", typing.Any)
         self.publish = publisher(self.hint)
 

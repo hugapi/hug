@@ -420,12 +420,15 @@ def _sound(item, value):
                     raise ValueError(
                         f"{item['name']}: The default is too large for a float."
                     ) from None
-    if item.get("choices") or requirement(item):
+    if "." not in item["name"]:
+        if not (item.get("choices") or requirement(item)):
+            return
         kept = {k: item[k] for k in ("kind", "many", "nullable") if k in item}
-        if _reader(kept, "python")(value)[1] is None:
-            problem = _reader(item, "python")(value)[1]
-            if problem:
-                raise ValueError(f"{item['name']}: Invalid default. {problem}")
+        if _reader(kept, "python")(value)[1] is not None:
+            return
+    problem = _reader(item, "python")(value)[1]
+    if problem:
+        raise ValueError(f"{item['name']}: Invalid default. {problem}")
 
 
 def _required(function):
@@ -568,6 +571,7 @@ class Prepared:
         self._needed = [item["name"] for item in self._items if item["required"]]
         self._readers: dict[str, dict[str, Any]] = {}
         self._require = function.__dict__.get("__hug_require__", ())
+        self._action = function.__dict__.get("__hug_action__")
         self._ensure = function.__dict__.get("__hug_ensure__", ())
         self._records = records
         if not records and any("." in item["name"] for item in self._items):
@@ -749,6 +753,7 @@ class Prepared:
         if (
             own.get("__hug_require__", ()) != self._require
             or own.get("__hug_ensure__", ()) != self._ensure
+            or own.get("__hug_action__") != self._action
         ):
             raise RuleError("The rules changed after the function was prepared.")
         for record in self._records:

@@ -722,6 +722,11 @@ def guard(
 
     checks = tuple(_checks(fn, binding))
     kind, agree = stated(fn)
+
+    def check_action():
+        if stated(fn) != (kind, agree):
+            raise RuntimeError("The action changed after the operation was prepared.")
+
     if binding and binding.http:
         method = (binding.http_kind or "get").upper()
         if kind in ("change", "delete") and method in ("GET", "HEAD", "OPTIONS"):
@@ -743,7 +748,15 @@ def guard(
         and not agree
         and codec_context is None
     ):
-        return handler
+        if not binding or not binding.http:
+            return handler
+
+        @wraps(handler)
+        def unchanged(*args, **kwargs):
+            check_action()
+            return handler(*args, **kwargs)
+
+        return unchanged
     api_key = any(getattr(check, "scheme", None) == "api_key" for check in checks)
     if api_key and (
         len(checks) != 1 or binding is None or not binding.http or binding.provide
@@ -813,6 +826,7 @@ def guard(
 
                 stack.push(release)
             require(context, request)
+            check_action()
             if agree:
                 confirmed(request, ask)
             yield context

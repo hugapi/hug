@@ -89,7 +89,9 @@ class _Parser:
         if name in flags:
             return flags[name], suffix if equals else None, name
         if (name[:2] == "--" or name == "-") and self.plan["abbreviate"]:
-            matches = [flag for flag in flags if flag.startswith(name)]
+            matches = [
+                flag for flag in flags if flag != AGREED and flag.startswith(name)
+            ]
             if len(matches) > 1:
                 listed = ", ".join(matches)
                 raise Stop(f"ambiguous option: {word} could match {listed}")
@@ -100,6 +102,8 @@ class _Parser:
         if item is None:
             return None, None, name
         if item["kind"] == "bool" and not item.get("takes_value"):
+            if AGREED in flags and word[2:].startswith("-"):
+                raise Stop("Use --yes as a separate option.")
             words.append("-" + word[2:])
             return item, None, name[:2]
         return item, word[2:], name[:2]
@@ -452,7 +456,25 @@ def _watched(call):
             sys.stderr.flush()
 
 
-def invoke(plan, prepared, values, prog):
+def _printed(function, value):
+    """Keep ordinary command scalars fast. Project records before printing."""
+    if not isinstance(value, (dict, list, tuple, set, frozenset)) and not hasattr(
+        type(value), "__dataclass_fields__"
+    ):
+        return value
+    from typing import Any, get_type_hints
+
+    from hug._meaning import plain
+    from hug._public import publisher
+
+    shown = plain(value)
+    if shown is not value:
+        return shown
+    hint = get_type_hints(function, include_extras=True).get("return", Any)
+    return publisher(hint)(value)
+
+
+def invoke(plan, prepared, values, prog, *, publish=None):
     """Call the function. A correction meant for the caller reads like a mistake."""
     values, answer = inputs(values), values.get(AGREED)
     try:
@@ -465,8 +487,10 @@ def invoke(plan, prepared, values, prog):
                 say(f"{_diagnostic(prog)}: stopped. Nothing was done.")
                 raise SystemExit(1)
         if sys.stderr is not None and sys.stderr.isatty():
-            return _watched(lambda: prepared.call(values, confirmed=bool(answer)))
-        return prepared.call(values, confirmed=bool(answer))
+            return _watched(
+                lambda: prepared.call(values, confirmed=bool(answer), publish=publish)
+            )
+        return prepared.call(values, confirmed=bool(answer), publish=publish)
     except InputError as error:
         error = prepared.correct(error)
         if type(error) is not InputError or not _safe_message(error.message):
@@ -493,8 +517,18 @@ def finish(plan, result):
 
 def run(plan, prepared, values, prog):
     """Call, present and turn a withheld result into a failure without details."""
+
+    def publish(value):
+        return _printed(prepared.function, value)
+
     try:
-        result = invoke(plan, prepared, values, prog)
+        result = invoke(
+            plan,
+            prepared,
+            values,
+            prog,
+            publish=publish if plan["result"] == "print" else None,
+        )
     except GuaranteeError as error:
         say(f"{_diagnostic(prog)}: {error}")
         return 1

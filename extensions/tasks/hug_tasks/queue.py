@@ -58,6 +58,21 @@ class Policy:
     backoff: float
 
 
+def _policy(fn):
+    """Bind the worker to the actions declared when this node was queued."""
+    bound = vars(fn.__queue_task__).copy()
+    actions, seen = [], set()
+    while fn is not None and fn not in seen:
+        seen.add(fn)
+        action = getattr(fn, "__hug_action__", None)
+        if action is not None and action not in actions:
+            actions.append(action)
+        fn = getattr(fn, "__wrapped__", None)
+    if actions:
+        bound["actions"] = actions
+    return bound
+
+
 def task(
     *,
     name: str | None = None,
@@ -432,7 +447,7 @@ class Queue:
             ids = {}
             for node, prerequisites in order.items():
                 policy = node.__queue_task__
-                bound = vars(policy).copy()
+                bound = _policy(node)
                 if recurrence is not None:
                     bound["schedule"] = [fn.__queue_task__.name, recurrence]
                 policy_json = encode(bound)
@@ -802,7 +817,7 @@ class Queue:
                     registered = self.functions.get(root)
                     if getattr(registered, "__queue_recurrence__", None) != rule:
                         continue
-                if encode(vars(fn.__queue_task__)) != encode(policy):
+                if encode(_policy(fn)) != encode(policy):
                     db.execute(
                         "update jobs set state='incompatible' where id=?", (row["id"],)
                     )
