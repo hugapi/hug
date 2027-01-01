@@ -6,12 +6,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from hug import _fixtures as fixtures
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from probe import CLI
+from probe import CLI, options, prepare
 
 SOURCE = (HERE / "discount.py").read_text()
 FIXED = SOURCE.replace("cents - 10 if cents else 0", "max(0, cents - 10)")
@@ -156,6 +157,59 @@ class Probe(unittest.TestCase):
         self.assertEqual(result["counterexample"], {"cents": 7})
         self.assertIsNone(result["replayed"])
         self.assertEqual(result["calls"], 8)
+
+    def test_nested_guarantee_is_not_the_selected_rule(self):
+        self.write(
+            SOURCE.replace(
+                "return discounted(cents)",
+                "return hug.prepare(inner).call({'cents': cents})",
+            )
+            + """
+@hug.ensure(lambda result: result > 0)
+def inner(cents: int) -> int:
+    return 0
+"""
+        )
+        result = self.reviewed(code=2)
+        self.assertEqual(result["status"], "incomplete")
+        self.assertEqual(result["calls"], 1)
+        self.assertNotIn("counterexample", result)
+
+    def test_replay_must_fail_on_the_same_adapter(self):
+        args = [
+            "probe.py",
+            f"{self.path}:price",
+            "--adapters",
+            "python,cli,http",
+            "--effects",
+            "pure",
+            "--budget",
+            "6",
+            "--seed",
+            "2",
+            "--plan",
+        ]
+        with patch.object(sys, "argv", args):
+            settings = options()
+        report = {"attempts": 0, "calls": 0, "explore": 0, "replay": 0}
+        plan = report.copy()
+        prepare(settings, plan)
+        settings.plan = False
+        settings.review = plan["revision"]
+        check = fixtures._check
+
+        def disagree_on_http(*args, **kwargs):
+            self.assertTrue(check(*args, **kwargs))
+            return False
+
+        with (
+            patch.object(fixtures, "_cli_matches", side_effect=[False, True]),
+            patch.object(fixtures, "_check", side_effect=disagree_on_http),
+        ):
+            prepare(settings, report)
+        self.assertEqual(report["failed_adapter"], "cli")
+        self.assertEqual(report["replay_adapter"], "http")
+        self.assertFalse(report["replayed"])
 
     def test_disagreement(self):
         self.write(

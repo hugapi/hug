@@ -34,13 +34,21 @@ with os.fdopen(os.dup(1), 'wb') as receipt:
     (predicate, names), = function.__hug_ensure__
     if predicate is not vars(module)[sys.argv[2]]:
         raise ValueError
+    # A nested prepared call can raise the same GuaranteeError before this
+    # predicate runs. Observe only this binding, once, in the disposable child.
+    failures = []
+    def observe(**kwargs):
+        accepted = predicate(**kwargs)
+        failures.append(accepted is False)
+        return accepted
+    function.__hug_ensure__ = ((observe, names),)
     prepared = hug.prepare(function)
     try:
         value = prepared.call(json.load(sys.stdin))
     except hug.InputError:
         outcome = ['rejected', None]
-    except hug.GuaranteeError as error:
-        if not str(error).startswith('Output guarantee failed after the function returned.'):
+    except hug.GuaranteeError:
+        if failures != [True]:
             raise
         outcome = ['rule_violation', None]
     else:
@@ -244,7 +252,7 @@ def trial(report, fields, inputs, invalid, before, after, stage):
                         raise Stop("Python could not check the rule. Details withheld.")
                     status, case["expect"] = fixtures._json(proc.stdout)
                     if status != "returned":
-                        return status
+                        return status, adapter
                     passed = True
                 elif adapter == "cli":
                     proc = fixtures._process(
@@ -273,14 +281,14 @@ def trial(report, fields, inputs, invalid, before, after, stage):
                 entered = marker.exists()
                 report["calls"] += int(entered)
             if invalid and (entered or not passed):
-                return "rejection_failed"
+                return "rejection_failed", adapter
             if not invalid and not entered:
                 raise Stop(
                     "Adapter did not reach the handler. Check the binding and runtime."
                 )
             if not passed:
-                return "adapter_disagreement"
-    return "rejected" if invalid else "passed"
+                return "adapter_disagreement", adapter
+    return ("rejected" if invalid else "passed"), None
 
 
 def search(report, fields, domains, examples, before, after, reject):
@@ -300,11 +308,13 @@ def search(report, fields, domains, examples, before, after, reject):
             break
         if tuple(sorted(inputs.items())) in seen:
             continue
-        outcome = run(inputs, invalid, "explore")
+        outcome, adapter = run(inputs, invalid, "explore")
         if outcome in ("passed", "rejected"):
             report[outcome] += 1
             continue
-        report.update(status=outcome, counterexample=inputs, replayed=None)
+        report.update(
+            status=outcome, failed_adapter=adapter, counterexample=inputs, replayed=None
+        )
         if outcome == "rule_violation":
             report.update(observed="withheld by hug.ensure", first=inputs)
             for key, d in domains.items():
@@ -315,13 +325,18 @@ def search(report, fields, domains, examples, before, after, reject):
                             continue
                         if not room():
                             break
-                        if run(smaller, None, "shrink") == outcome:
+                        if run(smaller, None, "shrink") == (outcome, adapter):
                             inputs = report["counterexample"] = smaller
                             break
                     else:
                         break
         if room():
-            report["replayed"] = run(inputs, invalid, "replay") == outcome
+            replay_status, replay_adapter = run(inputs, invalid, "replay")
+            report.update(
+                replay_status=replay_status,
+                replay_adapter=replay_adapter,
+                replayed=(replay_status, replay_adapter) == (outcome, adapter),
+            )
         report["replay_values"] = (
             {k: [v] for k, v in inputs.items()} if not invalid else None
         )
