@@ -130,3 +130,12 @@ cover Python 3.12 collection aliases and TypedDict annotation reuse across
 route and schema preparation. The 33 focused cases passed on the full host
 and with three expected skips on the split host. The rebuilt core wheel was
 55,705 bytes. Offline installation and distribution checks passed.
+
+## Transparent return declarations
+
+Review of 2a61bc9f found that HTTP lost a text representation through
+Annotated and Python type aliases. Both hosts now select the top-level
+offer through those wrappers while validating the original annotation.
+The installed regression checks JSON, text and OpenAPI together, including
+an alias of an Annotated type. All 34 focused cases passed on the full host
+and three were skipped on the split host. Core measured 55,829 bytes.

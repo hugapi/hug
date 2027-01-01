@@ -4,7 +4,7 @@ import inspect
 import typing
 from contextvars import ContextVar
 
-from hug._formats import applies, formats, human_projection, projection
+from hug._formats import applies, declared_text, formats, human_projection, projection
 from hug._json_schema import result
 
 http_choice = ContextVar("http_choice", default=None)
@@ -24,11 +24,7 @@ def choices_for(fn, hint, binding, to, host, include=None, explicit=False):
     choices = formats(fn, to, host, groups)
     if explicit:
         base = formats(fn, "structured", host, groups)
-        if (
-            choices == base
-            or host == "http"
-            and (not isinstance(hint, type) or choices.get(hint) == base.get(hint))
-        ):
+        if choices == base or host == "http" and not declared_text(hint, choices, base):
             return None
     semantic = host != "http" or to == "text"
     if applies(hint, choices, semantic):

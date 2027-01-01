@@ -348,6 +348,37 @@ class Formats(unittest.TestCase):
         self.assertEqual(Row.checks, [1])
 
     @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_wrapped_http_text_offers(self):
+        import typing
+
+        hints = [typing.Annotated[Money, "help"]]
+        if hasattr(typing, "TypeAliasType"):
+            hints.extend(
+                [
+                    typing.TypeAliasType("Price", Money),
+                    typing.TypeAliasType("Label", hints[0]),
+                ]
+            )
+        for hint in hints:
+            with self.subTest(hint=hint):
+                app = hug.Group()
+
+                @app.get("/price")
+                def price() -> hint:
+                    return bill.total
+
+                media = app.openapi()["paths"]["/price"]["get"]["responses"]["200"][
+                    "content"
+                ]
+                self.assertIn("text/plain", media)
+                with hug.TestClient(app) as client:
+                    self.assertEqual(client.get("/price").json(), "19.90 USD")
+                    self.assertEqual(
+                        client.get("/price", headers={"Accept": "text/plain"}).content,
+                        b"USD 19.90",
+                    )
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
     def test_collection_alias(self):
         import typing
 
