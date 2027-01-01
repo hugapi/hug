@@ -10,6 +10,7 @@ from hug import ui
 
 OPERATIONS = {"+": add, "−": subtract, "×": multiply, "÷": divide}
 KEYS = {
+    **{key: (key,) for key in "0123456789.+%"},
     "−": ("-",),
     "×": ("*",),
     "÷": ("/",),
@@ -86,11 +87,11 @@ def keypad(calc, modern=False):
     accent = "#6952c8" if modern else "#17468e"
     radius = 14 if modern else 3
 
-    def button(key):
+    def style(key):
         color = "#ffffff" if key == "=" else ink
         if key in ("C", "CE", "Back"):
             color = "#ffa79c" if modern else "#a11b24"
-        style = ui.Style(
+        return ui.Style(
             color=color,
             background=accent if key == "=" else paper,
             radius=radius,
@@ -99,10 +100,13 @@ def keypad(calc, modern=False):
             focus="#2086e0",
             pressed="#72b5f5",
         )
-        return ui.button(
-            key, calc.press, key, key=key, style=style, shortcuts=KEYS.get(key, (key,))
-        )
 
+    *pad, percent = ui.buttons(
+        ("CE", "C", "Back", "÷", *"789×456−123+±0.=%"),
+        calc.press,
+        style=style,
+        shortcuts=KEYS,
+    )
     return ui.column(
         ui.display(
             "Calculator",
@@ -122,11 +126,11 @@ def keypad(calc, modern=False):
             ),
         ),
         ui.grid(
-            *(button(k) for k in ("CE", "C", "Back", "÷", *"789×456−123+±0.=")),
+            *pad,
             columns=4,
             style=ui.Style(gap=6),
         ),
-        button("%"),
+        percent,
         style=ui.Style(width=338, padding=12, gap=10, background=panel, radius=radius),
     )
 

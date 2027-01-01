@@ -9,7 +9,7 @@ Read [the architecture](ARCHITECTURE.md) before changing a boundary.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
-python -m pip wheel . --no-deps --wheel-dir wheelhouse
+python tools/build_hug.py wheelhouse
 ```
 
 Check the installed wheel from outside this checkout. Do not test against
@@ -23,7 +23,7 @@ For a local installation on Linux or macOS, start from the repository root.
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install .
+python -m pip install ./packages/core ./packages/cli ./packages/http ./packages/mcp ./packages/storage ./packages/tui .
 python -I -m unittest discover -s tests
 python benchmarks/startup.py > startup.json
 ```

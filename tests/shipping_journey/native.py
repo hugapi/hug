@@ -31,7 +31,7 @@ def exercise(cost):
     enter("Weight", "10")
     submit({"cost": 12.5, "note": None})
     enter("Weight", "heavy")
-    submit("weight must be a finite number.")
+    submit("weight must be a number.")
     enter("Weight", "99")
     submit(failure)
     enter("Weight", "10")

@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import hug
+import installed
 from test_runtime import HUG, api_request, server
 
 
@@ -30,9 +31,7 @@ class LibraryCommand(unittest.TestCase):
         version = f"python{sys.version_info.major}.{sys.version_info.minor}"
         cls.site = prefix / "lib" / version / "site-packages"
         cls.site.mkdir(exist_ok=True, parents=True)
-        (cls.site / "hug").symlink_to(
-            Path(hug.__file__).parent, target_is_directory=True
-        )
+        installed.link(cls.site)
         (cls.site / "samplekit").mkdir()
         (cls.site / "samplekit/__init__.py").write_text(
             "from .parts import scale as twice, greet, identify, Counter, fail, join\n"
@@ -235,14 +234,16 @@ class LibraryCommand(unittest.TestCase):
             self.assertNotIn(b"private", result)
             self.assertNotIn(str(source).encode(), result)
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
     def test_mcp_presence_and_changed_declaration(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
 
         source = self.measurement()
         for entry in Path(hug.__file__).parent.parent.iterdir():
-            if entry.name != "hug" and (entry.is_dir() or entry.suffix == ".py"):
+            if entry not in installed.FOLDERS and (
+                entry.is_dir() or entry.suffix == ".py"
+            ):
                 link = self.site / entry.name
                 link.symlink_to(entry, target_is_directory=entry.is_dir())
                 self.addCleanup(link.unlink)

@@ -3,9 +3,8 @@
 import unittest
 from contextvars import copy_context
 
-from hug._app_session import Session
-
 import hug
+from hug._app_session import Session
 from hug._table_proof import capture_table
 
 

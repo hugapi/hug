@@ -11,7 +11,7 @@ Use an idle machine and a fresh CPython 3.12 virtual environment with the
 [release wheel](../packaging/README.md). Run from the repository root.
 
 ```sh
-python -m pip install --only-binary=:all: wheelhouse/hug-3*.whl \
+python -m pip install --only-binary=:all: wheelhouse/hug*-3*.whl \
   fastapi==0.168.4 uvicorn==0.58.0 granian==2.8.10 httptools==0.9.0 \
   aiohttp==3.14.5 psutil==7.2.2 pydantic==2.14.4 pydantic-core==2.50.5 \
   starlette==1.11.2 annotated-doc==0.0.7 annotated-types==0.8.0 \

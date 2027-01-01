@@ -23,7 +23,7 @@
     "category": "normative",
     "description": "Equal-length edits take effect despite cached bytecode.",
     "source": [
-      "python/hug/_worker.py"
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -57,8 +57,8 @@
     "source": [
       "crates/hug-source/src/project.rs",
       "crates/hug-cli/src/project.rs",
-      "python/hug/_project.py",
-      "python/hug/_surfaces.py"
+      "python/_hug_dev/_project.py",
+      "python/_hug_dev/_surfaces.py"
     ],
     "suite": "installed",
     "tests": [
@@ -136,7 +136,7 @@
     "description": "Offer runnable example commands in readable inspection.",
     "source": [
       "crates/hug-cli/src/main.rs",
-      "python/hug/_examples.py"
+      "python/_hug_dev/_examples.py"
     ],
     "suite": "installed",
     "tests": [
@@ -185,8 +185,8 @@
     "category": "normative",
     "description": "Public projection never calls getters or repr.",
     "source": [
-      "python/hug/_projection.py",
-      "python/hug/_response.py"
+      "python/_hug_dev/_projection.py",
+      "python/_hug_dev/_response.py"
     ],
     "suite": "installed",
     "tests": [
@@ -203,10 +203,10 @@
     "category": "normative",
     "description": "Both NDJSON and server-sent events expose only projected items, with denial before the first record and bounded frames.",
     "source": [
-      "python/hug/_registry.py",
-      "python/hug/_worker.py",
-      "python/hug/_streams.py",
-      "python/hug/_openapi.py",
+      "python/_hug_dev/_registry.py",
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_streams.py",
+      "python/_hug_dev/_openapi.py",
       "crates/hug-python/src/web/stream.rs",
       "crates/hug-python/src/web.rs"
     ],
@@ -229,7 +229,7 @@
     "category": "normative",
     "description": "Narrow fields explicitly and reject invalid selections.",
     "source": [
-      "python/hug/_projection.py"
+      "python/_hug_dev/_projection.py"
     ],
     "suite": "installed",
     "tests": [
@@ -246,7 +246,7 @@
     "category": "normative",
     "description": "Recursively filter private fields and reject cycles.",
     "source": [
-      "python/hug/_projection.py"
+      "python/_hug_dev/_projection.py"
     ],
     "suite": "installed",
     "tests": [
@@ -263,7 +263,7 @@
     "category": "normative",
     "description": "Public aliases cannot publish private slots.",
     "source": [
-      "python/hug/_projection.py"
+      "python/_hug_dev/_projection.py"
     ],
     "suite": "installed",
     "tests": [
@@ -296,7 +296,7 @@
     "description": "Review nested public fields with dotted paths consistent with runtime.",
     "source": [
       "crates/hug-cli/src/diff.rs",
-      "python/hug/_projection.py"
+      "python/_hug_dev/_projection.py"
     ],
     "suite": "installed",
     "tests": [
@@ -312,7 +312,7 @@
     "category": "normative",
     "description": "Detect and restore a changed expectation across seven adapters.",
     "source": [
-      "python/hug/_example_suite.py"
+      "python/_hug_dev/_example_suite.py"
     ],
     "suite": "installed",
     "tests": [
@@ -360,7 +360,7 @@
     "category": "normative",
     "description": "Capture requires deliberate execution and saving.",
     "source": [
-      "python/hug/_example_suite.py"
+      "python/_hug_dev/_example_suite.py"
     ],
     "suite": "installed",
     "tests": [
@@ -426,7 +426,7 @@
     "category": "normative",
     "description": "Preview the proposed wrapper exactly and preserve existing files.",
     "source": [
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -442,7 +442,7 @@
     "category": "normative",
     "description": "Review alone cannot expose a library operation.",
     "source": [
-      "python/hug/_library_service.py"
+      "python/_hug_dev/_library_service.py"
     ],
     "suite": "installed",
     "tests": [
@@ -458,7 +458,7 @@
     "category": "normative",
     "description": "Automatic forms add no API routes.",
     "source": [
-      "python/hug/_adaptive.py"
+      "python/_hug_dev/_adaptive.py"
     ],
     "suite": "installed",
     "tests": [
@@ -490,7 +490,7 @@
     "category": "guidance",
     "description": "Preserve raw text for text operands.",
     "source": [
-      "python/hug/_library_service.py"
+      "python/_hug_dev/_library_service.py"
     ],
     "suite": "installed",
     "tests": [
@@ -506,9 +506,9 @@
     "category": "normative",
     "description": "Run predicates only at the operation boundary.",
     "source": [
-      "python/hug/_invariants.py",
-      "python/hug/_local.py",
-      "python/hug/_postconditions.py"
+      "python/_hug_dev/_invariants.py",
+      "python/_hug_dev/_local.py",
+      "python/_hug_dev/_postconditions.py"
     ],
     "suite": "installed",
     "tests": [
@@ -546,8 +546,8 @@
     "category": "normative",
     "description": "Search text wins over shortcuts in a pseudo-terminal.",
     "source": [
-      "python/hug/_tui_explorer.py",
-      "python/hug/tui.py"
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -563,7 +563,7 @@
     "category": "normative",
     "description": "Remember and revoke external call approval in the terminal.",
     "source": [
-      "python/hug/_tui_explorer.py"
+      "python/_hug_dev/_tui_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -579,12 +579,12 @@
     "category": "normative",
     "description": "Providers retain task ownership and unwind acquired resources on denial.",
     "source": [
-      "python/hug/_providers.py",
-      "python/hug/_local.py",
-      "python/hug/_client.py",
-      "python/hug/authentication.py",
-      "python/hug/middleware.py",
-      "python/hug/_compat.py"
+      "python/_hug_dev/_providers.py",
+      "python/_hug_dev/_local.py",
+      "python/_hug_dev/_client.py",
+      "python/_hug_dev/authentication.py",
+      "python/_hug_dev/middleware.py",
+      "python/_hug_dev/_compat.py"
     ],
     "suite": "installed",
     "tests": [
@@ -625,7 +625,7 @@
     "category": "guidance",
     "description": "Diagnose provider and reserved flag conflicts.",
     "source": [
-      "python/hug/_checks.py"
+      "python/_hug_dev/_checks.py"
     ],
     "suite": "installed",
     "tests": [
@@ -658,7 +658,7 @@
     "category": "normative",
     "description": "Keep omission distinct from null in example inputs.",
     "source": [
-      "python/hug/_example_suite.py"
+      "python/_hug_dev/_example_suite.py"
     ],
     "suite": "installed",
     "tests": [
@@ -674,7 +674,7 @@
     "category": "normative",
     "description": "Inspect expected results without invoking examples.",
     "source": [
-      "python/hug/_examples.py"
+      "python/_hug_dev/_examples.py"
     ],
     "suite": "installed",
     "tests": [
@@ -692,8 +692,8 @@
     "source": [
       "crates/hug-python/src/web.rs",
       "crates/hug-python/src/web/fixture.rs",
-      "python/hug/_client.py",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_client.py",
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -747,8 +747,8 @@
     "category": "normative",
     "description": "Recheck access on post and refresh.",
     "source": [
-      "python/hug/_pages.py",
-      "python/hug/_providers.py"
+      "python/_hug_dev/_pages.py",
+      "python/_hug_dev/_providers.py"
     ],
     "suite": "installed",
     "tests": [
@@ -764,7 +764,7 @@
     "category": "normative",
     "description": "Distinguish plain text from explicitly trusted markup.",
     "source": [
-      "python/hug/_pages.py",
+      "python/_hug_dev/_pages.py",
       "crates/hug-render/src/website.rs"
     ],
     "suite": "installed",
@@ -781,8 +781,8 @@
     "category": "normative",
     "description": "Recheck access on every visit through a composed link.",
     "source": [
-      "python/hug/_components.py",
-      "python/hug/_pages.py"
+      "python/_hug_dev/_components.py",
+      "python/_hug_dev/_pages.py"
     ],
     "suite": "installed",
     "tests": [
@@ -798,7 +798,7 @@
     "category": "normative",
     "description": "Do not replay an interrupted write.",
     "source": [
-      "python/hug/_worker.py"
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -862,8 +862,8 @@
     "category": "guidance",
     "description": "Preserve the message board history across a restart.",
     "source": [
-      "python/hug/_pages.py",
-      "python/hug/store.py"
+      "python/_hug_dev/_pages.py",
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -895,7 +895,7 @@
     "category": "normative",
     "description": "Keep profiles private and redact the final snapshot.",
     "source": [
-      "python/hug/_worker.py"
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -944,7 +944,7 @@
     "category": "normative",
     "description": "A temporary presentation cannot bypass a guarded page.",
     "source": [
-      "python/hug/_adaptive.py"
+      "python/_hug_dev/_adaptive.py"
     ],
     "suite": "installed",
     "tests": [
@@ -960,7 +960,7 @@
     "category": "guidance",
     "description": "Run the same journal functions in separate processes.",
     "source": [
-      "python/hug/sync.py"
+      "python/_hug_dev/sync.py"
     ],
     "suite": "installed",
     "tests": [
@@ -976,8 +976,8 @@
     "category": "guidance",
     "description": "Scope reference choices and their labels.",
     "source": [
-      "python/hug/_records.py",
-      "python/hug/store.py"
+      "python/_hug_dev/_records.py",
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -993,7 +993,7 @@
     "category": "normative",
     "description": "Identify failure locations without leaking raw values or keys.",
     "source": [
-      "python/hug/_projection.py"
+      "python/_hug_dev/_projection.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1009,7 +1009,7 @@
     "category": "normative",
     "description": "Declared page shape excludes extra subclass fields without mutating the store.",
     "source": [
-      "python/hug/_projection.py"
+      "python/_hug_dev/_projection.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1025,7 +1025,7 @@
     "category": "normative",
     "description": "Distinguish an incomplete result after invocation from a handler exception.",
     "source": [
-      "python/hug/_library_service.py"
+      "python/_hug_dev/_library_service.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1041,7 +1041,7 @@
     "category": "normative",
     "description": "Service method grants authorize one route with a fresh receiver.",
     "source": [
-      "python/hug/_library_service.py"
+      "python/_hug_dev/_library_service.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1074,7 +1074,7 @@
     "category": "normative",
     "description": "Require overload selection before exposing an operation.",
     "source": [
-      "python/hug/_library_service.py"
+      "python/_hug_dev/_library_service.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1090,7 +1090,7 @@
     "category": "normative",
     "description": "Make overload and byte projection choices explicit.",
     "source": [
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1106,7 +1106,7 @@
     "category": "normative",
     "description": "Keep external defaults and docstrings inert during adaptation.",
     "source": [
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1138,7 +1138,7 @@
     "category": "normative",
     "description": "Preserve omitted arguments separately from explicit nulls in examples.",
     "source": [
-      "python/hug/_example_suite.py"
+      "python/_hug_dev/_example_suite.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1186,7 +1186,7 @@
     "category": "normative",
     "description": "Deny malformed and sensitive examples before invocation.",
     "source": [
-      "python/hug/_example_suite.py"
+      "python/_hug_dev/_example_suite.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1202,7 +1202,7 @@
     "category": "normative",
     "description": "Check an adjacent stub and report a stale signature.",
     "source": [
-      "python/hug/_example_suite.py"
+      "python/_hug_dev/_example_suite.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1266,7 +1266,7 @@
     "category": "normative",
     "description": "Reject invalid HTTP inputs and withhold broken postconditions.",
     "source": [
-      "python/hug/_invariants.py"
+      "python/_hug_dev/_invariants.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1298,8 +1298,8 @@
     "category": "normative",
     "description": "Restore terminal modes on interruption.",
     "source": [
-      "python/hug/tui.py",
-      "python/hug/_tui_explorer.py"
+      "python/_hug_dev/tui.py",
+      "python/_hug_dev/_tui_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1315,7 +1315,7 @@
     "category": "normative",
     "description": "Keep editing through a terminal resize.",
     "source": [
-      "python/hug/tui.py"
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1368,8 +1368,8 @@
     "description": "Inspect and review agree on valid, invalid and restored stub-backed examples without importing.",
     "source": [
       "crates/hug-source/src/parse/adjacent.rs",
-      "python/hug/_type_evidence.py",
-      "python/hug/_example_suite.py"
+      "python/_hug_dev/_type_evidence.py",
+      "python/_hug_dev/_example_suite.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1386,7 +1386,7 @@
     "description": "Refuse stale parameter names or ambiguous overloads without guessing.",
     "source": [
       "crates/hug-source/src/parse/adjacent.rs",
-      "python/hug/_type_evidence.py"
+      "python/_hug_dev/_type_evidence.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1402,8 +1402,8 @@
     "category": "normative",
     "description": "Specialize each supported subclass independently.",
     "source": [
-      "python/hug/_type_evidence.py",
-      "python/hug/_installed.py"
+      "python/_hug_dev/_type_evidence.py",
+      "python/_hug_dev/_installed.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1419,8 +1419,8 @@
     "category": "normative",
     "description": "Respect method shadowing and class type parameters in stubs.",
     "source": [
-      "python/hug/_type_evidence.py",
-      "python/hug/_installed.py"
+      "python/_hug_dev/_type_evidence.py",
+      "python/_hug_dev/_installed.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1436,7 +1436,7 @@
     "category": "normative",
     "description": "Select the defining constructor in single inheritance.",
     "source": [
-      "python/hug/_signatures.py"
+      "python/_hug_dev/_signatures.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1452,7 +1452,7 @@
     "category": "normative",
     "description": "Distinguish compiled bound and unbound method signatures.",
     "source": [
-      "python/hug/_signatures.py"
+      "python/_hug_dev/_signatures.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1468,7 +1468,7 @@
     "category": "normative",
     "description": "Do not borrow evidence from an ambiguous or replaced base.",
     "source": [
-      "python/hug/_signatures.py"
+      "python/_hug_dev/_signatures.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1484,12 +1484,12 @@
     "category": "normative",
     "description": "Compare explicit false against a nullable true default, detect a changed implementation and check an explicit float with a type-sensitive function across seven adapters.",
     "source": [
-      "python/hug/_example_suite.py",
+      "python/_hug_dev/_example_suite.py",
       "crates/hug-source/src/parse/adjacent.rs",
-      "python/hug/_fixtures.py",
+      "python/_hug_dev/_fixtures.py",
       "tests/test_fixture_sessions.py",
-      "python/hug/_fixture_examples.py",
-      "python/hug/_fixture_report.py"
+      "python/_hug_dev/_fixture_examples.py",
+      "python/_hug_dev/_fixture_report.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1507,7 +1507,7 @@
     "category": "normative",
     "description": "Preserve receiver aliasing and expire released or reset bindings.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1523,7 +1523,7 @@
     "category": "normative",
     "description": "Deny unapproved calls and revoke remembered permission.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1539,7 +1539,7 @@
     "category": "normative",
     "description": "Inspect without triggering properties and evaluate only after approval.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1555,7 +1555,7 @@
     "category": "normative",
     "description": "Require a specific public member selection for evaluation.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1571,8 +1571,8 @@
     "category": "normative",
     "description": "Keep grants and references within the owning worker.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1588,8 +1588,8 @@
     "category": "normative",
     "description": "Discard the active worker and stale references on cancellation.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1605,8 +1605,8 @@
     "category": "normative",
     "description": "Handle timeout and malformed input without automatic retry.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1622,7 +1622,7 @@
     "category": "normative",
     "description": "Bound live bindings and reject a foreign process.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1638,7 +1638,7 @@
     "category": "normative",
     "description": "Reject concurrent mutation instead of silently queuing it.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1654,7 +1654,7 @@
     "category": "normative",
     "description": "Require fresh consent after origin changes.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1670,7 +1670,7 @@
     "category": "normative",
     "description": "Reject a changed inherited implementation before first invocation.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1686,7 +1686,7 @@
     "category": "normative",
     "description": "Require a new decision for repeated consequential operations.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1702,7 +1702,7 @@
     "category": "normative",
     "description": "Keep argument values out of failed-operation history.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1718,7 +1718,7 @@
     "category": "normative",
     "description": "Suggest method inputs without evaluating annotations or descriptors.",
     "source": [
-      "python/hug/_object_suggestions.py"
+      "python/_hug_dev/_object_suggestions.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1734,7 +1734,7 @@
     "category": "normative",
     "description": "Avoid unknown hooks, bound cyclic previews and leave iterators untouched.",
     "source": [
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1750,7 +1750,7 @@
     "category": "normative",
     "description": "Present named tuple and dataclass fields with bounded row sampling.",
     "source": [
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1766,7 +1766,7 @@
     "category": "normative",
     "description": "Exercise array, table, quantity, Rich, BeautifulSoup, template and Pydantic previews.",
     "source": [
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1782,7 +1782,7 @@
     "category": "normative",
     "description": "Preserve Pillow identity, independent resize and mutation through pixel-equivalent replay. Record the interpreter and observed Pillow distribution.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1798,9 +1798,9 @@
     "category": "normative",
     "description": "Reuse an image and independently replay the worker export.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1816,7 +1816,7 @@
     "category": "normative",
     "description": "Replay a Counter update that returns None and retains its receiver.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1832,7 +1832,7 @@
     "category": "normative",
     "description": "Replay leap-day method results and an independent replacement.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1848,7 +1848,7 @@
     "category": "normative",
     "description": "Preserve a path while creating and replaying a changed suffix.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1864,8 +1864,8 @@
     "category": "draft",
     "description": "Pass decoded JSON records to pandas by reference. Sort the frame, select a column and reproduce its values and mean in a fresh interpreter.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_object_description.py",
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_object_description.py",
       "tests/object_catalog.py"
     ],
     "suite": "installed",
@@ -1882,7 +1882,7 @@
     "category": "normative",
     "description": "Convert units, reuse a quantity twice and replay the result.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1898,7 +1898,7 @@
     "category": "normative",
     "description": "Block inaccurate replay after a failed mutation.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1914,7 +1914,7 @@
     "category": "normative",
     "description": "Preserve quoted literals and allow editing emitted Python.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1930,7 +1930,7 @@
     "category": "normative",
     "description": "Enforce export limits before performing a mutation.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -1946,7 +1946,7 @@
     "category": "normative",
     "description": "Reject sensitive argument positions and recognizable embedded credentials.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2011,8 +2011,8 @@
     "category": "normative",
     "description": "Separate browsing, workspace selection and one-shot execution.",
     "source": [
-      "python/hug/_tui_explorer.py",
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2028,7 +2028,7 @@
     "category": "normative",
     "description": "Never submit invalid JSON or denied terminal requests.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2044,7 +2044,7 @@
     "category": "normative",
     "description": "Retain date inputs after a failed method without retrying.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2060,8 +2060,8 @@
     "category": "normative",
     "description": "Export a date sequence and release the selection.",
     "source": [
-      "python/hug/_tui_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_tui_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2077,7 +2077,7 @@
     "category": "normative",
     "description": "Require separate one-time terminal approval for attribute evaluation.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2093,8 +2093,8 @@
     "category": "normative",
     "description": "Keep explicit resources and refuse destination replacement.",
     "source": [
-      "python/hug/_portable.py",
-      "python/hug/_bundle.py"
+      "python/_hug_dev/_portable.py",
+      "python/_hug_dev/_bundle.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2110,7 +2110,7 @@
     "category": "normative",
     "description": "Refuse linked content and unrelated installed packages.",
     "source": [
-      "python/hug/_portable.py"
+      "python/_hug_dev/_portable.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2126,7 +2126,7 @@
     "category": "normative",
     "description": "Clean only new output after installation failure.",
     "source": [
-      "python/hug/_portable.py"
+      "python/_hug_dev/_portable.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2143,7 +2143,7 @@
     "description": "Compare Studio and Core without importing the project. Refuse a stale form preview when adjacent evidence changes before saving.",
     "source": [
       "designer/tools/check_form.py",
-      "python/hug/_type_evidence.py",
+      "python/_hug_dev/_type_evidence.py",
       "designer/compat/653a1b15-adjacent.patch",
       "designer/compat/prepare-pair.sh"
     ],
@@ -2163,7 +2163,7 @@
     "description": "Reopen a reviewed library wrapper in Studio.",
     "source": [
       "designer/tools/check_form.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2181,7 +2181,7 @@
     "source": [
       "examples/data_explorer/explorer.py",
       "examples/data_explorer/sales.csv",
-      "python/hug/_bundle.py",
+      "python/_hug_dev/_bundle.py",
       "examples/data_explorer/explorer.report.examples.json",
       "examples/data_explorer/explorer.hug.toml"
     ],
@@ -2202,7 +2202,7 @@
     "description": "Transfer the image workshop and compare replayed pixels without overwriting prior output.",
     "source": [
       "examples/image_workshop/workshop.py",
-      "python/hug/_bundle.py",
+      "python/_hug_dev/_bundle.py",
       "examples/image_workshop/workshop.hug.toml"
     ],
     "suite": "installed",
@@ -2219,8 +2219,8 @@
     "category": "normative",
     "description": "Only bind matching conditional re-exports with a confirmed live owner.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_installed_call.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_installed_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2236,8 +2236,8 @@
     "category": "normative",
     "description": "Refresh review when conditional alias evidence changes.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_installed_call.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_installed_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2253,7 +2253,7 @@
     "category": "normative",
     "description": "Hide argument values in history and expose only suggestion labels.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2269,7 +2269,7 @@
     "category": "normative",
     "description": "Reuse an earlier result and revoke terminal session approval.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2285,8 +2285,8 @@
     "category": "normative",
     "description": "Reject live object references in declared, dynamic and nested public results.",
     "source": [
-      "python/hug/_projection.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_projection.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2302,7 +2302,7 @@
     "category": "normative",
     "description": "Preserve ordinary public application fields named token and omit private fields.",
     "source": [
-      "python/hug/_projection.py"
+      "python/_hug_dev/_projection.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2318,7 +2318,7 @@
     "category": "normative",
     "description": "Preview the selected MCP tools without importing application code.",
     "source": [
-      "python/hug/_mcp.py"
+      "python/_hug_dev/_mcp.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2334,7 +2334,7 @@
     "category": "normative",
     "description": "Do not expose undeclared helpers or private names.",
     "source": [
-      "python/hug/_mcp.py"
+      "python/_hug_dev/_mcp.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2350,7 +2350,7 @@
     "category": "normative",
     "description": "Reject provider and registered handler selection before acquisition.",
     "source": [
-      "python/hug/_mcp.py"
+      "python/_hug_dev/_mcp.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2366,8 +2366,8 @@
     "category": "normative",
     "description": "Exercise an MCP client over stdio with public results, unsupported calls and input errors.",
     "source": [
-      "python/hug/_mcp.py",
-      "python/hug/_projection.py"
+      "python/_hug_dev/_mcp.py",
+      "python/_hug_dev/_projection.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2383,13 +2383,13 @@
     "category": "normative",
     "description": "Check mixed projects, adjacent stubs, typed and raw text inputs, bad siblings and SDK recovery.",
     "source": [
-      "python/hug/_mcp.py",
-      "python/hug/_type_evidence.py",
-      "python/hug/_project.py",
-      "python/hug/_surfaces.py",
-      "python/hug/_worker.py",
-      "python/hug/_signatures.py",
-      "python/hug/_composition.py"
+      "python/_hug_dev/_mcp.py",
+      "python/_hug_dev/_type_evidence.py",
+      "python/_hug_dev/_project.py",
+      "python/_hug_dev/_surfaces.py",
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_signatures.py",
+      "python/_hug_dev/_composition.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2413,8 +2413,8 @@
     "category": "normative",
     "description": "Resolve an inherited initializer through package registry aliases.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_installed_call.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_installed_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2430,8 +2430,8 @@
     "category": "normative",
     "description": "Reject divergent initializer choices or a replaced method before entry.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_installed_call.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_installed_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2447,9 +2447,9 @@
     "category": "normative",
     "description": "Keep a local image preview separate from the public result.",
     "source": [
-      "python/hug/_explorer_call.py",
-      "python/hug/_local_result.py",
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_local_result.py",
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2466,9 +2466,9 @@
     "category": "normative",
     "description": "Withhold sensitive DataFrame columns and derived Series from previews and automatic exports.",
     "source": [
-      "python/hug/_explorer_call.py",
-      "python/hug/_local_result.py",
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_local_result.py",
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2484,8 +2484,8 @@
     "category": "normative",
     "description": "Keep exact decimal text and exclude non-display dataclass fields.",
     "source": [
-      "python/hug/_presentation_objects.py",
-      "python/hug/_explorer.py"
+      "python/_hug_dev/_presentation_objects.py",
+      "python/_hug_dev/_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2501,8 +2501,8 @@
     "category": "normative",
     "description": "Scope suggested result conversions by origin and preserve raw and field overrides.",
     "source": [
-      "python/hug/_adapt.py",
-      "python/hug/_adapt_defaults.py"
+      "python/_hug_dev/_adapt.py",
+      "python/_hug_dev/_adapt_defaults.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2518,7 +2518,7 @@
     "category": "normative",
     "description": "Require an explicit byte conversion for unannotated output.",
     "source": [
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2534,7 +2534,7 @@
     "category": "guidance",
     "description": "Hand off a reviewed wrapper without running application code.",
     "source": [
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2550,7 +2550,7 @@
     "category": "guidance",
     "description": "Preserve rejected or failed saves during authoring handoff.",
     "source": [
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2566,7 +2566,7 @@
     "category": "guidance",
     "description": "Preserve the wrapper if Studio launch fails after saving.",
     "source": [
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2582,8 +2582,8 @@
     "category": "normative",
     "description": "Reject getters, iterators and unbounded pages in table adapters.",
     "source": [
-      "python/hug/_projection.py",
-      "python/hug/_components.py"
+      "python/_hug_dev/_projection.py",
+      "python/_hug_dev/_components.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2599,8 +2599,8 @@
     "category": "normative",
     "description": "Take bounded iterator samples and decode bytes only after an explicit choice.",
     "source": [
-      "python/hug/_workspace.py",
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2616,8 +2616,8 @@
     "category": "normative",
     "description": "Reject occupied paths and filenames that would shadow an imported module. Keep reviewed metadata stable until the import set changes or the session resets.",
     "source": [
-      "python/hug/_workspace.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2634,7 +2634,7 @@
     "category": "normative",
     "description": "Preserve namespace package and separate stub-distribution evidence.",
     "source": [
-      "python/hug/_installed.py"
+      "python/_hug_dev/_installed.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2650,7 +2650,7 @@
     "category": "normative",
     "description": "Resolve a re-exported class sharing its name with a child module.",
     "source": [
-      "python/hug/_installed.py"
+      "python/_hug_dev/_installed.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2666,7 +2666,7 @@
     "category": "normative",
     "description": "Keep conditional declaration revisions stable across process hash seeds.",
     "source": [
-      "python/hug/_installed.py"
+      "python/_hug_dev/_installed.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2682,7 +2682,7 @@
     "category": "normative",
     "description": "Leave neighboring unreviewed descriptors unavailable.",
     "source": [
-      "python/hug/_stdlib.py"
+      "python/_hug_dev/_stdlib.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2698,7 +2698,7 @@
     "category": "normative",
     "description": "Permit reviewed inherited standard-library operations on supplied data.",
     "source": [
-      "python/hug/_stdlib.py"
+      "python/_hug_dev/_stdlib.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2765,7 +2765,7 @@
     "category": "normative",
     "description": "Discard terminal references and grants on Stop without replay.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2781,7 +2781,7 @@
     "category": "normative",
     "description": "Require an explicit choice to consume or decode terminal values.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2797,8 +2797,8 @@
     "category": "normative",
     "description": "Review generated wrappers and exported Python without running or copying inputs.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2814,8 +2814,8 @@
     "category": "normative",
     "description": "Preserve source changes in review when a presentation is stale.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2832,8 +2832,8 @@
     "category": "normative",
     "description": "Expose a changed stub and ignore line-only movement.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2850,7 +2850,7 @@
     "description": "Reopen a generated method while preserving receiver and examples.",
     "source": [
       "designer/tools/check_form.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2866,8 +2866,8 @@
     "category": "normative",
     "description": "Keep reviewed in-memory constructors distinct from unreviewed neighbors.",
     "source": [
-      "python/hug/_eligibility.py",
-      "python/hug/_stdlib_inputs.py"
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_stdlib_inputs.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2883,8 +2883,8 @@
     "category": "normative",
     "description": "Reject bad ranges and oversized inputs in reviewed standard operations.",
     "source": [
-      "python/hug/_eligibility.py",
-      "python/hug/_stdlib_inputs.py"
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_stdlib_inputs.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2900,8 +2900,8 @@
     "category": "normative",
     "description": "Keep standard text transforms on the selected fixed encoding.",
     "source": [
-      "python/hug/_eligibility.py",
-      "python/hug/_stdlib_inputs.py"
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_stdlib_inputs.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2933,7 +2933,7 @@
     "category": "normative",
     "description": "Enable the private workspace only by selection and serialize entry.",
     "source": [
-      "python/hug/_flutter_explorer.py"
+      "python/_hug_dev/_flutter_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2949,7 +2949,7 @@
     "category": "normative",
     "description": "Permit only explicit Stop while an action is active.",
     "source": [
-      "python/hug/_flutter_explorer.py"
+      "python/_hug_dev/_flutter_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2965,8 +2965,8 @@
     "category": "normative",
     "description": "Change catalog through package metadata without invoking a workspace action.",
     "source": [
-      "python/hug/_flutter_explorer.py",
-      "python/hug/_distributions.py"
+      "python/_hug_dev/_flutter_explorer.py",
+      "python/_hug_dev/_distributions.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2982,8 +2982,8 @@
     "category": "normative",
     "description": "Describe constructor controls without transferring grants to methods.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2999,8 +2999,8 @@
     "category": "normative",
     "description": "Preserve overload alternatives and inherited method evidence.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3016,9 +3016,9 @@
     "category": "normative",
     "description": "Reject changed catalog selections before importing.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_objects.py",
-      "python/hug/_installed.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_installed.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3034,9 +3034,9 @@
     "category": "normative",
     "description": "Refuse shadowed selections before loading a module.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_objects.py",
-      "python/hug/_installed.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_installed.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3052,8 +3052,8 @@
     "category": "normative",
     "description": "Describe live methods without invoking properties, binding descriptors or evaluating annotations.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3069,8 +3069,8 @@
     "category": "normative",
     "description": "Keep one-time approval consistent between the form and execution.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3086,8 +3086,8 @@
     "category": "normative",
     "description": "Limit explicit dynamic exports to one-time approval.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3103,8 +3103,8 @@
     "category": "normative",
     "description": "Offer project choices without executing code or revealing excluded modules.",
     "source": [
-      "python/hug/_launcher.py",
-      "python/hug/_flutter_explorer.py"
+      "python/_hug_dev/_launcher.py",
+      "python/_hug_dev/_flutter_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3120,8 +3120,8 @@
     "category": "normative",
     "description": "Require a reviewed starter, preserve existing paths and reopen the project.",
     "source": [
-      "python/hug/_launcher.py",
-      "python/hug/_flutter_explorer.py"
+      "python/_hug_dev/_launcher.py",
+      "python/_hug_dev/_flutter_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3137,8 +3137,8 @@
     "category": "normative",
     "description": "Reject client-selected paths and ambient project access.",
     "source": [
-      "python/hug/_launcher.py",
-      "python/hug/_flutter_explorer.py"
+      "python/_hug_dev/_launcher.py",
+      "python/_hug_dev/_flutter_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3154,8 +3154,8 @@
     "category": "normative",
     "description": "Keep local display policy scoped to the private explorer adapter.",
     "source": [
-      "python/hug/_flutter_explorer.py",
-      "python/hug/_explorer.py"
+      "python/_hug_dev/_flutter_explorer.py",
+      "python/_hug_dev/_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3171,7 +3171,7 @@
     "category": "normative",
     "description": "Filter and page a local table without changing the object or matching hidden data.",
     "source": [
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3187,8 +3187,8 @@
     "category": "normative",
     "description": "Recheck reviewed dependency and stub evidence after importing a package.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_object_description.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_object_description.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3344,8 +3344,8 @@
     "category": "normative",
     "description": "Bind the reviewed overload revision only to the selected call shape.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3460,7 +3460,7 @@
     "category": "normative",
     "description": "Edit selected parameters with named references without displaying raw handles.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3476,7 +3476,7 @@
     "category": "normative",
     "description": "Validate nested reference labels against live bindings.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3492,8 +3492,8 @@
     "category": "normative",
     "description": "Preserve the workspace across catalog switches without carrying over temporary approval.",
     "source": [
-      "python/hug/_tui_objects.py",
-      "python/hug/_tui_explorer.py"
+      "python/_hug_dev/_tui_objects.py",
+      "python/_hug_dev/_tui_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3509,7 +3509,7 @@
     "category": "normative",
     "description": "Preserve a selected table query during paging and handle reset.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3525,7 +3525,7 @@
     "category": "normative",
     "description": "Distinguish typed variant approval from raw input.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3557,8 +3557,8 @@
     "category": "normative",
     "description": "Keep preview inert and save only the reviewed adaptation.",
     "source": [
-      "python/hug/_flutter_adapt.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_flutter_adapt.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3574,8 +3574,8 @@
     "category": "normative",
     "description": "Cancel or change an adaptation and preserve concurrent edits.",
     "source": [
-      "python/hug/_flutter_adapt.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_flutter_adapt.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3591,8 +3591,8 @@
     "category": "normative",
     "description": "Reject conversions or targets not offered in the reviewed adaptation.",
     "source": [
-      "python/hug/_flutter_adapt.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_flutter_adapt.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3608,8 +3608,8 @@
     "category": "guidance",
     "description": "Reopen an authored wrapper and example without exposing unrelated edits.",
     "source": [
-      "python/hug/_flutter_adapt.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_flutter_adapt.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3625,8 +3625,8 @@
     "category": "normative",
     "description": "Refuse to save invalid wrapper names and example inputs.",
     "source": [
-      "python/hug/_flutter_adapt.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_flutter_adapt.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3642,8 +3642,8 @@
     "category": "normative",
     "description": "Preserve argument positions when an optional input is omitted during adaptation.",
     "source": [
-      "python/hug/_flutter_adapt.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_flutter_adapt.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3710,7 +3710,7 @@
     "source": [
       "docs/1.-first-steps.md",
       "docs/troubleshooting.md",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3743,7 +3743,7 @@
     "category": "normative",
     "description": "Stop incompatible CLI, Python and native extension pairs before importing application code.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-cli/src/main.rs"
     ],
     "suite": "installed",
@@ -3762,7 +3762,7 @@
     "source": [
       "crates/hug-cli/src/main.rs",
       "crates/hug-launch/src/lib.rs",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3796,10 +3796,10 @@
     "category": "normative",
     "description": "Keep required method operands ahead of optional constructor inputs, preserving both calls and explicit constructor options.",
     "source": [
-      "python/hug/_explorer.py",
-      "python/hug/_library_cli.py",
-      "python/hug/_installed_call.py",
-      "python/hug/_library_service.py"
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_library_cli.py",
+      "python/_hug_dev/_installed_call.py",
+      "python/_hug_dev/_library_service.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3837,7 +3837,7 @@
       "tools/check_first_minutes.py",
       "tests/test_runtime.py",
       "crates/hug-cli/src/main.rs",
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-core/src/lib.rs"
     ],
     "suite": "installed",
@@ -3872,7 +3872,7 @@
     "category": "normative",
     "description": "Distinguish explicit text from omission on a selected web form and reject a rebound target.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-cli/src/main.rs"
     ],
     "suite": "installed",
@@ -3890,7 +3890,7 @@
     "category": "normative",
     "description": "Inspect source without loading the target and deny private reads.",
     "source": [
-      "python/hug/_site_plan.py"
+      "python/_hug_dev/_site_plan.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3910,9 +3910,9 @@
     "category": "normative",
     "description": "Use typed routes and compare warm, clean, failed and hybrid builds.",
     "source": [
-      "python/hug/_website.py",
-      "python/hug/_site_html.py",
-      "python/hug/_site_server.py"
+      "python/_hug_dev/_website.py",
+      "python/_hug_dev/_site_html.py",
+      "python/_hug_dev/_site_server.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3957,8 +3957,8 @@
     "category": "normative",
     "description": "Publish only the named asset directory and refuse hidden, parent, linked and special files.",
     "source": [
-      "python/hug/_worker.py",
-      "python/hug/_registry.py"
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_registry.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3976,8 +3976,8 @@
     "category": "normative",
     "description": "Opening a website only exposes registered pages and explicit assets, preserving a guarded root.",
     "source": [
-      "python/hug/_worker.py",
-      "python/hug/_pages.py"
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_pages.py"
     ],
     "suite": "installed",
     "tests": [
@@ -3994,9 +3994,9 @@
     "category": "normative",
     "description": "Recheck page access before dispatching an imported writer after permission is revoked.",
     "source": [
-      "python/hug/_pages.py",
-      "python/hug/_page_guard.py",
-      "python/hug/_providers.py"
+      "python/_hug_dev/_pages.py",
+      "python/_hug_dev/_page_guard.py",
+      "python/_hug_dev/_providers.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4012,7 +4012,7 @@
     "category": "normative",
     "description": "Accept one correction per reviewed revision and roll back a refused transition.",
     "source": [
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4029,7 +4029,7 @@
     "category": "normative",
     "description": "Preserve data and replay through an additive upgrade. Roll back unexpected collateral writes.",
     "source": [
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4153,7 +4153,7 @@
     "category": "normative",
     "description": "Inspect inline requirements offline and stop before import when the selected interpreter lacks a dependency.",
     "source": [
-      "python/hug/_requirements.py",
+      "python/_hug_dev/_requirements.py",
       "crates/hug-source/src/parse/script.rs"
     ],
     "suite": "installed",
@@ -4171,8 +4171,8 @@
     "category": "normative",
     "description": "Refuse excess work and keep running writes accounted for through disconnect and recovery.",
     "source": [
-      "python/hug/_worker.py",
-      "python/hug/_async.py"
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_async.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4189,8 +4189,8 @@
     "category": "normative",
     "description": "Distinguish component binding from action outcomes and count reads even if a page hides their error.",
     "source": [
-      "python/hug/_worker.py",
-      "python/hug/_pages.py"
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_pages.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4243,8 +4243,8 @@
     "category": "normative",
     "description": "Importing helpers does not publish them. Only the chosen application module supplies routes and lifespans.",
     "source": [
-      "python/hug/_registry.py",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_registry.py",
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4278,7 +4278,7 @@
     "category": "normative",
     "description": "Honor reviewed Pillow fill omission and empty images, and make DataFrame record conversion an explicit choice.",
     "source": [
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4296,7 +4296,7 @@
     "description": "Add explicit validation or an optional prefix while retaining ordinary successful greeting calls.",
     "source": [
       "docs/first-minutes.md",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4313,7 +4313,7 @@
     "category": "normative",
     "description": "Bind replay to the unchanged operation and avoid repeating a write when the following read fails.",
     "source": [
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4330,7 +4330,7 @@
     "category": "normative",
     "description": "A concurrent parent deletion and child creation cannot both commit and leave a dangling link.",
     "source": [
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4346,7 +4346,7 @@
     "category": "normative",
     "description": "Require explicit link promotion and recheck orphaned or changed owners without rewriting existing records.",
     "source": [
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4363,7 +4363,7 @@
     "category": "normative",
     "description": "Enforce unique values during concurrent writes and rescan existing rows during migration.",
     "source": [
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4380,7 +4380,7 @@
     "category": "normative",
     "description": "Retain an invalid typed argument for correction and identify its field.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4396,7 +4396,7 @@
     "category": "draft",
     "description": "Require a choice at repeated local times and reject gaps including non-hour transitions and skipped dates.",
     "source": [
-      "python/hug/schedule.py"
+      "python/_hug_dev/schedule.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4413,8 +4413,8 @@
     "category": "draft",
     "description": "Apply half-open local date ranges and order repeated wall times by instant.",
     "source": [
-      "python/hug/schedule.py",
-      "python/hug/store.py"
+      "python/_hug_dev/schedule.py",
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4432,7 +4432,7 @@
     "description": "Reject forged actor inputs and recheck membership while a writer waits for access.",
     "source": [
       "examples/issues/issues.py",
-      "python/hug/_providers.py"
+      "python/_hug_dev/_providers.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4449,10 +4449,10 @@
     "category": "draft",
     "description": "Refuse a changed source, unknown generation or rebound function before invoking it.",
     "source": [
-      "python/hug/_execution.py",
-      "python/hug/_worker.py",
-      "python/hug/use.py",
-      "python/hug/_contracts.py"
+      "python/_hug_dev/_execution.py",
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/use.py",
+      "python/_hug_dev/_contracts.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4486,8 +4486,8 @@
     "category": "draft",
     "description": "After a lost write reply, reconnect with inspection only and confirm exactly one persisted entry.",
     "source": [
-      "python/hug/_execution.py",
-      "python/hug/store.py",
+      "python/_hug_dev/_execution.py",
+      "python/_hug_dev/store.py",
       "examples/workshop/journal/file.py"
     ],
     "suite": "installed",
@@ -4504,8 +4504,8 @@
     "category": "draft",
     "description": "Invalidate a selected MCP example when its function or adjacent stub changes before submission.",
     "source": [
-      "python/hug/_fixture_mcp.py",
-      "python/hug/_fixture_plan.py"
+      "python/_hug_dev/_fixture_mcp.py",
+      "python/_hug_dev/_fixture_plan.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4522,8 +4522,8 @@
     "category": "draft",
     "description": "Do not retry an MCP tool error, disclose its private failure, or substitute a direct call after startup failure.",
     "source": [
-      "python/hug/_fixture_mcp.py",
-      "python/hug/_mcp.py"
+      "python/_hug_dev/_fixture_mcp.py",
+      "python/_hug_dev/_mcp.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4540,8 +4540,8 @@
     "category": "draft",
     "description": "Require explicit wheel consent, reject damaged archives and clean up a failed offline install. Preserve an existing partial installation and direct the recipient to --to on retry.",
     "source": [
-      "python/hug/_standalone.py",
-      "python/hug/_bundle.py"
+      "python/_hug_dev/_standalone.py",
+      "python/_hug_dev/_bundle.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4647,7 +4647,7 @@
     "category": "normative",
     "description": "Keep bounded, metadata-free Pillow snapshots confined to successful private forms. Reject unsupported inputs and ignore late captures.",
     "source": [
-      "python/hug/_image_proof.py",
+      "python/_hug_dev/_image_proof.py",
       "flutter/runtime.py"
     ],
     "suite": "installed",
@@ -4666,7 +4666,7 @@
     "category": "normative",
     "description": "Display exact NumPy numeric and boolean scalars while leaving subclasses with custom hooks opaque.",
     "source": [
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4682,9 +4682,9 @@
     "category": "normative",
     "description": "Resolve inherited int and float construction only for supported direct bases and reject changed live slots before entry.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_installed_call.py",
-      "python/hug/_typeshed/builtins.pyi"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_installed_call.py",
+      "python/_hug_dev/_typeshed/builtins.pyi"
     ],
     "suite": "installed",
     "tests": [
@@ -4702,7 +4702,7 @@
     "category": "normative",
     "description": "Refuse direct replay as stub verification and keep ordinary saved assertions when the stub adds no required input evidence.",
     "source": [
-      "python/hug/_save_example.py"
+      "python/_hug_dev/_save_example.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4762,9 +4762,9 @@
     "source": [
       "benchmarks/ecosystem/postcards.py",
       "tests/test_fixture_sessions.py",
-      "python/hug/_fixture_sessions.py",
-      "python/hug/_fixture_mcp.py",
-      "python/hug/_fixture_plan.py",
+      "python/_hug_dev/_fixture_sessions.py",
+      "python/_hug_dev/_fixture_mcp.py",
+      "python/_hug_dev/_fixture_plan.py",
       "examples/postcards/cards.py",
       "examples/postcards/file.py",
       "examples/postcards/file.pyi",
@@ -4791,10 +4791,10 @@
     "source": [
       "benchmarks/ecosystem/postcards.py",
       "tests/test_fixture_sessions.py",
-      "python/hug/_fixture_sessions.py",
-      "python/hug/_fixture_mcp.py",
-      "python/hug/_fixture_plan.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_fixture_sessions.py",
+      "python/_hug_dev/_fixture_mcp.py",
+      "python/_hug_dev/_fixture_plan.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4813,7 +4813,7 @@
       "examples/postcards/cards.py",
       "examples/postcards/file.py",
       "examples/postcards/file.pyi",
-      "python/hug/tui.py",
+      "python/_hug_dev/tui.py",
       "flutter/runtime.py"
     ],
     "suite": "installed",
@@ -4863,7 +4863,7 @@
     "category": "normative",
     "description": "Only a successful opted-in local form can attach a bounded table. Reject private or inconsistent rows without display hooks and preserve a declared record projection.",
     "source": [
-      "python/hug/_table_proof.py",
+      "python/_hug_dev/_table_proof.py",
       "flutter/runtime.py"
     ],
     "suite": "installed",
@@ -4883,7 +4883,7 @@
     "category": "draft",
     "description": "Keep nested collection previews bounded while preserving sibling indices on later pages and withholding sensitive keys.",
     "source": [
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -4899,8 +4899,8 @@
     "category": "normative",
     "description": "Locate changed constructor and method stubs without copying defaults. Report an unresolved selection when the reviewed method disappears.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5003,8 +5003,8 @@
     "category": "normative",
     "description": "Link saved operations to dependent consumers across line moves and report a removed replay stop without continuing execution.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5021,8 +5021,8 @@
     "category": "normative",
     "description": "Report changes to collection exports, registration, storage, layout and results without claiming runtime exposure.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5039,7 +5039,7 @@
     "category": "normative",
     "description": "Keep meaningful row labels and matrix axes in bounded previews. Omit private index values and keep unknown subclasses opaque.",
     "source": [
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5058,7 +5058,7 @@
     "description": "Replay the chosen still image with the same pixels and without inherited metadata. Refuse invalid input before export.",
     "source": [
       "examples/image_workshop/workshop.py",
-      "python/hug/_image_proof.py"
+      "python/_hug_dev/_image_proof.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5075,9 +5075,9 @@
     "category": "draft",
     "description": "Check the real entry point before approval. Refuse a bad Python or native argument shape without appending history or tainting replay.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5095,9 +5095,9 @@
     "category": "draft",
     "description": "Distinguish known writers from unknown effects and execution grants. Keep one-time symlink creation stopped during replay.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5118,9 +5118,9 @@
     "category": "draft",
     "description": "After a possible partial mutation, recover only earlier completed steps on request. Keep the exception name inert and require separate consent for terminal preview and export.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5138,9 +5138,9 @@
     "category": "draft",
     "description": "Identify each argument’s operation and save only the current reviewed function and result projection. Refuse stopped writes and dynamic attribute selection.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_workflow_function.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_workflow_function.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5213,7 +5213,7 @@
     "source": [
       "examples/data_explorer/explorer.py",
       "examples/data_explorer/sales.csv",
-      "python/hug/_table_proof.py"
+      "python/_hug_dev/_table_proof.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5234,9 +5234,9 @@
       "examples/data_explorer/explorer.selection.hug.json",
       "benchmarks/ecosystem/postcards.py",
       "tests/test_fixture_sessions.py",
-      "python/hug/_fixture_sessions.py",
-      "python/hug/_fixture_mcp.py",
-      "python/hug/_fixture_plan.py"
+      "python/_hug_dev/_fixture_sessions.py",
+      "python/_hug_dev/_fixture_mcp.py",
+      "python/_hug_dev/_fixture_plan.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5252,7 +5252,7 @@
     "category": "normative",
     "description": "Keep Python and per-interface defaults on omission. Convert explicit numbers including zero and preserve an explicit null, also checking nested record defaults.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-cli/src/main.rs",
       "crates/hug-core/src/lib.rs"
     ],
@@ -5271,9 +5271,9 @@
     "category": "normative",
     "description": "Reject stale or undeclared adapter selections before import. Submit the explicitly selected terminal check once.",
     "source": [
-      "python/hug/_fixture_sessions.py",
-      "python/hug/_fixture_plan.py",
-      "python/hug/_fixtures.py"
+      "python/_hug_dev/_fixture_sessions.py",
+      "python/_hug_dev/_fixture_plan.py",
+      "python/_hug_dev/_fixtures.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5324,9 +5324,9 @@
     "category": "example",
     "description": "Show inline precedence when hints differ and explain explicit override aliases before a trusted run.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_stubs.py",
-      "python/hug/_signatures.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_stubs.py",
+      "python/_hug_dev/_signatures.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5344,8 +5344,8 @@
     "description": "Match direct and qualified aliases. Keep explicit false distinct from omission and report a live override only after trusted import without invoking the function for help.",
     "source": [
       "crates/hug-source/src/parse/adjacent.rs",
-      "python/hug/_stubs.py",
-      "python/hug/_signatures.py",
+      "python/_hug_dev/_stubs.py",
+      "python/_hug_dev/_signatures.py",
       "crates/hug-cli/src/main.rs"
     ],
     "suite": "installed",
@@ -5365,11 +5365,11 @@
     "description": "Keep per-field origins when a stub breaks. Reject relative or rebound aliases before calling and avoid copying private text into the diagnostic.",
     "source": [
       "crates/hug-source/src/parse/adjacent.rs",
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py",
-      "python/hug/_fixtures.py",
-      "python/hug/_example_suite.py",
-      "python/hug/_stubs.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py",
+      "python/_hug_dev/_fixtures.py",
+      "python/_hug_dev/_example_suite.py",
+      "python/_hug_dev/_stubs.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5387,8 +5387,8 @@
     "category": "normative",
     "description": "Search picker-visible modules and display only checked public example inputs without importing. Reject excluded targets and caller-supplied commands.",
     "source": [
-      "python/hug/_launcher.py",
-      "python/hug/_flutter_explorer.py"
+      "python/_hug_dev/_launcher.py",
+      "python/_hug_dev/_flutter_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5406,9 +5406,9 @@
     "category": "normative",
     "description": "Remember only successful local saves in the current session. Review a saved adaptation without replaying its operations.",
     "source": [
-      "python/hug/_launcher.py",
-      "python/hug/_flutter_explorer.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_launcher.py",
+      "python/_hug_dev/_flutter_explorer.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5425,8 +5425,8 @@
     "category": "normative",
     "description": "Keep Unicode input intact while limiting the Linux standard library worker locale, leaving the caller environment unchanged.",
     "source": [
-      "python/hug/_explorer.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5442,8 +5442,8 @@
     "category": "normative",
     "description": "Display local URL components and repeated query values but exclude embedded credentials, query secrets and fragments.",
     "source": [
-      "python/hug/_presentation_objects.py",
-      "python/hug/_local_result.py"
+      "python/_hug_dev/_presentation_objects.py",
+      "python/_hug_dev/_local_result.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5459,8 +5459,8 @@
     "category": "normative",
     "description": "Show numeric constraints without invoking unknown formatters and use ISO calendar previews without changing the one-call value.",
     "source": [
-      "python/hug/_presentation_objects.py",
-      "python/hug/_local_result.py"
+      "python/_hug_dev/_presentation_objects.py",
+      "python/_hug_dev/_local_result.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5477,8 +5477,8 @@
     "category": "normative",
     "description": "Browse collections.abc without stubs, show the defining module and deny invocation of Mapping before starting a worker.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_explorer.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5495,9 +5495,9 @@
     "category": "normative",
     "description": "Follow the installed interpreter for ISO end-of-day values and standard receiver methods. Keep unreviewed replacement operations closed.",
     "source": [
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5533,8 +5533,8 @@
     "description": "Add review status to an existing event only with a backup. Keep its prior values, revision and activity reference and avoid repeating the migration.",
     "source": [
       "examples/household_clock/app.py",
-      "python/hug/_records.py",
-      "python/hug/store.py"
+      "python/_hug_dev/_records.py",
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5551,8 +5551,8 @@
     "description": "Refuse review of a running timer and stale edits. After a revision-checked correction, filter the journal by review and note while keeping the combined amount.",
     "source": [
       "examples/household_clock/app.py",
-      "python/hug/_records.py",
-      "python/hug/store.py"
+      "python/_hug_dev/_records.py",
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5584,10 +5584,10 @@
     "category": "normative",
     "description": "Page through the entire terminal function before accepting. Preserve existing files on a name collision and save privately only after review.",
     "source": [
-      "python/hug/_tui_objects.py",
-      "python/hug/_workflow_function.py",
-      "python/hug/_workspace.py",
-      "python/hug/tui.py"
+      "python/_hug_dev/_tui_objects.py",
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5608,11 +5608,11 @@
     "source": [
       "benchmarks/ecosystem/postcards.py",
       "tests/test_fixture_sessions.py",
-      "python/hug/_workflow_function.py",
-      "python/hug/_objects.py",
-      "python/hug/_fixture_sessions.py",
-      "python/hug/_fixture_mcp.py",
-      "python/hug/_fixture_plan.py"
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_fixture_sessions.py",
+      "python/_hug_dev/_fixture_mcp.py",
+      "python/_hug_dev/_fixture_plan.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5628,7 +5628,7 @@
     "category": "normative",
     "description": "Keep version and locale previews bounded. Display decoded markup only from stored plain text and refuse untrusted subclasses or changed fields.",
     "source": [
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5647,8 +5647,8 @@
     "description": "Deny each unapproved step in a reviewed set of three-call standard library chains, compare generated syntax and replay each answer in an isolated interpreter.",
     "source": [
       "benchmarks/ecosystem/session_journeys.py",
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5664,7 +5664,7 @@
     "category": "draft",
     "description": "Relocate Python dependency launchers with the runtime and update installed record hashes. Keep unrelated shell scripts and literal arguments intact.",
     "source": [
-      "python/hug/_portable.py"
+      "python/_hug_dev/_portable.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5680,10 +5680,10 @@
     "category": "normative",
     "description": "Read HTTP status and method descriptions from the supplied enum value. Reject replacement fields and keep network operations closed.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5699,10 +5699,10 @@
     "category": "normative",
     "description": "Require an explicit gzip timestamp and accept bounded hex input for decompression and signed integers. Reject corrupt bytes and keep file access and deserialization closed.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5719,10 +5719,10 @@
     "category": "normative",
     "description": "Preserve literal header text, quoted pairs and metadata separators. Reject malformed pairs and avoid enabling unrelated parsing operations.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5738,10 +5738,10 @@
     "category": "normative",
     "description": "Match fixed codec declarations and compare multibyte and legacy round trips with known wire bytes. Reject invalid hex, unreviewed handlers and unsupported overrides.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5776,10 +5776,10 @@
     "category": "normative",
     "description": "Keep omission, explicit null, zero and false distinct in named examples across session adapters. Reject raw form null and nonnullable examples before import.",
     "source": [
-      "python/hug/_fixtures.py",
-      "python/hug/_fixture_examples.py",
-      "python/hug/_fixture_sessions.py",
-      "python/hug/_example_suite.py",
+      "python/_hug_dev/_fixtures.py",
+      "python/_hug_dev/_fixture_examples.py",
+      "python/_hug_dev/_fixture_sessions.py",
+      "python/_hug_dev/_example_suite.py",
       "crates/hug-source/src/parse/adjacent.rs"
     ],
     "suite": "installed",
@@ -5800,8 +5800,8 @@
     "category": "normative",
     "description": "Select and clear explicit null in named browser examples. If the live null control disappears, fail before submitting the displayed default.",
     "source": [
-      "python/hug/_browser_fixture.py",
-      "python/hug/_fixtures.py"
+      "python/_hug_dev/_browser_fixture.py",
+      "python/_hug_dev/_fixtures.py"
     ],
     "suite": "browser",
     "tests": [
@@ -5818,7 +5818,7 @@
     "category": "normative",
     "description": "Clear the obsolete result when editing, resetting or choosing null. Keep the result on cancellation and preserve unrelated validation errors.",
     "source": [
-      "python/hug/tui.py"
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5835,8 +5835,8 @@
     "category": "normative",
     "description": "Choose an explicit byte projection. Keep a separately authored expected value precise and refuse invalid JSON or a changed expectation before saving.",
     "source": [
-      "python/hug/_workflow_function.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5852,8 +5852,8 @@
     "category": "normative",
     "description": "Preserve large integer defaults and expectations through adaptation review and save. Reject invalid inputs and nonpublic examples without writing.",
     "source": [
-      "python/hug/_flutter_adapt.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_flutter_adapt.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5926,10 +5926,10 @@
     "category": "normative",
     "description": "Reuse a byte translation table in a second reviewed call and reject malformed tables.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5945,10 +5945,10 @@
     "category": "normative",
     "description": "Read reviewed calendar, buffer and collection properties from supplied values. Reject invalid dates and leave destructive neighbors closed.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -5965,10 +5965,10 @@
     "category": "normative",
     "description": "Respect a plain mixin that shadows a generic base and resolve inherited methods on both standard library address families.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6098,7 +6098,7 @@
       "crates/hug-cli/src/main.rs",
       "crates/hug-render/src/lib.rs",
       "crates/hug-render/src/form.css",
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "tests/test_runtime.py"
     ],
     "suite": "browser",
@@ -6145,12 +6145,12 @@
     "category": "guidance",
     "description": "Offer project guidance and import-free questions while preserving local edits and access boundaries.",
     "source": [
-      "python/hug/SKILL.md",
-      "python/hug/_authoring.py",
-      "python/hug/_readability.py",
-      "python/hug/authoring.py",
+      "python/_hug_dev/SKILL.md",
+      "python/_hug_dev/_authoring.py",
+      "python/_hug_dev/_readability.py",
+      "python/_hug_dev/authoring.py",
       "crates/hug-python/src/lib.rs",
-      "python/hug/_development.py",
+      "python/_hug_dev/_development.py",
       "crates/hug-cli/src/main.rs",
       "docs/authoring.md"
     ],
@@ -6188,8 +6188,8 @@
     "category": "normative",
     "description": "After an unexpected object worker exit, report that no retry occurred and reject old approvals and handles.",
     "source": [
-      "python/hug/_workspace.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6206,11 +6206,11 @@
     "description": "Static controls, examples and runtime binding agree on supported evidence.",
     "source": [
       "crates/hug-source/src/examples.rs",
-      "python/hug/_example_suite.py",
-      "python/hug/_worker.py",
-      "python/hug/_project.py",
-      "python/hug/_surfaces.py",
-      "python/hug/_mcp.py",
+      "python/_hug_dev/_example_suite.py",
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_project.py",
+      "python/_hug_dev/_surfaces.py",
+      "python/_hug_dev/_mcp.py",
       "examples/timer/timer.py"
     ],
     "suite": "installed",
@@ -6249,8 +6249,8 @@
     "category": "normative",
     "description": "Keep unresolved or incompatible hints distinct from applied types. Bound alias expansion and preserve real defaults through partial stubs.",
     "source": [
-      "python/hug/_stubs.py",
-      "python/hug/_signatures.py"
+      "python/_hug_dev/_stubs.py",
+      "python/_hug_dev/_signatures.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6300,9 +6300,9 @@
     "category": "normative",
     "description": "Exercise the same guarded writer embedded on a page and standalone. Withhold private details and avoid claiming that a denied request made no write.",
     "source": [
-      "python/hug/_components.py",
-      "python/hug/_providers.py",
-      "python/hug/_worker.py",
+      "python/_hug_dev/_components.py",
+      "python/_hug_dev/_providers.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-render/src/lib.rs"
     ],
     "suite": "installed",
@@ -6335,8 +6335,8 @@
     "category": "normative",
     "description": "Resetting an object session leaves a durable SQLite relationship and its reviewed revision intact on reopen.",
     "source": [
-      "python/hug/store.py",
-      "python/hug/_objects.py",
+      "python/_hug_dev/store.py",
+      "python/_hug_dev/_objects.py",
       "tests/test_store_links.py"
     ],
     "suite": "installed",
@@ -6368,10 +6368,10 @@
     "category": "normative",
     "description": "HTTP and MCP withhold local references and opaque results without hooks or retries.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_projection.py",
-      "python/hug/_mcp.py",
-      "python/hug/_worker.py",
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_projection.py",
+      "python/_hug_dev/_mcp.py",
+      "python/_hug_dev/_worker.py",
       "tests/test_runtime.py"
     ],
     "suite": "installed",
@@ -6389,9 +6389,9 @@
     "category": "normative",
     "description": "Report a pre-entry shape refusal as not run. After partial mutation, report the exception class and keep the failed input out of diagnostics, history and recovered source.",
     "source": [
-      "python/hug/_workspace.py",
-      "python/hug/_objects.py",
-      "python/hug/_object_description.py"
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_object_description.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6408,8 +6408,8 @@
     "category": "normative",
     "description": "Identify potential callers of a changed conversion, receiver or projected result without invoking application code.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6428,7 +6428,7 @@
     "source": [
       "docs/terminal-acceptance.md",
       "flutter/lib/object_workspace.dart",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "manual",
     "tests": [],
@@ -6462,9 +6462,9 @@
     "category": "normative",
     "description": "Preserve an independent expectation when the observed result differs, allow cancellation and refuse stale saves after reopening.",
     "source": [
-      "python/hug/_save_example.py",
-      "python/hug/_example_suite.py",
-      "python/hug/_example_flutter.py"
+      "python/_hug_dev/_save_example.py",
+      "python/_hug_dev/_example_suite.py",
+      "python/_hug_dev/_example_flutter.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6483,9 +6483,9 @@
     "description": "Distinguish annotation, stub, suggestion, override and runtime evidence.",
     "source": [
       "crates/hug-source/src/library.rs",
-      "python/hug/_signatures.py",
-      "python/hug/_stubs.py",
-      "python/hug/_library.py"
+      "python/_hug_dev/_signatures.py",
+      "python/_hug_dev/_stubs.py",
+      "python/_hug_dev/_library.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6506,7 +6506,7 @@
     "category": "normative",
     "description": "Respect the selected application and its authority when opening a project.",
     "source": [
-      "python/hug/_adaptive.py"
+      "python/_hug_dev/_adaptive.py"
     ],
     "suite": "manual",
     "tests": [],
@@ -6547,7 +6547,7 @@
     "source": [
       "crates/hug-cli/src/main.rs",
       "crates/hug-render/src/lib.rs",
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "browser_tests/test_shipping.py",
       "tests/test_runtime.py"
     ],
@@ -6565,11 +6565,11 @@
     "category": "normative",
     "description": "Adding a correct or incorrect example to an adapted square root changes the example verdict but leaves the function and ordinary CLI calls unchanged.",
     "source": [
-      "python/hug/_flutter_explorer.py",
-      "python/hug/_flutter_adapt.py",
-      "python/hug/_adapt.py",
-      "python/hug/_examples.py",
-      "python/hug/_invariants.py"
+      "python/_hug_dev/_flutter_explorer.py",
+      "python/_hug_dev/_flutter_adapt.py",
+      "python/_hug_dev/_adapt.py",
+      "python/_hug_dev/_examples.py",
+      "python/_hug_dev/_invariants.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6585,7 +6585,7 @@
     "category": "guidance",
     "description": "Keep business rules explicit and distinguish them from examples.",
     "source": [
-      "python/hug/_invariants.py"
+      "python/_hug_dev/_invariants.py"
     ],
     "suite": "manual",
     "tests": [],
@@ -6624,8 +6624,8 @@
     "description": "Recover interrupted migrations with outstanding operations.",
     "source": [
       "docs/portable-persistence.md",
-      "python/hug/store.py",
-      "python/hug/sync.py"
+      "python/_hug_dev/store.py",
+      "python/_hug_dev/sync.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6643,8 +6643,8 @@
     "category": "guidance",
     "description": "Reject a live object reference and its token as foreign keys even when the referenced integer names an existing project.",
     "source": [
-      "python/hug/store.py",
-      "python/hug/_objects.py",
+      "python/_hug_dev/store.py",
+      "python/_hug_dev/_objects.py",
       "tests/test_store_links.py"
     ],
     "suite": "installed",
@@ -6662,7 +6662,7 @@
     "description": "Qualify the Household Clock interaction from a keyboard.",
     "source": [
       "docs/terminal-acceptance.md",
-      "python/hug/tui.py",
+      "python/_hug_dev/tui.py",
       "examples/household_clock/app.py"
     ],
     "suite": "manual",
@@ -6682,7 +6682,7 @@
     "description": "Open Household Clock by directory and by file in a pseudo-terminal. Create an activity and find it again after switching pages.",
     "source": [
       "examples/household_clock/app.py",
-      "python/hug/tui.py",
+      "python/_hug_dev/tui.py",
       "flutter/runtime.py"
     ],
     "suite": "installed",
@@ -6699,7 +6699,7 @@
     "category": "draft",
     "description": "Bind shared application access to the current member.",
     "source": [
-      "python/hug/sync.py"
+      "python/_hug_dev/sync.py"
     ],
     "suite": "review",
     "tests": [],
@@ -6714,7 +6714,7 @@
     "category": "draft",
     "description": "Distinguish wall time and elapsed time across clock changes.",
     "source": [
-      "python/hug/_records.py"
+      "python/_hug_dev/_records.py"
     ],
     "suite": "review",
     "tests": [],
@@ -6744,8 +6744,8 @@
     "category": "draft",
     "description": "Retain identity, mutation and aliases inside one owner.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "review",
     "tests": [],
@@ -6760,7 +6760,7 @@
     "category": "draft",
     "description": "Present bounded previews without implicit hooks.",
     "source": [
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "review",
     "tests": [],
@@ -6775,7 +6775,7 @@
     "category": "draft",
     "description": "After releasing the original binding, replay a Counter alias and one mutation in isolated Python without Hug.",
     "source": [
-      "python/hug/_objects.py"
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6791,7 +6791,7 @@
     "category": "draft",
     "description": "Recheck the current actor and grant at invocation after listing a tool.",
     "source": [
-      "python/hug/_mcp.py"
+      "python/_hug_dev/_mcp.py"
     ],
     "suite": "review",
     "tests": [],
@@ -6806,8 +6806,8 @@
     "category": "draft",
     "description": "Deliver an offline runtime without author environment dependencies.",
     "source": [
-      "python/hug/_portable.py",
-      "python/hug/_standalone.py"
+      "python/_hug_dev/_portable.py",
+      "python/_hug_dev/_standalone.py"
     ],
     "suite": "review",
     "tests": [],
@@ -6822,8 +6822,8 @@
     "category": "draft",
     "description": "Restore the previous working launcher after an interrupted upgrade without replacing application data.",
     "source": [
-      "python/hug/_portable.py",
-      "python/hug/_standalone.py"
+      "python/_hug_dev/_portable.py",
+      "python/_hug_dev/_standalone.py"
     ],
     "suite": "review",
     "tests": [],
@@ -6911,7 +6911,7 @@
       "examples/data_explorer/explorer.py",
       "examples/data_explorer/explorer.hug.toml",
       "examples/data_explorer/sales.csv",
-      "python/hug/tui.py",
+      "python/_hug_dev/tui.py",
       "flutter/runtime.py"
     ],
     "suite": "installed",
@@ -6930,8 +6930,8 @@
     "description": "Open a named function, a single-form project or the empty-directory search screen from a pseudo-terminal.",
     "source": [
       "crates/hug-cli/src/main.rs",
-      "python/hug/tui.py",
-      "python/hug/_tui_explorer.py"
+      "python/_hug_dev/tui.py",
+      "python/_hug_dev/_tui_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6947,8 +6947,8 @@
     "category": "normative",
     "description": "Search a nested module by name, honor exclusions, refresh its signature and remove a vanished match without importing or losing the current draft.",
     "source": [
-      "python/hug/_tui_explorer.py",
-      "python/hug/_launcher.py"
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/_launcher.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6964,8 +6964,8 @@
     "category": "normative",
     "description": "Allow cancellation before creating a starter. Keep saved names across catalog switches within one session and withhold stale launch commands.",
     "source": [
-      "python/hug/_tui_explorer.py",
-      "python/hug/_launcher.py"
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/_launcher.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6982,8 +6982,8 @@
     "category": "normative",
     "description": "Keep explicit library launch and the terminal manual shortcut independent of the project catalog.",
     "source": [
-      "python/hug/_tui_explorer.py",
-      "python/hug/_launcher.py"
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/_launcher.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6999,8 +6999,8 @@
     "category": "normative",
     "description": "Populate editable starter inputs without invoking the selected function. Cancellation retains the current draft.",
     "source": [
-      "python/hug/_tui_explorer.py",
-      "python/hug/_explorer.py"
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7016,9 +7016,9 @@
     "category": "normative",
     "description": "Return to the same project review or constructor with the original draft and no automatic invocation.",
     "source": [
-      "python/hug/_tui_explorer.py",
-      "python/hug/_launcher.py",
-      "python/hug/tui.py"
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/_launcher.py",
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7035,9 +7035,9 @@
     "category": "normative",
     "description": "Offer the object shortcut only where available and keep input editing reachable below long documentation at 38 by 12 cells.",
     "source": [
-      "python/hug/_tui_explorer.py",
-      "python/hug/tui.py",
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/tui.py",
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7054,9 +7054,9 @@
     "category": "normative",
     "description": "Keep signature selection reachable from a browse-only overload and allow a return to the first alternative.",
     "source": [
-      "python/hug/_tui_explorer.py",
-      "python/hug/tui.py",
-      "python/hug/_stdlib_inputs.py"
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/tui.py",
+      "python/_hug_dev/_stdlib_inputs.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7072,8 +7072,8 @@
     "category": "normative",
     "description": "Carry the chosen overload into the object form, check required inputs before approval and reject a changed signature instead of reinterpreting the draft.",
     "source": [
-      "python/hug/_tui_objects.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_tui_objects.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7090,9 +7090,9 @@
     "category": "normative",
     "description": "Reject missing or mistyped record keys before approval. Display a live reference by label and send its opaque identity separately.",
     "source": [
-      "python/hug/_tui_objects.py",
-      "python/hug/_typed_dict.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_tui_objects.py",
+      "python/_hug_dev/_typed_dict.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7108,8 +7108,8 @@
     "category": "normative",
     "description": "Keep omitted, null and false distinct when displaying and editing an optional example input in a narrow field.",
     "source": [
-      "python/hug/_example_tui.py",
-      "python/hug/tui.py"
+      "python/_hug_dev/_example_tui.py",
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7125,8 +7125,8 @@
     "category": "normative",
     "description": "Return to invalid input without another call, retry after correction and forget the displayed answer while keeping the corrected input.",
     "source": [
-      "python/hug/_tui_explorer.py",
-      "python/hug/_explorer.py"
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7142,11 +7142,11 @@
     "category": "draft",
     "description": "Bind the retained escaped string by label in a second call, cancel and retry approval, then page through the generated function and cancel without writing.",
     "source": [
-      "python/hug/_tui_explorer.py",
-      "python/hug/tui.py",
-      "python/hug/_tui_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_workflow_function.py"
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/tui.py",
+      "python/_hug_dev/_tui_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_workflow_function.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7162,7 +7162,7 @@
     "category": "draft",
     "description": "Revoke terminal method grants on source drift, retain inspection and reset controls, then require a fresh description and approval after reset.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7179,7 +7179,7 @@
     "category": "draft",
     "description": "Refuse unsupported descriptions. Review an attribute with its own revision and one-time approval without displacing the selected method.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7196,8 +7196,8 @@
     "category": "draft",
     "description": "Refuse grants for a different receiver, replaced implementation or reset session. After source drift block further calls and export while allowing release.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_object_description.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_object_description.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7215,9 +7215,9 @@
     "category": "draft",
     "description": "Reject malformed, private or ambiguous member requests. Keep rejected sensitive inputs and invalid labels out of generated source.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_object_description.py",
-      "python/hug/_object_inputs.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_object_inputs.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7234,10 +7234,10 @@
     "category": "draft",
     "description": "Describe image method inputs and suggest retained images for paste. Require one-time save approval and stop exported replay before writing again.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_object_description.py",
-      "python/hug/_object_inputs.py",
-      "python/hug/_object_suggestions.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_object_inputs.py",
+      "python/_hug_dev/_object_suggestions.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7255,10 +7255,10 @@
     "category": "normative",
     "description": "Explain supported alternatives for browse-only factories and methods, deny invocation and allow a reviewed item lookup.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7274,10 +7274,10 @@
     "category": "normative",
     "description": "Show the changed input beside the None return for fresh heap, item and insertion operations. Explain that changes are not saved and reject bad input or unlisted keys.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7293,10 +7293,10 @@
     "category": "normative",
     "description": "Hide public max-heap operations before Python 3.14 and check their return values and altered heaps where supported.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7312,10 +7312,10 @@
     "category": "normative",
     "description": "Resolve matching text and byte URL tuple constructors and geturl. Reject mismatched stubs and leave password lookup and network access unavailable.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7332,10 +7332,10 @@
     "category": "normative",
     "description": "Show the inherited mutable mapping owner, required pair input and keyword alternative. Check failed updates and the resulting receiver on success.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7352,10 +7352,10 @@
     "category": "normative",
     "description": "Return the changed collection for supported fresh receiver operations and keep unreviewed neighboring methods unavailable.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7372,10 +7372,10 @@
     "category": "normative",
     "description": "Accept fixed function choices without resolving arbitrary names or enabling other overloads. Check every pair even past the iterator preview limit.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7393,10 +7393,10 @@
     "category": "normative",
     "description": "Compare byte lines with a reviewed diff function. Identify malformed input by side and line and refuse unlisted diff functions.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7412,7 +7412,7 @@
     "category": "normative",
     "description": "Limit one-call permission to exact reviewed paths. Keep ambient defaults, discarded changes and adjacent effects unavailable.",
     "source": [
-      "python/hug/_eligibility.py"
+      "python/_hug_dev/_eligibility.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7430,10 +7430,10 @@
     "category": "normative",
     "description": "Require a distinct implementation selection for an unresolved conditional export. Do not suggest hidden, stub-only or guarded alternatives.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_adapt.py",
-      "python/hug/_explorer.py",
-      "python/hug/_installed_call.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_adapt.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_installed_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7453,8 +7453,8 @@
     "category": "normative",
     "description": "Require a deliberate adaptation choice when omitting an optional parameter before variadic arguments. Check the resulting required-only wrapper.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7470,8 +7470,8 @@
     "category": "normative",
     "description": "Honor inherited overrides and protected inputs even with a direct stub. Refuse a replaced inherited method.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_installed_call.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_installed_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7685,8 +7685,8 @@
     "description": "Report an explicit public field correction after invocation through CLI and HTTP. Withhold malformed, private and protected lifecycle failures.",
     "source": [
       "crates/hug-python/src/lib.rs",
-      "python/hug/_worker.py",
-      "python/hug/_errors.py",
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_errors.py",
       "tests/test_runtime.py"
     ],
     "suite": "installed",
@@ -7705,7 +7705,7 @@
     "category": "normative",
     "description": "Project declared records inside mappings and sequences. Reject incompatible values and unsupported field types without leaving a partial plan.",
     "source": [
-      "python/hug/_projection.py"
+      "python/_hug_dev/_projection.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7723,8 +7723,8 @@
     "category": "normative",
     "description": "Keep an unused generic argument from imposing unrelated record input constraints on a constructor.",
     "source": [
-      "python/hug/_type_evidence.py",
-      "python/hug/_installed.py"
+      "python/_hug_dev/_type_evidence.py",
+      "python/_hug_dev/_installed.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7760,7 +7760,7 @@
     "description": "Distinguish malformed and nonfinite numbers from a negative shipping weight. Accept zero and keep unrelated signed inputs valid.",
     "source": [
       "examples/invariants/file.py",
-      "python/hug/_invariants.py",
+      "python/_hug_dev/_invariants.py",
       "crates/hug-core/src/bounds.rs",
       "crates/hug-python/src/lib.rs"
     ],
@@ -7799,12 +7799,12 @@
     "description": "Plan selected checks without importing, then execute only on explicit request. Identify integer-to-float notes by case and parameter position without disclosing the supplied values.",
     "source": [
       "crates/hug-cli/src/main.rs",
-      "python/hug/_example_suite.py",
-      "python/hug/_fixtures.py",
+      "python/_hug_dev/_example_suite.py",
+      "python/_hug_dev/_fixtures.py",
       "tests/test_fixture_sessions.py",
-      "python/hug/_fixture_examples.py",
-      "python/hug/_fixture_report.py",
-      "python/hug/_fixture_plan.py",
+      "python/_hug_dev/_fixture_examples.py",
+      "python/_hug_dev/_fixture_report.py",
+      "python/_hug_dev/_fixture_plan.py",
       "examples/quotes/file.py",
       "examples/quotes/file.quote_shipping.hug.json"
     ],
@@ -7845,10 +7845,10 @@
       "examples/board/board.py",
       "tests/test_board.py",
       "tests/test_runtime.py",
-      "python/hug/_projection.py",
+      "python/_hug_dev/_projection.py",
       "crates/hug-cli/src/diff.rs",
       "crates/hug-cli/src/diff/runtime.rs",
-      "python/hug/_snapshot.py"
+      "python/_hug_dev/_snapshot.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7868,9 +7868,9 @@
       "examples/board/board.py",
       "tests/test_board.py",
       "tests/test_runtime.py",
-      "python/hug/_projection.py",
-      "python/hug/store.py",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_projection.py",
+      "python/_hug_dev/store.py",
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7887,7 +7887,7 @@
     "category": "normative",
     "description": "Limit a declared page to the base record fields while preserving salary on the stored subclass. Validate explicit field selection separately.",
     "source": [
-      "python/hug/_projection.py"
+      "python/_hug_dev/_projection.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7905,10 +7905,10 @@
     "description": "Keep predicate details out of inspection, return the explicit correction for a rejected public input and withhold failed output.",
     "source": [
       "examples/invariants/file.py",
-      "python/hug/_invariants.py",
+      "python/_hug_dev/_invariants.py",
       "crates/hug-core/src/bounds.rs",
       "crates/hug-python/src/lib.rs",
-      "python/hug/_snapshot.py"
+      "python/_hug_dev/_snapshot.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7924,7 +7924,7 @@
     "category": "normative",
     "description": "Flag actor removal and addition even at equal provider counts, compare actual HTTP access and keep legacy count-only evidence unresolved.",
     "source": [
-      "python/hug/_snapshot.py",
+      "python/_hug_dev/_snapshot.py",
       "crates/hug-cli/src/diff/runtime.rs",
       "tests/test_runtime.py"
     ],
@@ -7943,8 +7943,8 @@
     "category": "normative",
     "description": "Require the same library target, flag changed origins and distinguish stub binding changes from observed runtime evidence without copying defaults.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7961,8 +7961,8 @@
     "category": "normative",
     "description": "Trace a hidden export change through local helpers to public consumers and their callers. Limit recursive view-setting changes to the affected function.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7979,8 +7979,8 @@
     "category": "normative",
     "description": "Report a changed generated return shape, altered fixture expectation or lost adapter. Keep case values out of the report and mark malformed evidence unknown.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7996,8 +7996,8 @@
     "category": "normative",
     "description": "Locate example and presentation changes without copying private values. Distinguish a recorded dependency comment from an installed version.",
     "source": [
-      "python/hug/_review.py",
-      "python/hug/_review_changes.py"
+      "python/_hug_dev/_review.py",
+      "python/_hug_dev/_review_changes.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8014,12 +8014,12 @@
     "category": "normative",
     "description": "Run only selected return assertions and refuse invalid selections before import. Explain integer literals for float parameters in checks, plans and reports. Preserve the direct Python literal, reject booleans and leave omitted defaults alone.",
     "source": [
-      "python/hug/_example_suite.py",
-      "python/hug/_fixtures.py",
-      "python/hug/_fixture_plan.py",
+      "python/_hug_dev/_example_suite.py",
+      "python/_hug_dev/_fixtures.py",
+      "python/_hug_dev/_fixture_plan.py",
       "tests/test_fixture_sessions.py",
-      "python/hug/_fixture_examples.py",
-      "python/hug/_fixture_report.py",
+      "python/_hug_dev/_fixture_examples.py",
+      "python/_hug_dev/_fixture_report.py",
       "crates/hug-source/src/parse/checks.rs",
       "crates/hug-source/src/parse/adjacent.rs"
     ],
@@ -8040,10 +8040,10 @@
     "category": "normative",
     "description": "Adding or changing an independent assertion can change the example verdict without rewriting the adapted calculation or restricting other inputs.",
     "source": [
-      "python/hug/_adapt.py",
-      "python/hug/_flutter_adapt.py",
-      "python/hug/_flutter_explorer.py",
-      "python/hug/_example_suite.py"
+      "python/_hug_dev/_adapt.py",
+      "python/_hug_dev/_flutter_adapt.py",
+      "python/_hug_dev/_flutter_explorer.py",
+      "python/_hug_dev/_example_suite.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8060,7 +8060,7 @@
     "description": "Detect a tightened shipping minimum and the stale zero example before import. Restore and execute the original expectation. Distinguish denied input from a broken output after one call.",
     "source": [
       "examples/invariants/file.py",
-      "python/hug/_invariants.py",
+      "python/_hug_dev/_invariants.py",
       "crates/hug-core/src/bounds.rs",
       "crates/hug-python/src/lib.rs",
       "crates/hug-source/src/examples.rs",
@@ -8101,7 +8101,7 @@
       "designer/tools/check_form.py",
       "designer/compat/653a1b15-adjacent.patch",
       "designer/compat/prepare-pair.sh",
-      "python/hug/_type_evidence.py"
+      "python/_hug_dev/_type_evidence.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8120,7 +8120,7 @@
       "designer/tools/check_form.py",
       "designer/compat/653a1b15-adjacent.patch",
       "designer/compat/prepare-pair.sh",
-      "python/hug/_type_evidence.py",
+      "python/_hug_dev/_type_evidence.py",
       "examples/image_workshop/workshop.py",
       "examples/image_workshop/workshop.compare.examples.json",
       "examples/image_workshop/workshop.hug.toml",
@@ -8142,10 +8142,10 @@
     "category": "normative",
     "description": "Collapse IPv4 and IPv6 networks including the full IPv6 range and summarize a bounded address range from supplied text.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8161,10 +8161,10 @@
     "category": "normative",
     "description": "Use the declared DNS namespace for UUID calculations and reject an unlisted namespace name.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8180,8 +8180,8 @@
     "category": "draft",
     "description": "Show the same launch usage on inspection and invalid invocation without importing the project. Run the installed target with a minimal PATH.",
     "source": [
-      "python/hug/_bundle.py",
-      "python/hug/_standalone.py"
+      "python/_hug_dev/_bundle.py",
+      "python/_hug_dev/_standalone.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8197,8 +8197,8 @@
     "category": "draft",
     "description": "After moving the folder to a path with spaces, route interface plans and runs to the selected target and reject unsupported test arguments.",
     "source": [
-      "python/hug/_bundle.py",
-      "python/hug/_portable.py"
+      "python/_hug_dev/_bundle.py",
+      "python/_hug_dev/_portable.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8214,7 +8214,7 @@
     "category": "draft",
     "description": "Reject call and invoke requests with absent, empty or false revisions before reaching the object worker even when one-time approval is supplied.",
     "source": [
-      "python/hug/_flutter_explorer.py"
+      "python/_hug_dev/_flutter_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8230,9 +8230,9 @@
     "category": "draft",
     "description": "Keep greeting and pricing execution on the selected socket owner. Preserve text, reject negative weight and count only valid remote calls.",
     "source": [
-      "python/hug/_destination.py",
-      "python/hug/_execution.py",
-      "python/hug/_worker.py",
+      "python/_hug_dev/_destination.py",
+      "python/_hug_dev/_execution.py",
+      "python/_hug_dev/_worker.py",
       "tests/flutter_client.py",
       "tests/test_runtime.py"
     ],
@@ -8251,9 +8251,9 @@
     "category": "draft",
     "description": "Apply authoritative validation and withhold private fields and terminal control text at the destination boundary.",
     "source": [
-      "python/hug/_execution.py",
-      "python/hug/_destination.py",
-      "python/hug/_projection.py"
+      "python/_hug_dev/_execution.py",
+      "python/_hug_dev/_destination.py",
+      "python/_hug_dev/_projection.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8436,10 +8436,10 @@
     "category": "normative",
     "description": "Reopen an exported image function after a hand edit, resolve a stale save and run the edited application independently of Studio.",
     "source": [
-      "python/hug/_workflow_function.py",
+      "python/_hug_dev/_workflow_function.py",
       "designer/tools/check_form.py",
       "tests/owned_image.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8455,11 +8455,11 @@
     "category": "normative",
     "description": "Use the same inherited alias controls for an installed form and a retained receiver. Preserve literal text and omitted defaults while rejecting malformed list input.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_installed.py",
-      "python/hug/_explorer.py",
-      "python/hug/_explorer_call.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8475,12 +8475,12 @@
     "category": "normative",
     "description": "Use compatible stub hints with live method defaults, retain source controls on conflicts and invalidate the grant when the stub changes.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_installed.py",
-      "python/hug/_explorer.py",
-      "python/hug/_explorer_call.py",
-      "python/hug/_objects.py",
-      "python/hug/_stubs.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_stubs.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8497,7 +8497,7 @@
     "category": "normative",
     "description": "Require a fresh decision after navigation, resizing or changing scope. Reject unintended pointer submission and show inputs, reference advice and the result name in the full-size confirmation.",
     "source": [
-      "python/hug/tui.py"
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8517,7 +8517,7 @@
     "category": "normative",
     "description": "Keep wide and combining text within the review width, preserve spaces and show escape and newline characters visibly.",
     "source": [
-      "python/hug/tui.py"
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8533,8 +8533,8 @@
     "category": "draft",
     "description": "Require full review for a one-time operation on a short terminal. Show argument labels without tokens and require a new decision before resetting stale state.",
     "source": [
-      "python/hug/tui.py",
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/tui.py",
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8551,9 +8551,9 @@
     "category": "draft",
     "description": "Preserve both offsets of a repeated wall-clock hour in private previews and nested rows. Explain when a local time needs a date for its offset.",
     "source": [
-      "python/hug/_presentation_objects.py",
-      "python/hug/_local_result.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_presentation_objects.py",
+      "python/_hug_dev/_local_result.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8569,7 +8569,7 @@
     "category": "draft",
     "description": "Do not call formatting, property or offset hooks on unknown calendar subclasses or time zones during direct or nested preview.",
     "source": [
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8585,7 +8585,7 @@
     "category": "draft",
     "description": "Warn about missing direct import roots with source locations without loading the app, packages or site hooks. Keep failed probes advisory and redact their output.",
     "source": [
-      "python/hug/_portable.py"
+      "python/_hug_dev/_portable.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8638,7 +8638,7 @@
     "description": "Preserve a structured expectation through Core review and reopen, refusing a stale save after an adjacent stub edit.",
     "source": [
       "designer/compat/653a1b15-structured.patch",
-      "python/hug/_example_flutter.py"
+      "python/_hug_dev/_example_flutter.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8654,7 +8654,7 @@
     "category": "draft",
     "description": "Report visible column count independently of the total row count and page size. Preserve the full list of column choices when showing a single column.",
     "source": [
-      "python/hug/_presentation_objects.py"
+      "python/_hug_dev/_presentation_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8689,8 +8689,8 @@
     "source": [
       "crates/hug-cli/src/main.rs",
       "crates/hug-python/src/lib.rs",
-      "python/hug/_build_id.py",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_build_id.py",
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8709,8 +8709,8 @@
     "description": "Open the installed terminal command with a minimal environment and no display variables for project, named form and empty-directory launches.",
     "source": [
       "crates/hug-cli/src/main.rs",
-      "python/hug/tui.py",
-      "python/hug/_tui_explorer.py"
+      "python/_hug_dev/tui.py",
+      "python/_hug_dev/_tui_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8744,10 +8744,10 @@
     "category": "normative",
     "description": "Agree on direct scalar dataclass constructor inputs with or without a sibling signature. Require approval before import and reject source or stub drift.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_object_description.py",
-      "python/hug/_explorer_call.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8764,10 +8764,10 @@
     "category": "normative",
     "description": "Honor an explicit initializer before fields. Preserve required keyword-only parameters, omitted defaults and false when a later argument is supplied.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_object_description.py",
-      "python/hug/_explorer_call.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8785,10 +8785,10 @@
     "category": "normative",
     "description": "Do not guess constructor fields for disabled, factory-based or ambiguous dataclasses. Refuse unsupported or private fields without importing the module.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_object_description.py",
-      "python/hug/_explorer_call.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8805,8 +8805,8 @@
     "category": "normative",
     "description": "Withhold inferred dataclass inputs for shadowed names, unsupported imports and class aliases even when the direct class has a signature.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_object_description.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_object_description.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8823,9 +8823,9 @@
     "category": "draft",
     "description": "Review a quoted dictionary key and a negative list index separately against retained objects. Keep labels in prompts and record each selection in exported Python.",
     "source": [
-      "python/hug/_tui_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_tui_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8841,9 +8841,9 @@
     "category": "draft",
     "description": "Keep history intact after invalid or cancelled selection. Preserve the method draft after a missing key and require fresh approval on retry.",
     "source": [
-      "python/hug/_tui_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_tui_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8860,8 +8860,8 @@
     "category": "normative",
     "description": "Keep small mixed-content HTML fragments as local text without calling formatters. Withhold attributes, scripts, comments, excessive content, cycles and foreign nodes.",
     "source": [
-      "python/hug/_local_result.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_local_result.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8930,10 +8930,10 @@
     "category": "normative",
     "description": "Suggest explicit ISO or UTC operations for clock, local time and locale queries. Preserve the reference text and refuse the browse-only call before worker launch.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_docs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_docs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8949,10 +8949,10 @@
     "category": "normative",
     "description": "Run reviewed conversions with supplied dates, offsets and UTC values. Reject an invalid leap day and accept the corrected date.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8969,12 +8969,12 @@
     "category": "normative",
     "description": "Refine existing inherited constructor and method inputs from a matching local base stub. Respect a child override, skip conflicting evidence and exclude stub-only methods. Withhold inherited forms when a conditional constructor shadows the base, even for a descendant with a matching stub.",
     "source": [
-      "python/hug/_object_description.py",
-      "python/hug/_installed.py",
-      "python/hug/_explorer.py",
-      "python/hug/_explorer_call.py",
-      "python/hug/_objects.py",
-      "python/hug/_stubs.py"
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_stubs.py"
     ],
     "suite": "installed",
     "tests": [
@@ -8994,7 +8994,7 @@
     "category": "normative",
     "description": "Preserve the selected action through reflow even with duplicate labels. Ignore Enter while the terminal is too small and keep editing distinct from submitting.",
     "source": [
-      "python/hug/tui.py"
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9044,9 +9044,9 @@
     "category": "draft",
     "description": "Require approval before an async factory or method runs. Preserve alias identity and mutations across calls and replay, honor revocation and require one-time approval for save.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_installed.py",
-      "python/hug/_object_description.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_object_description.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9062,8 +9062,8 @@
     "category": "draft",
     "description": "Warn that a failing or cancelled async method may have changed its receiver. Withhold full export and exclude the failed operation from the explicitly requested prefix.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_object_description.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_object_description.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9079,8 +9079,8 @@
     "category": "draft",
     "description": "Decline async streams and unresolved awaitables without consuming them or closing a borrowed coroutine. Reject nested event loop execution before recording a step.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_object_description.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_object_description.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9098,10 +9098,10 @@
     "category": "draft",
     "description": "Replay an iterator passed through asyncio.sleep and Queue.get with its aliases intact. Require approval and a bounded page before consumption and preserve the cursor across aliases.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_presentation_objects.py",
-      "python/hug/_object_description.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_presentation_objects.py",
+      "python/_hug_dev/_object_description.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9117,10 +9117,10 @@
     "category": "draft",
     "description": "Expose the original async operation and its positional and keyword inputs in a function draft. Replay the generated function with the original default and an edited argument.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_workflow_function.py",
-      "python/hug/_object_description.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_object_description.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9136,7 +9136,7 @@
     "category": "normative",
     "description": "Rank exact child and qualified module names ahead of partial matches. Prefer a prefix to a substring and restore the query on Back.",
     "source": [
-      "python/hug/_tui_explorer.py"
+      "python/_hug_dev/_tui_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9204,7 +9204,7 @@
     "description": "Use the chosen column order in the sales preview, opt-in CSV export and replayed Python. Preserve existing output on conflict and keep replay free of file writes.",
     "source": [
       "examples/data_explorer/explorer.py",
-      "python/hug/_table_proof.py"
+      "python/_hug_dev/_table_proof.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9237,9 +9237,9 @@
     "category": "normative",
     "description": "Limit retained input hints to supported concrete types. Withhold ambiguous hints and require separate approval even when the form identifies compatible types.",
     "source": [
-      "python/hug/_object_suggestions.py",
-      "python/hug/_object_description.py",
-      "python/hug/_objects.py"
+      "python/_hug_dev/_object_suggestions.py",
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9256,9 +9256,9 @@
     "category": "draft",
     "description": "Warn about a mismatched retained type before approval. Preserve the reference, hide its token in review and remove the warning for a compatible type without calling Python.",
     "source": [
-      "python/hug/_tui_objects.py",
-      "python/hug/_object_description.py",
-      "python/hug/_object_suggestions.py"
+      "python/_hug_dev/_tui_objects.py",
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_object_suggestions.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9274,7 +9274,7 @@
     "category": "normative",
     "description": "Preserve a draft reference ID through navigation and refresh. Drop the cached label without an extra lookup and never reuse it for another ID.",
     "source": [
-      "python/hug/tui.py"
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9293,7 +9293,7 @@
     "description": "Resolve activity links when a second client records a new activity during timer or timeline refresh. Aggregate a repeated activity across event pages.",
     "source": [
       "examples/household_clock/app.py",
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9312,7 +9312,7 @@
     "description": "Keep event IDs, revisions and recorded units through an activity rename and reuse of its old name. Finish an older timer after reopening and reject stale corrections.",
     "source": [
       "examples/household_clock/app.py",
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9329,7 +9329,7 @@
     "description": "Reject an update that would link a saved event to a missing activity and preserve the prior snapshot.",
     "source": [
       "examples/household_clock/app.py",
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9345,8 +9345,8 @@
     "category": "draft",
     "description": "Reject a runtime linked to the sender interpreter. After relocation, stop before invoking the client when a required bundled Python library disappears.",
     "source": [
-      "python/hug/_portable.py",
-      "python/hug/_bundle.py"
+      "python/_hug_dev/_portable.py",
+      "python/_hug_dev/_bundle.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9363,9 +9363,9 @@
     "category": "normative",
     "description": "Expose a nested module only after opening its parent. Exclude private children, reject unrelated modules and leave the package unimported.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_explorer.py",
-      "python/hug/_tui_explorer.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_tui_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9398,8 +9398,8 @@
     "category": "normative",
     "description": "Keep the public export, defining module, original name and parameter kinds visible without importing. Detect changed definitions and same-timestamp changes to a re-exported stub.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_stubs.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_stubs.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9416,10 +9416,10 @@
     "category": "normative",
     "description": "Require fresh review when a nonexported dependency changes and reject a replaced class alias before construction.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_installed_call.py",
-      "python/hug/_explorer.py",
-      "python/hug/_library.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_installed_call.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_library.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9436,10 +9436,10 @@
     "category": "normative",
     "description": "Keep a positional-only alias input and the hidden Python default. Reject a stale overload that would bind a private slot and detect reordered public positions even for equal values.",
     "source": [
-      "python/hug/_installed.py",
-      "python/hug/_installed_call.py",
-      "python/hug/_explorer.py",
-      "python/hug/_library.py"
+      "python/_hug_dev/_installed.py",
+      "python/_hug_dev/_installed_call.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_library.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9523,9 +9523,9 @@
     "category": "normative",
     "description": "Preview a generated method wrapper without importing its library. Identify descriptor and string conversion effects in source and perform them only on invocation.",
     "source": [
-      "python/hug/_adapt.py",
-      "python/hug/_explorer.py",
-      "python/hug/_installed.py"
+      "python/_hug_dev/_adapt.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_installed.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9541,10 +9541,10 @@
     "category": "normative",
     "description": "Limit field conversion to a single public name. Reject sensitive fields and competing conversions before writing. Run date and URL wrappers with explicitly chosen fields.",
     "source": [
-      "python/hug/_adapt.py",
-      "python/hug/_explorer.py",
-      "python/hug/_explorer_call.py",
-      "python/hug/_signatures.py"
+      "python/_hug_dev/_adapt.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_signatures.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9561,7 +9561,7 @@
     "category": "example",
     "description": "Keep opaque values and hidden records out of detailed previews without invoking custom lookup, conversion or iteration hooks. Withhold a declared field replaced by a descriptor.",
     "source": [
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9578,8 +9578,8 @@
     "category": "example",
     "description": "Omit private and sensitive values from nested mappings, named tuples and declared records. Mark the resulting local preview incomplete.",
     "source": [
-      "python/hug/_explorer_call.py",
-      "python/hug/_signatures.py"
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_signatures.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9596,7 +9596,7 @@
     "category": "normative",
     "description": "Scope remembered terminal approval to the callable, origin and revision. Require another review after any change or explicit revocation.",
     "source": [
-      "python/hug/_tui_explorer.py"
+      "python/_hug_dev/_tui_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9612,7 +9612,7 @@
     "category": "normative",
     "description": "After saving, clear only the designated field and retry a failed refresh without repeating the write. Preserve draft text on cancelled confirmation or validation failure.",
     "source": [
-      "python/hug/tui.py"
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9629,8 +9629,8 @@
     "category": "draft",
     "description": "Report expiry after worker loss and retain completed source for explicit recovery. Discard that source on Stop.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9647,8 +9647,8 @@
     "category": "draft",
     "description": "After timeout, withhold full source and offer completed steps on request without restarting the worker. Reject a stale save digest and replay the reviewed file in isolated Python.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9664,7 +9664,7 @@
     "category": "draft",
     "description": "Clear terminal bindings, grants, result and pending method on an expired reply without repeating the request.",
     "source": [
-      "python/hug/_tui_objects.py"
+      "python/_hug_dev/_tui_objects.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9696,8 +9696,8 @@
     "category": "draft",
     "description": "Explain how to export and reset at operation and source limits. Preserve history after release and allow new calls after reset.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9714,11 +9714,11 @@
     "category": "draft",
     "description": "Reject stale list.append reviews after adding, editing or removing a builtins stub. Invalidate prior session approval even when the original declaration returns.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_object_description.py",
-      "python/hug/_stdlib.py",
-      "python/hug/_stubs.py",
-      "python/hug/_typeshed/builtins.pyi"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_object_description.py",
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stubs.py",
+      "python/_hug_dev/_typeshed/builtins.pyi"
     ],
     "suite": "installed",
     "tests": [
@@ -9734,9 +9734,9 @@
     "category": "draft",
     "description": "Keep a failed leap-day replacement in history, require fresh approval and replay only the successful replacement in the script and function. Include corrected scalar operations in source.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workflow_function.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9753,8 +9753,8 @@
     "category": "draft",
     "description": "Withhold complete source after a partial update even if a later date correction succeeds. Block full export when failed calls involve mutable inputs, callbacks or uncertain effects.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_object_description.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_object_description.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9777,10 +9777,10 @@
     "category": "draft",
     "description": "Require explicit selection of earlier steps before preview and save after a failed update or a replay stop. Explain omissions, replay the selected steps and reject stale revisions. Preserve the full script across a guarded function save.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_workflow_function.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9797,8 +9797,8 @@
     "category": "draft",
     "description": "Cancel a shorter function without writing files. Require confirmation before omitting a guarded read and later steps. Label the return choices, show the omitted count and keep the full script available.",
     "source": [
-      "python/hug/_tui_objects.py",
-      "python/hug/_workflow_function.py"
+      "python/_hug_dev/_tui_objects.py",
+      "python/_hug_dev/_workflow_function.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9834,8 +9834,8 @@
     "description": "Reject a long default, save with a required document and correct blank, malformed and wrong-shape submissions on the same form. Check Python call counts through replacement.",
     "source": [
       "flutter/runtime.py",
-      "python/hug/_workflow_function.py",
-      "python/hug/_workspace.py",
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_workspace.py",
       "flutter/lib/application.dart"
     ],
     "suite": "flutter",
@@ -9871,10 +9871,10 @@
     "category": "draft",
     "description": "Save named inputs without recorded defaults. Reject a changed choice at save time and run the file in isolated Python with replacement values.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_workflow_function.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9909,10 +9909,10 @@
     "category": "draft",
     "description": "Summarize long text in the input list, explain when defaults are unavailable and replace only named occurrences in Python. Enforce input limits for escaped text.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_workflow_function.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9930,16 +9930,16 @@
     "category": "draft",
     "description": "Save a pandas workflow without the original document and check the text result for a second document on seven adapters.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_workflow_function.py",
-      "python/hug/_adapt.py",
-      "python/hug/_fixture_sessions.py",
-      "python/hug/_fixtures.py",
-      "python/hug/_fixture_examples.py",
-      "python/hug/_example_suite.py",
-      "python/hug/_fixture_mcp.py",
-      "python/hug/_mcp.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_adapt.py",
+      "python/_hug_dev/_fixture_sessions.py",
+      "python/_hug_dev/_fixtures.py",
+      "python/_hug_dev/_fixture_examples.py",
+      "python/_hug_dev/_example_suite.py",
+      "python/_hug_dev/_fixture_mcp.py",
+      "python/_hug_dev/_mcp.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9955,9 +9955,9 @@
     "category": "draft",
     "description": "Generate explicit finite float and exact integer returns. Reject nonfinite floats, fractional integer inputs, booleans, strings and complex values.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_workflow_function.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_workflow_function.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9975,9 +9975,9 @@
     "category": "draft",
     "description": "Preserve a raw NumPy mean by identity and convert selected mean and sum results to Python float and int. Reject NumPy booleans, complex values and arrays for both conversions.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_workflow_function.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_workflow_function.py"
     ],
     "suite": "installed",
     "tests": [
@@ -9993,11 +9993,11 @@
     "category": "draft",
     "description": "Run a saved async workflow with an edited input. Inside an active loop, decline before calling asyncio.sleep and show how to run the function in a thread.",
     "source": [
-      "python/hug/_objects.py",
-      "python/hug/_workspace.py",
-      "python/hug/_workflow_function.py",
-      "python/hug/_adapt.py",
-      "python/hug/_flutter_adapt.py"
+      "python/_hug_dev/_objects.py",
+      "python/_hug_dev/_workspace.py",
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_adapt.py",
+      "python/_hug_dev/_flutter_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10014,7 +10014,7 @@
     "category": "example",
     "description": "Keep the draft and complete Clear and Apply shortcuts across resize. Support clearing and applying at 30 columns and show Sign in without revealing masked input.",
     "source": [
-      "python/hug/tui.py"
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10048,12 +10048,12 @@
     "category": "example",
     "description": "Use declared field order and integer controls for difflib.Match. Reject a missing field and decline constructor inference for defaulted, shadowed or non-bundled declarations.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer.py",
-      "python/hug/_explorer_call.py",
-      "python/hug/_typeshed/difflib.pyi"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_typeshed/difflib.pyi"
     ],
     "suite": "installed",
     "tests": [
@@ -10070,14 +10070,14 @@
     "category": "example",
     "description": "Convert token positions, decimal digits and argument defaults to tuples. Preserve nullable argument fields and report malformed inputs by field.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stdlib_inputs.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer.py",
-      "python/hug/_explorer_call.py",
-      "python/hug/_typeshed/tokenize.pyi",
-      "python/hug/_typeshed/decimal.pyi",
-      "python/hug/_typeshed/inspect.pyi"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stdlib_inputs.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_typeshed/tokenize.pyi",
+      "python/_hug_dev/_typeshed/decimal.pyi",
+      "python/_hug_dev/_typeshed/inspect.pyi"
     ],
     "suite": "installed",
     "tests": [
@@ -10095,10 +10095,10 @@
     "category": "example",
     "description": "Show the inspect.Attribute signature but refuse execution before calling the worker. Keep inspect.getargvalues and tokenize.open outside the permitted set.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_explorer.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_typeshed/inspect.pyi"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_explorer.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_typeshed/inspect.pyi"
     ],
     "suite": "installed",
     "tests": [
@@ -10114,10 +10114,10 @@
     "category": "example",
     "description": "Match selected built-in method descriptions to the full catalog. Exclude a missing method and str.maketrans from instance method selection.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_stubs.py",
-      "python/hug/_type_evidence.py",
-      "python/hug/_typeshed/builtins.pyi"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_stubs.py",
+      "python/_hug_dev/_type_evidence.py",
+      "python/_hug_dev/_typeshed/builtins.pyi"
     ],
     "suite": "installed",
     "tests": [
@@ -10133,10 +10133,10 @@
     "category": "normative",
     "description": "List string enum values in CLI help, reject a member name used in place of its value before dispatch and pass the selected member to Python.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/lib.rs",
       "crates/hug-core/src/lib.rs",
-      "python/hug/_enums.py"
+      "python/_hug_dev/_enums.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10153,7 +10153,7 @@
     "category": "normative",
     "description": "Bind local ISO values to date, time and datetime objects without adding a time zone. Report invalid fields before calling the handler.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/lib.rs",
       "crates/hug-core/src/lib.rs",
       "crates/hug-core/src/temporal.rs"
@@ -10189,7 +10189,7 @@
     "category": "normative",
     "description": "Preserve order, duplicates and empty strings in repeated text options. Reject a missing list, excess items and repeated scalar options before dispatch.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/lib.rs",
       "crates/hug-core/src/lib.rs"
     ],
@@ -10208,7 +10208,7 @@
     "category": "normative",
     "description": "Require a value or explicit null for required nullable arguments. Reject conflicting options before dispatch and distinguish omitted defaults, null, false, zero and empty text.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/lib.rs",
       "crates/hug-core/src/lib.rs"
     ],
@@ -10226,7 +10226,7 @@
     "category": "normative",
     "description": "Identify a generated null flag that conflicts with another parameter. Keep a generated negative flag usable alongside a positional-only parameter with a similar name.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/lib.rs",
       "crates/hug-core/src/lib.rs"
     ],
@@ -10245,10 +10245,10 @@
     "category": "normative",
     "description": "Report dotted paths for invalid nested options before constructing the child record. Bind a valid record with repeated tags, a date, an enum and zero discount.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/lib.rs",
       "crates/hug-core/src/lib.rs",
-      "python/hug/_records.py"
+      "python/_hug_dev/_records.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10264,10 +10264,10 @@
     "category": "normative",
     "description": "Expose nested public input paths during runtime inspection without constructing the child or exposing private and non-init fields.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/lib.rs",
       "crates/hug-core/src/lib.rs",
-      "python/hug/_records.py"
+      "python/_hug_dev/_records.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10283,10 +10283,10 @@
     "category": "normative",
     "description": "Refuse arbitrary input factories and nested factories with missing defaults during CLI help. Report the field path without running the marker factory or handler.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/lib.rs",
       "crates/hug-core/src/lib.rs",
-      "python/hug/_records.py"
+      "python/_hug_dev/_records.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10302,10 +10302,10 @@
     "category": "normative",
     "description": "Defer child construction through planning and invalid submission, then supply fresh nested records and lists on each successful submission.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/lib.rs",
       "crates/hug-core/src/lib.rs",
-      "python/hug/_records.py",
+      "python/_hug_dev/_records.py",
       "crates/hug-python/src/desktop.rs"
     ],
     "suite": "installed",
@@ -10322,10 +10322,10 @@
     "category": "normative",
     "description": "Limit total expansion when several dataclass fields repeatedly reuse the same nested type.",
     "source": [
-      "python/hug/_worker.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/lib.rs",
       "crates/hug-core/src/lib.rs",
-      "python/hug/_records.py"
+      "python/_hug_dev/_records.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10426,8 +10426,8 @@
     "category": "normative",
     "description": "Reject missing or non-composed destinations, duplicate paths, indistinguishable labels and low-contrast accents during runtime inspection.",
     "source": [
-      "python/hug/_worker.py",
-      "python/hug/_registry.py",
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_registry.py",
       "crates/hug-python/src/lib.rs",
       "crates/hug-render/src/site.rs"
     ],
@@ -10462,7 +10462,7 @@
     "category": "normative",
     "description": "Preserve all wide characters when wrapping a review message in a narrow terminal dialog.",
     "source": [
-      "python/hug/tui.py"
+      "python/_hug_dev/tui.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10599,7 +10599,7 @@
     "description": "Run exactly one selected decorator, doctest or companion assertion. Refuse ambiguous, input-only and stale selections before import.",
     "source": [
       "crates/hug-cli/src/test_example.rs",
-      "python/hug/_test_example.py",
+      "python/_hug_dev/_test_example.py",
       "crates/hug-source/src/catalog.rs",
       "crates/hug-source/src/examples.rs"
     ],
@@ -10619,8 +10619,8 @@
     "description": "Replay positional doctest inputs in signature order, preserve omitted defaults and fail a changed answer. Refuse a missing runtime default before another call.",
     "source": [
       "crates/hug-cli/src/test_example.rs",
-      "python/hug/_test_example.py",
-      "python/hug/_fixtures.py",
+      "python/_hug_dev/_test_example.py",
+      "python/_hug_dev/_fixtures.py",
       "crates/hug-source/src/examples.rs"
     ],
     "suite": "installed",
@@ -10638,7 +10638,7 @@
     "description": "Keep a failed import or early process exit from passing a selected assertion, even if the module prints PASS.",
     "source": [
       "crates/hug-cli/src/test_example.rs",
-      "python/hug/_test_example.py"
+      "python/_hug_dev/_test_example.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10654,8 +10654,8 @@
     "category": "normative",
     "description": "Refuse to overwrite a fixture changed by the handler during an explicitly requested observation.",
     "source": [
-      "python/hug/_save_example.py",
-      "python/hug/_example_suite.py"
+      "python/_hug_dev/_save_example.py",
+      "python/_hug_dev/_example_suite.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10671,7 +10671,7 @@
     "category": "normative",
     "description": "Cancel a scalar example save if the source changed or a companion appeared during trusted observation. Preserve the intervening contents.",
     "source": [
-      "python/hug/_save_example.py"
+      "python/_hug_dev/_save_example.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10721,10 +10721,10 @@
     "description": "Refuse stub-dependent examples before import when a matching or uncertain override prevents unambiguous binding. Keep unrelated overrides from changing adjacent evidence, plan and replay agreement or direct Python literals.",
     "source": [
       "crates/hug-source/src/parse/adjacent.rs",
-      "python/hug/_stubs.py",
-      "python/hug/_fixtures.py",
-      "python/hug/_example_suite.py",
-      "python/hug/_fixture_examples.py"
+      "python/_hug_dev/_stubs.py",
+      "python/_hug_dev/_fixtures.py",
+      "python/_hug_dev/_example_suite.py",
+      "python/_hug_dev/_fixture_examples.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10745,8 +10745,8 @@
     "source": [
       "crates/hug-cli/src/test_example.rs",
       "crates/hug-source/src/parse/adjacent.rs",
-      "python/hug/_test_example.py",
-      "python/hug/_fixtures.py"
+      "python/_hug_dev/_test_example.py",
+      "python/_hug_dev/_fixtures.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10767,7 +10767,7 @@
     "category": "normative",
     "description": "Mark the entire local preview incomplete and explain key type loss even when converting a single non-string key to text. Preserve string labels, keep the first colliding value and omit private and oversized keys.",
     "source": [
-      "python/hug/_explorer_call.py"
+      "python/_hug_dev/_explorer_call.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10802,9 +10802,9 @@
     "category": "normative",
     "description": "Describe inherited hostname and port types on text and byte URL results without permitting a property read. Exclude credentials and disregard shadowed or incompatible mixin evidence.",
     "source": [
-      "python/hug/_stdlib.py",
-      "python/hug/_eligibility.py",
-      "python/hug/_explorer.py"
+      "python/_hug_dev/_stdlib.py",
+      "python/_hug_dev/_eligibility.py",
+      "python/_hug_dev/_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10821,8 +10821,8 @@
     "category": "normative",
     "description": "Explain the JSON type required for a replacement default using the scalar fallback or control. Reject incompatible defaults and preserve an explicit text color alongside a saved integer fallback.",
     "source": [
-      "python/hug/_flutter_adapt.py",
-      "python/hug/_adapt.py"
+      "python/_hug_dev/_flutter_adapt.py",
+      "python/_hug_dev/_adapt.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10894,11 +10894,11 @@
     "category": "normative",
     "description": "Limit the restart cue to top-level iterator cutoffs. Copy current inputs to a fresh draft, cancel a take and read consecutive pages across inspection without losing items.",
     "source": [
-      "python/hug/_explorer_call.py",
-      "python/hug/_tui_explorer.py",
-      "python/hug/_tui_objects.py",
-      "python/hug/_presentation_objects.py",
-      "python/hug/_workspace.py"
+      "python/_hug_dev/_explorer_call.py",
+      "python/_hug_dev/_tui_explorer.py",
+      "python/_hug_dev/_tui_objects.py",
+      "python/_hug_dev/_presentation_objects.py",
+      "python/_hug_dev/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
@@ -10954,9 +10954,9 @@
     "description": "Follow catalog, recent and timer continuations to the last page with the installed CLI. Filter the timeline and identify invalid cursor and limit fields. Reject malformed paging inputs in all four Python readers without masking a store error.",
     "source": [
       "examples/household_clock/app.py",
-      "python/hug/store.py",
-      "python/hug/_components.py",
-      "python/hug/_worker.py",
+      "python/_hug_dev/store.py",
+      "python/_hug_dev/_components.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-cli/src/main.rs"
     ],
     "suite": "installed",
@@ -11009,8 +11009,8 @@
     "category": "guidance",
     "description": "Explain DataFrame index loss and reset_index() in target help without creating files. Show the warning before the terminal guide asks for a result choice.",
     "source": [
-      "python/hug/_adapt.py",
-      "python/hug/_adapt_guide.py",
+      "python/_hug_dev/_adapt.py",
+      "python/_hug_dev/_adapt_guide.py",
       "crates/hug-cli/src/main.rs"
     ],
     "suite": "installed",
@@ -11028,8 +11028,8 @@
     "category": "example",
     "description": "Warn in generated Python that record and column conversions omit a named DataFrame index. Check both outputs before and after an explicit reset_index() edit and preserve the index in the raw result.",
     "source": [
-      "python/hug/_adapt.py",
-      "python/hug/_adapt_guide.py"
+      "python/_hug_dev/_adapt.py",
+      "python/_hug_dev/_adapt_guide.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11157,8 +11157,8 @@
     "description": "Show the blank-document correction and focus the input while keeping the uncertain outcome visible. Clear the field hint on the next nonempty submission and reuse the same controller.",
     "source": [
       "flutter/runtime.py",
-      "python/hug/_workflow_function.py",
-      "python/hug/_workspace.py",
+      "python/_hug_dev/_workflow_function.py",
+      "python/_hug_dev/_workspace.py",
       "flutter/lib/application.dart",
       "flutter/lib/controls.dart"
     ],
@@ -11208,9 +11208,9 @@
     "category": "normative",
     "description": "Shared request dependencies retain separate application and invocation lifetimes.",
     "source": [
-      "python/hug/_providers.py",
-      "python/hug/_lifespan.py",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_providers.py",
+      "python/_hug_dev/_lifespan.py",
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11227,7 +11227,7 @@
     "category": "normative",
     "description": "Command defaults stay local when a resource is included in two applications.",
     "source": [
-      "python/hug/_registry.py"
+      "python/_hug_dev/_registry.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11259,7 +11259,7 @@
     "category": "normative",
     "description": "Nested commands preserve validation, defaults, repeated inputs and the option terminator.",
     "source": [
-      "python/hug/_commands.py",
+      "python/_hug_dev/_commands.py",
       "crates/hug-python/src/lib.rs"
     ],
     "suite": "installed",
@@ -11294,8 +11294,8 @@
     "category": "normative",
     "description": "Transport metadata preserves the selected result contract on creation and replacement.",
     "source": [
-      "python/hug/_response.py",
-      "python/hug/_projection.py",
+      "python/_hug_dev/_response.py",
+      "python/_hug_dev/_projection.py",
       "crates/hug-python/src/web/response.rs"
     ],
     "suite": "installed",
@@ -11313,7 +11313,7 @@
     "category": "normative",
     "description": "A conflicting nested alias fails before publishing any of its group.",
     "source": [
-      "python/hug/_registry.py"
+      "python/_hug_dev/_registry.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11329,7 +11329,7 @@
     "category": "normative",
     "description": "Runtime diffs flag a change in input source, response status or command alias.",
     "source": [
-      "python/hug/_snapshot.py",
+      "python/_hug_dev/_snapshot.py",
       "crates/hug-cli/src/diff/runtime.rs"
     ],
     "suite": "installed",
@@ -11346,8 +11346,8 @@
     "category": "normative",
     "description": "The in-process client and listener agree on success, denial, correction and errors.",
     "source": [
-      "python/hug/_client.py",
-      "python/hug/_worker.py",
+      "python/_hug_dev/_client.py",
+      "python/_hug_dev/_worker.py",
       "examples/inventory/inventory/items.py",
       "crates/hug-python/src/web/fixture.rs"
     ],
@@ -11365,8 +11365,8 @@
     "category": "normative",
     "description": "Unmounted handlers are unavailable for implicit serving.",
     "source": [
-      "python/hug/_registry.py",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_registry.py",
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11382,8 +11382,8 @@
     "category": "normative",
     "description": "Keyboard submission is deliberate. Preview does not invoke the handler.",
     "source": [
-      "python/hug/_api_docs.py",
-      "python/hug/_openapi.py",
+      "python/_hug_dev/_api_docs.py",
+      "python/_hug_dev/_openapi.py",
       "crates/hug-python/src/web/docs.rs"
     ],
     "suite": "browser",
@@ -11400,8 +11400,8 @@
     "category": "normative",
     "description": "Overridden actors stay local to one test client.",
     "source": [
-      "python/hug/_client.py",
-      "python/hug/_providers.py",
+      "python/_hug_dev/_client.py",
+      "python/_hug_dev/_providers.py",
       "examples/inventory/inventory/items.py"
     ],
     "suite": "installed",
@@ -11420,7 +11420,7 @@
     "source": [
       "crates/hug-core/src/route.rs",
       "crates/hug-python/src/web.rs",
-      "python/hug/_registry.py"
+      "python/_hug_dev/_registry.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11440,10 +11440,10 @@
       "crates/hug-core/src/lib.rs",
       "crates/hug-python/src/lib.rs",
       "crates/hug-python/src/api.rs",
-      "python/hug/_worker.py",
-      "python/hug/_openapi.py",
-      "python/hug/_contracts.py",
-      "python/hug/use.py"
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_openapi.py",
+      "python/_hug_dev/_contracts.py",
+      "python/_hug_dev/use.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11465,9 +11465,9 @@
     "category": "normative",
     "description": "Group resources enter once and exit in both composed and module clients.",
     "source": [
-      "python/hug/_lifespan.py",
-      "python/hug/_registry.py",
-      "python/hug/_client.py"
+      "python/_hug_dev/_lifespan.py",
+      "python/_hug_dev/_registry.py",
+      "python/_hug_dev/_client.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11483,12 +11483,12 @@
     "category": "normative",
     "description": "Whole-body and named models share validation and projection.",
     "source": [
-      "python/hug/_models.py",
-      "python/hug/_schema.py",
-      "python/hug/_signatures.py",
-      "python/hug/_registry.py",
-      "python/hug/_marshmallow.py",
-      "python/hug/_worker.py",
+      "python/_hug_dev/_models.py",
+      "python/_hug_dev/_schema.py",
+      "python/_hug_dev/_signatures.py",
+      "python/_hug_dev/_registry.py",
+      "python/_hug_dev/_marshmallow.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/web.rs"
     ],
     "suite": "installed",
@@ -11514,8 +11514,8 @@
     "category": "normative",
     "description": "Root and leaf validation precede callbacks. Paths remain typed in mounted dispatch.",
     "source": [
-      "python/hug/_commands.py",
-      "python/hug/_worker.py",
+      "python/_hug_dev/_commands.py",
+      "python/_hug_dev/_worker.py",
       "crates/hug-python/src/lib.rs"
     ],
     "suite": "installed",
@@ -11538,8 +11538,8 @@
     "description": "Mounted resources reload after a sibling edit. Source inspection leaves imports inert.",
     "source": [
       "crates/hug-source/src/parse/checks/groups.rs",
-      "python/hug/_registry.py",
-      "python/hug/_checks.py"
+      "python/_hug_dev/_registry.py",
+      "python/_hug_dev/_checks.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11559,11 +11559,11 @@
     "source": [
       "crates/hug-python/src/web.rs",
       "crates/hug-python/src/web/paths.rs",
-      "python/hug/_client.py",
-      "python/hug/_compat.py",
-      "python/hug/_registry.py",
-      "python/hug/input_format.py",
-      "python/hug/asgi.py"
+      "python/_hug_dev/_client.py",
+      "python/_hug_dev/_compat.py",
+      "python/_hug_dev/_registry.py",
+      "python/_hug_dev/input_format.py",
+      "python/_hug_dev/asgi.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11595,8 +11595,8 @@
     "category": "normative",
     "description": "Optional post-response callbacks respect capacity, projection, failure and shutdown.",
     "source": [
-      "python/hug/_response.py",
-      "python/hug/_async.py",
+      "python/_hug_dev/_response.py",
+      "python/_hug_dev/_async.py",
       "crates/hug-python/src/web/response.rs"
     ],
     "suite": "installed",
@@ -11615,7 +11615,7 @@
     "category": "normative",
     "description": "Native loopback sockets require explicit selection, authorization and bounded sessions.",
     "source": [
-      "python/hug/websockets.py",
+      "python/_hug_dev/websockets.py",
       "crates/hug-python/src/web/websocket.rs"
     ],
     "suite": "installed",
@@ -11635,8 +11635,8 @@
     "category": "normative",
     "description": "An alternate response cannot widen a selected public field set.",
     "source": [
-      "python/hug/_response.py",
-      "python/hug/_openapi.py"
+      "python/_hug_dev/_response.py",
+      "python/_hug_dev/_openapi.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11653,7 +11653,7 @@
     "category": "normative",
     "description": "A command must explicitly bind matching HTTP provider parameters, including private defaults.",
     "source": [
-      "python/hug/_registry.py"
+      "python/_hug_dev/_registry.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11673,8 +11673,8 @@
     "category": "normative",
     "description": "Report the local declaration for grouped diagnostics without disclosing external source paths.",
     "source": [
-      "python/hug/_checks.py",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_checks.py",
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11691,10 +11691,10 @@
     "category": "normative",
     "description": "A shared command projects the declared body and reports HTTP errors without exposing transport metadata.",
     "source": [
-      "python/hug/_registry.py",
-      "python/hug/_worker.py",
-      "python/hug/_response.py",
-      "python/hug/_commands.py"
+      "python/_hug_dev/_registry.py",
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_response.py",
+      "python/_hug_dev/_commands.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11712,7 +11712,7 @@
     "category": "normative",
     "description": "Reject a changed amount or reused approval and preserve an unmatched intent after a process exit.",
     "source": [
-      "python/hug/_effects.py",
+      "python/_hug_dev/_effects.py",
       "examples/managed_effects/app.py"
     ],
     "suite": "installed",
@@ -11730,9 +11730,9 @@
     "category": "normative",
     "description": "Substitute typed leaves across adapters, retain ordinary calls and reject private overrides before lookup.",
     "source": [
-      "python/hug/_composition.py",
-      "python/hug/_worker.py",
-      "python/hug/_surfaces.py",
+      "python/_hug_dev/_composition.py",
+      "python/_hug_dev/_worker.py",
+      "python/_hug_dev/_surfaces.py",
       "crates/hug-source/src/parse/composition.rs",
       "crates/hug-source/src/parse/checks.rs",
       "crates/hug-render/src/preview.rs",
@@ -11760,8 +11760,8 @@
     "category": "normative",
     "description": "Compose a public document while preserving the ordinary function and rejecting incompatible versions.",
     "source": [
-      "python/hug/surface/__init__.py",
-      "python/hug/surface/extensions.py"
+      "python/_hug_dev/surface/__init__.py",
+      "python/_hug_dev/surface/extensions.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11777,8 +11777,8 @@
     "category": "normative",
     "description": "Deny undeclared host capabilities and require exact input types.",
     "source": [
-      "python/hug/surface/__init__.py",
-      "python/hug/surface/extensions.py"
+      "python/_hug_dev/surface/__init__.py",
+      "python/_hug_dev/surface/extensions.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11794,7 +11794,7 @@
     "category": "normative",
     "description": "Review local guidance before updating managed files.",
     "source": [
-      "python/hug/_authoring.py"
+      "python/_hug_dev/_authoring.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11810,7 +11810,7 @@
     "category": "normative",
     "description": "Keep protocol providers private for the request lifetime.",
     "source": [
-      "python/hug/extensions.py"
+      "python/_hug_dev/extensions.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11826,7 +11826,7 @@
     "category": "normative",
     "description": "Check extension API overlap without loading providers.",
     "source": [
-      "python/hug/extensions.py"
+      "python/_hug_dev/extensions.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11858,8 +11858,8 @@
     "category": "normative",
     "description": "Recheck access on HTTP requests, including denial after listing, before entering the handler.",
     "source": [
-      "python/hug/mcp_http.py",
-      "python/hug/_mcp.py"
+      "python/_hug_dev/mcp_http.py",
+      "python/_hug_dev/_mcp.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11878,8 +11878,8 @@
     "category": "normative",
     "description": "Compare file selection, explicit aliases and ordinary Python calls without promoting hidden callbacks.",
     "source": [
-      "python/hug/_surfaces.py",
-      "python/hug/_registry.py"
+      "python/_hug_dev/_surfaces.py",
+      "python/_hug_dev/_registry.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11897,8 +11897,8 @@
     "category": "normative",
     "description": "Bind only the chosen form placement and preserve independent focus and item identity.",
     "source": [
-      "python/hug/_components.py",
-      "python/hug/_pages.py"
+      "python/_hug_dev/_components.py",
+      "python/_hug_dev/_pages.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11915,8 +11915,8 @@
     "category": "normative",
     "description": "Recheck the actor before validation and prevent access guidance from replaying a write.",
     "source": [
-      "python/hug/_providers.py",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_providers.py",
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11933,8 +11933,8 @@
     "category": "normative",
     "description": "Apply site rules only to declared sites and refuse unsafe styles privately.",
     "source": [
-      "python/hug/_pages.py",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_pages.py",
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11951,8 +11951,8 @@
     "category": "normative",
     "description": "Bind an immutable resource with fresh identity and prevent ambiguous partials.",
     "source": [
-      "python/hug/_pages.py",
-      "python/hug/_components.py"
+      "python/_hug_dev/_pages.py",
+      "python/_hug_dev/_components.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11969,10 +11969,10 @@
     "category": "normative",
     "description": "Distinguish Busy from failures. Check CLI status, HTTP refusal, draft preservation and access to readers after a write.",
     "source": [
-      "python/hug/_pages.py",
-      "python/hug/_components.py",
-      "python/hug/_errors.py",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_pages.py",
+      "python/_hug_dev/_components.py",
+      "python/_hug_dev/_errors.py",
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -11992,7 +11992,7 @@
     "category": "normative",
     "description": "Append, reopen and page snapshots without repeating failed commits.",
     "source": [
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -12009,7 +12009,7 @@
     "category": "normative",
     "description": "Check concurrent writes, corruption privacy and ignored inserts in the SQLite adapter.",
     "source": [
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -12077,7 +12077,7 @@
     "category": "normative",
     "description": "Check concurrent uniqueness and migration preserving existing data.",
     "source": [
-      "python/hug/store.py"
+      "python/_hug_dev/store.py"
     ],
     "suite": "installed",
     "tests": [
@@ -12094,8 +12094,8 @@
     "category": "normative",
     "description": "Reject cyclic or invalid loader graphs and provider spoofing. Preserve cleanup after async validation.",
     "source": [
-      "python/hug/_composition.py",
-      "python/hug/_worker.py"
+      "python/_hug_dev/_composition.py",
+      "python/_hug_dev/_worker.py"
     ],
     "suite": "installed",
     "tests": [
@@ -12113,8 +12113,8 @@
     "category": "normative",
     "description": "Review loaders without import and reject drift before calling.",
     "source": [
-      "python/hug/_composition.py",
-      "python/hug/_surfaces.py"
+      "python/_hug_dev/_composition.py",
+      "python/_hug_dev/_surfaces.py"
     ],
     "suite": "installed",
     "tests": [
@@ -12132,8 +12132,8 @@
     "category": "normative",
     "description": "Refuse transport conflicts and describe incompatible distributions without importing hooks.",
     "source": [
-      "python/hug/extensions.py",
-      "python/hug/_extension_cli.py"
+      "python/_hug_dev/extensions.py",
+      "python/_hug_dev/_extension_cli.py"
     ],
     "suite": "installed",
     "tests": [
@@ -12151,8 +12151,8 @@
     "category": "normative",
     "description": "Use metadata for completion and omit runtime values from static type aliases.",
     "source": [
-      "python/hug/extensions.py",
-      "python/hug/_extension_cli.py"
+      "python/_hug_dev/extensions.py",
+      "python/_hug_dev/_extension_cli.py"
     ],
     "suite": "installed",
     "tests": [

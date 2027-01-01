@@ -18,7 +18,7 @@ def list_users(
     return [name for name, state in team.items() if status in ("all", state)]
 
 
-app = hug.Group(title="Inventory")
+app = hug.Group(title="Inventory", version="0.1.0")
 app.include(items)
 app.include(users)
 main = app.main

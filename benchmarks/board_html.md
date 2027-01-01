@@ -66,7 +66,7 @@ are specific to this comparison. Running the command with no options
 checks both implementations without a browser or measurements.
 
 ```sh
-python -m pip install --only-binary=:all: -r benchmarks/html-requirements.txt wheelhouse/hug-*.whl
+python -m pip install --only-binary=:all: -r benchmarks/html-requirements.txt wheelhouse/hug*.whl
 python -m playwright install --only-shell chromium
 python -IB benchmarks/board_html.py
 HUG_TEST_HTML_BENCHMARK=1 python -IB -m unittest discover -s tests -p test_board_html.py

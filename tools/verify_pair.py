@@ -17,9 +17,8 @@ from urllib.parse import urlsplit
 from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-clean_environment = runpy.run_path(str(ROOT / "tools/check_wheel.py"))[
-    "clean_environment"
-]
+WHEEL = runpy.run_path(str(ROOT / "tools/check_wheel.py"))
+clean_environment, companions = WHEEL["clean_environment"], WHEEL["companions"]
 server_process = runpy.run_path(str(ROOT / "tests/test_runtime.py"))["server_process"]
 NAME = "calculate_shipping"
 
@@ -107,8 +106,13 @@ def launch(command, project, env):
 def verify(core, studio, *, flutter=None):
     if flutter and sys.platform != "linux":
         raise ValueError("Use a dedicated Linux Flutter installation.")
-    paths = [core, studio]
-    names = ["hug", "hug_studio"]
+    # A toolkit wheel brings the pure wheels of the same build from its folder.
+    pure = companions(core)
+    paths = [core, *pure, studio]
+    names = (
+        ["hug_dev", *(path.name.split("-")[0] for path in pure)] if pure else ["hug"]
+    )
+    names.append("hug_studio")
     if flutter:
         paths.append(flutter)
         names.append("hug_flutter")
@@ -152,7 +156,8 @@ def verify(core, studio, *, flutter=None):
             "--python",
             python,
         )
-        extra = "[studio]"
+        # Ask for the extra where it is declared.
+        owner, others = (pure[0], [core, pure[1]]) if pure else (core, [])
         run(
             *pip,
             "install",
@@ -160,9 +165,8 @@ def verify(core, studio, *, flutter=None):
             "install.json",
             "--no-index",
             "--only-binary=:all:",
-            f"{core.resolve()}{extra}",
-            f"{studio.resolve()}",
-            *(p.resolve() for p in paths[2:]),
+            f"{owner.resolve()}[studio]",
+            *(p.resolve() for p in [*others, *paths[paths.index(studio) :]]),
         )
         report = json.loads((root / "install.json").read_bytes())
         installed = [
@@ -247,7 +251,7 @@ def owner_kit(output, core, studio, report):
     if protocol.endswith(".28"):
         for name in ("README.md", "file.py", "file.quote_shipping.hug.json"):
             files["quotes/" + name] = (ROOT / "examples/quotes" / name).read_bytes()
-    for wheel in (core, studio):
+    for wheel in (core, *companions(core), studio):
         data = wheel.read_bytes()
         if hashlib.sha256(data).hexdigest() != report["wheels"][wheel.name]:
             raise RuntimeError("A wheel changed after verification.")

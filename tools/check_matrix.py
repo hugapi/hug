@@ -29,7 +29,7 @@ def compare(folder: Path, commit: str):
     if set(folder.iterdir()) != {path.parent for path in files.values()}:
         raise ValueError("Expected every platform receipt for the same revision.")
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    release = "hug-" + project["project"]["version"]
+    release = "hug_dev-" + project["project"]["version"]
     baseline = candidate["read_receipt"](next(iter(files.values())))
     if baseline["sdist"]["name"] != release + ".tar.gz":
         raise ValueError("Expected the source archive for this release.")

@@ -26,14 +26,20 @@ class Candidate(unittest.TestCase):
         wheel = self.main.__globals__["wheel"]
         dist = self.root / "dist"
         dist.mkdir()
-        self.core = dist / "hug-3.0.0a2-cp311-abi3-example.whl"
+        self.core = dist / "hug_dev-3.0.0a2-cp311-abi3-example.whl"
         self.previous = self.root / self.core.name
-        self.source = dist / "hug-3.0.0a2.tar.gz"
+        self.source = dist / "hug_dev-3.0.0a2.tar.gz"
         self.source.write_bytes(b"source")
         self.previous.write_bytes(b"previous")
+        self.pure = [
+            dist / f"{n}-3.0.0a2-py3-none-any.whl"
+            for n in ("hug", "hug_cli", "hug_storage", "hug_tui")
+        ]
+        for path in self.pure:
+            path.write_bytes(path.name.encode())
         with ZipFile(self.core, "w") as archive:
             name = "hug.exe" if os.name == "nt" else "hug"
-            archive.writestr(f"hug-3.0.0a2.data/scripts/{name}", b"cli")
+            archive.writestr(f"hug_dev-3.0.0a2.data/scripts/{name}", b"cli")
         self.extras = [
             self.root / f"{key}-example.whl" for key in ("hug_studio", "hug_flutter")
         ]
@@ -74,7 +80,7 @@ class Candidate(unittest.TestCase):
                 "native": "ready",
                 "wheels": {
                     p.name: wheel["artifact"](p)["sha256"]
-                    for p in [self.core, *self.extras]
+                    for p in [self.core, *self.pure, *self.extras]
                 },
             }
         )
@@ -187,7 +193,7 @@ class Candidate(unittest.TestCase):
             ("manual", manual | {"sha256": "a" * 64}, "manual differs"),
             (
                 "sdist",
-                self.receipt["sdist"] | {"name": "hug-3.0.0a1.tar.gz"},
+                self.receipt["sdist"] | {"name": "hug_dev-3.0.0a1.tar.gz"},
                 "same release",
             ),
             (

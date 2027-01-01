@@ -40,7 +40,7 @@ These are local examples with synthetic data.
 
 Build the wheel before these checks. The optional capability example in
 Ledger registers a read-only currency badge. With httpx, Starlette and
-hug[mcp] installed, run `python -I "$ROOT/browser_tests/unique_capabilities.py"`
+hug[mcp-sdk] installed, run `python -I "$ROOT/browser_tests/unique_capabilities.py"`
 from the copied Ledger directory. It invokes the installed command, checks
 the ASGI lifespan and tests the actual MCP stdio tools list and argument
 handling. Only journal_badge is exported. No ledger records are exposed.

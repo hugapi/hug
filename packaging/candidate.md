@@ -2,7 +2,7 @@
 
 Use [check_candidate.py](../tools/check_candidate.py) from a trusted checkout
 on each target OS, architecture and Python. It combines the existing
-[installed wheel receipt](README.md), [upgrade and rollback](../.github/workflows/protocol-upgrade.yml)
+[installed wheel receipt](README.md), upgrade and rollback
 and [paired previews](../tools/verify_pair.py) using one exact core wheel.
 It does not publish anything. Only run it with trusted inputs. It installs
 native code, starts loopback services and exercises Flutter on an isolated Linux display.
@@ -25,7 +25,7 @@ same-release pair with an increasing protocol number.
 
 For historical protocol 27, use the previous protocol 26 core built at
 `70157f9e8bf908bcd3c269dd57e47e44a82a3684` and a protocol 27 editor.
-The [upgrade workflow](../.github/workflows/protocol-upgrade.yml) checks the
+The upgrade workflow checks the
 core pair independently of Studio. Verify the editor separately with
 the command below before preparing an [owner kit](owner-guide.md).
 

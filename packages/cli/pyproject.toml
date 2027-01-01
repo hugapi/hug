@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hug-cli"
+version = "3.0.0a3"
+description = "Offer a Python function as a command, with Hug"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["hug==3.0.0a3"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["_hug_cli"]

@@ -112,7 +112,7 @@ record("import")
             self.assertEqual(self.invoke(status=2)["status"], "not_executed")
         self.assertFalse(self.events.exists())
 
-    @unittest.skipUnless(ALL, "requires curses, hug[app] and hug[mcp]")
+    @unittest.skipUnless(ALL, "requires curses, hug[app] and hug[mcp-sdk]")
     def test_named_null_and_omission_use_distinct_session_values(self):
         self.configure(
             """
@@ -166,7 +166,7 @@ def quote(weight: int | None = 7):
         self.assertEqual(report["counts"]["not_executed"], 1)
         self.assertFalse(self.events.exists())
 
-    @unittest.skipUnless(ALL, "requires terminal, hug[app] and hug[mcp]")
+    @unittest.skipUnless(ALL, "requires terminal, hug[app] and hug[mcp-sdk]")
     def test_shipping_and_external_package_regression_and_restoration(self):
         for source, names, before, after in (
             (SHIPPING, ["Domestic", "International"], "weight *", "1 + weight *"),

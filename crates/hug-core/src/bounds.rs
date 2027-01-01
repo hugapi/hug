@@ -2,6 +2,7 @@
 use crate::Kind;
 use serde::Serialize;
 use serde_json::{json, Number, Value};
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -78,19 +79,36 @@ impl Bounds {
         }
     }
 
+    /// Text is never an integer here. Only the binder writes one as text.
     pub fn accepts(&self, value: &Value) -> bool {
-        self.violation(value).is_none()
+        !(self.scalar == "int" && value.is_string()) && self.violation(value).is_none()
+    }
+
+    /// An integer below or above everything 64 bits can hold.
+    pub fn accepts_beyond(&self, negative: bool) -> bool {
+        let text = if negative { "-" } else { "" };
+        self.scalar == "int" && self.violation(&text.into()).is_none()
     }
 
     pub(crate) fn violation(&self, value: &Value) -> Option<&str> {
         let length = value.as_str().map(|s| s.chars().count() as i64);
         self.limits.iter().find_map(|(key, bound)| {
             let order = match self.scalar {
-                "float" => value
-                    .as_f64()
-                    .filter(|n| n.is_finite())
-                    .and_then(|v| v.partial_cmp(&bound.as_f64()?)),
-                "int" => value.as_i64().map(|v| v.cmp(&bound.as_i64().unwrap())),
+                // The binder keeps infinity as text.
+                "float" => match value.as_str() {
+                    Some("inf") => Some(Ordering::Greater),
+                    Some("-inf") => Some(Ordering::Less),
+                    _ => value
+                        .as_f64()
+                        .filter(|n| n.is_finite())
+                        .and_then(|v| v.partial_cmp(&bound.as_f64()?)),
+                },
+                "int" => match value {
+                    // The binder keeps an integer beyond every 64-bit bound as text.
+                    Value::String(big) if big.starts_with('-') => Some(Ordering::Less),
+                    Value::String(_) => Some(Ordering::Greater),
+                    _ => value.as_i64().map(|v| v.cmp(&bound.as_i64().unwrap())),
+                },
                 _ => length.map(|v| v.cmp(&bound.as_i64().unwrap())),
             };
             let valid = order.is_some_and(|o| match key.as_str() {

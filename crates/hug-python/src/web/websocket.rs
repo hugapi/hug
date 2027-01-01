@@ -62,7 +62,7 @@ impl WebSocketPath {
         let Ok(values) = self.plan.bind(&captures, hug_core::Source::Query) else {
             return Ok(None);
         };
-        crate::App::kwargs(py, values).map(Some)
+        crate::App::kwargs(py, values, &self.plan.fields).map(Some)
     }
 }
 

@@ -2,7 +2,7 @@
 
 A 20-row page previously constructed 20 JSON decoders. The standard
 `json.loads` shortcut for an existing decoder does not apply when the
-caller supplies a hook to reject duplicate keys. [The store](../python/hug/store.py)
+caller supplies a hook to reject duplicate keys. [The store](../python/_hug_dev/store.py)
 now creates one decoder per nonempty page of text records. It still
 checks every key, field type, integer bound and timestamp.
 

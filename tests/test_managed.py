@@ -162,7 +162,7 @@ class Managed(unittest.TestCase):
 
         @app.cli("order")
         @app.get("/order")
-        @hug.local()
+        @hug.managed()
         def order(item: product, count: quantity, note: opaque):
             events.append("called")
 
@@ -564,7 +564,7 @@ def sample(item:{annotation}{actor}):
 
         hints = {"n": quantity}
 
-        @hug.local()
+        @hug.managed()
         @app.get("/custom", args=hints)
         @app.get("/native", args={"n": int})
         def read(n: str) -> str:
@@ -623,7 +623,7 @@ def sample(item:{annotation}{actor}):
         self.assertEqual(invoked, [3])
         self.assertEqual(pay(99), 99)
 
-        @hug.local()
+        @hug.managed()
         @routes.get("/same", args={"n": int})
         @routes.get("/empty", args={})
         def same(n: int) -> int:
@@ -772,7 +772,7 @@ def sample(item:{annotation}{actor}):
         class Item(Base):
             label = hug.types.text
 
-        @hug.local()
+        @hug.managed()
         def unpack(item: Item):
             return item.count, item.label
 
@@ -809,7 +809,7 @@ def sample(item:{annotation}{actor}):
         class Report(hug.types.Schema):
             dump = hug.types.text
 
-        @hug.local()
+        @hug.managed()
         def report(item: Report) -> Report:
             return item
 
@@ -980,7 +980,7 @@ class Entry(hug.types.Schema):
 class Order(hug.types.Schema):
     entry=Entry
 @hug.post("/orders")
-@hug.local()
+@hug.managed()
 def add(orders:list[Order])->int:
     events.append("run")
     return sum(order.entry.units for order in orders)
@@ -1041,7 +1041,7 @@ def add(orders:list[Order])->int:
             return value
 
         @app.get("/tag")
-        @hug.local()
+        @hug.managed()
         def tag(value: types.cut_off(3), count: types.greater_than(0)):
             return value * count
 
@@ -1167,7 +1167,7 @@ def offset(value,context):
     if value<0:raise ValueError("private")
     return value+context["n"]
 @hug.get("/quantity")
-@hug.local()
+@hug.managed()
 def quantity(value:offset):
     return value
 from typing import Annotated
@@ -1175,15 +1175,15 @@ from typing import Annotated
 def increment(value):
     return value+1
 @hug.get("/extended")
-@hug.local()
+@hug.managed()
 def extended(value:increment):
     return value
 @hug.type(extend=list[dict[str,tuple[offset,set[offset]]]])
 def records(value):return value
-@hug.local()
+@hug.managed()
 def compound(value:records):return value
 @hug.get("/nested")
-@hug.local()
+@hug.managed()
 def nested(a:Annotated[offset,"doc"], b:hug.types.Chain(offset), c:hug.types.Nullable(offset), d:hug.types.multi(offset), e:hug.types.DelimitedList[offset]()):
     return [a,b,c,d,e]
 """,
@@ -1300,15 +1300,13 @@ def price(main:Line,others:list[Line])->int:
             self.fail()
 
         self.assertIsInstance(hug.test.cli("denied", api=api), PermissionError)
-        with self.assertRaises(PermissionError):
-            hug.call(denied)
 
     def test_binding(self):
         def add(a: int, b: int):
             """Add two values."""
             return a + b
 
-        managed = hug.local()(add)
+        managed = hug.managed()(add)
         self.assertEqual(add("1", "2"), "12")
         self.assertEqual(hug.call(add, "1", "2"), 3)
         self.assertEqual(managed("1", "2"), 3)
@@ -1326,8 +1324,8 @@ def price(main:Line,others:list[Line])->int:
         with self.assertRaises(TypeError):
             managed("1", a=1, b=1)
         with self.assertRaises(ValueError):
-            hug.local(raise_on_invalid=True)(add)("a", 1)
-        self.assertEqual(hug.local(validate=False)(add)("1", "2"), "12")
+            hug.managed(raise_on_invalid=True)(add)("a", 1)
+        self.assertEqual(hug.managed(validate=False)(add)("1", "2"), "12")
 
     def test_local_variadic_binding(self):
         seen = []
@@ -1342,13 +1340,13 @@ def price(main:Line,others:list[Line])->int:
         values = ("1", "2", "3")
         charges = {"base": "4", "tax": "5", "items": "6"}
         expected = (1, (2, 3), 5, {"base": 4, "items": 6})
-        managed = hug.local()(amounts)
+        managed = hug.managed()(amounts)
         self.assertEqual(hug.call(managed, *values, **charges), expected)
         self.assertEqual(seen, ["2", "3", "4", "6"])
         self.assertEqual(managed("1"), (1, (), 0, {}))
         raw = ("1", ("2", "3"), "5", {"base": "4", "items": "6"})
         self.assertEqual(managed.raw(*values, **charges), raw)
-        self.assertEqual(hug.local(validate=False)(amounts)(*values, **charges), raw)
+        self.assertEqual(hug.managed(validate=False)(amounts)(*values, **charges), raw)
         self.assertEqual(seen, ["2", "3", "4", "6"])
 
     def test_variadic_errors_and_cleanup(self):
@@ -1386,11 +1384,11 @@ def price(main:Line,others:list[Line])->int:
         )
         self.assertEqual(events, [("cleanup", "NoneType")])
         with self.assertRaisesRegex(ValueError, "Enter a number"):
-            asyncio.run(hug.local(raise_on_invalid=True)(add)(fee="bad"))
+            asyncio.run(hug.managed(raise_on_invalid=True)(add)(fee="bad"))
         self.assertEqual(events[-1], ("cleanup", "ValueError"))
 
     def test_variadic_predicates_and_options(self):
-        @hug.local()
+        @hug.managed()
         @hug.require(
             lambda items: all(i > 0 for i in items),
             field="items",
@@ -1404,7 +1402,7 @@ def price(main:Line,others:list[Line])->int:
         with self.assertRaises(hug.InputError):
             total("-1")
         with self.assertRaisesRegex(ValueError, "variadic"):
-            hug.local(map_params={"values": "items"})(total.raw)
+            hug.managed(map_params={"values": "items"})(total.raw)
 
     def test_variadic_defaults_and_guarantees(self):
         seen = []
@@ -1414,7 +1412,7 @@ def price(main:Line,others:list[Line])->int:
             return result == base + sum(items) + sum(charges.values())
 
         @hug.ensure(check)
-        @hug.local()
+        @hug.managed()
         def total(base: int = 5, /, *items: int, **charges: int) -> int:
             return base + sum(items) + sum(charges.values())
 
@@ -1432,7 +1430,7 @@ def price(main:Line,others:list[Line])->int:
             seen.append(value)
             return value
 
-        @hug.local()
+        @hug.managed()
         def echo(*items: convert, **charges: convert):
             return len(items) + len(charges)
 
@@ -1451,31 +1449,32 @@ def price(main:Line,others:list[Line])->int:
 
         def permit():
             events.append("check")
+            return True
 
         def convert(value):
             events.append(("convert", value))
             return int(value)
 
         class Account:
-            @hug.local(requires=permit)
+            @hug.managed(requires=permit)
             @classmethod
             async def credit(cls, amount: int) -> int:
                 """Apply credit."""
                 events.append((cls, amount))
                 return amount
 
-            @hug.local(requires=permit)
+            @hug.managed(requires=permit)
             @staticmethod
             def charge(amount: convert):
                 return amount
 
             @classmethod
-            @hug.local()
+            @hug.managed()
             def owner(cls, amount: int):
                 return cls, amount
 
             @staticmethod
-            @hug.local()
+            @hug.managed()
             def rate(amount: int):
                 return amount
 
@@ -1556,12 +1555,12 @@ def price(main:Line,others:list[Line])->int:
         def supply(*args: hug.directives.user):
             return args
 
-        self.assertEqual(hug.local(directives=False)(supply)("A"), ("A",))
+        self.assertEqual(hug.managed(directives=False)(supply)("A"), ("A",))
         self.assertEqual(
-            hug.local(skip_directives=True, validate=False)(supply)("B"), ("B",)
+            hug.managed(skip_directives=True, validate=False)(supply)("B"), ("B",)
         )
         with self.assertRaisesRegex(TypeError, "named parameters"):
-            hug.local(requires=lambda: seen.append("checked"))(supply)("C")
+            hug.managed(requires=lambda: seen.append("checked"))(supply)("C")
         self.assertEqual(seen, [])
 
         def names(*hug_timer, **hug_api_version):
@@ -1591,7 +1590,12 @@ def price(main:Line,others:list[Line])->int:
             hug.call(first, "-1")
         self.assertEqual(events, [("convert", "1"), ("convert", "-1")])
         events.clear()
-        managed = hug.local(output=str, requires=lambda: events.append("checked"))(add)
+
+        def checked():
+            events.append("checked")
+            return True
+
+        managed = hug.managed(output=str, requires=checked)(add)
         self.assertEqual(hug.call(partial(managed, "1", b="3"), b="2"), "3")
         self.assertEqual(
             events, ["checked", ("convert", "1"), ("convert", "2"), "handler"]
@@ -1600,7 +1604,7 @@ def price(main:Line,others:list[Line])->int:
         app = hug.Group()
         app.get("/sum", requires=lambda: False)(add)
         with self.assertRaises(PermissionError):
-            hug.call(first, "2")
+            hug.call(partial(hug.managed(requires=lambda: False)(add), "1"), "2")
         self.assertEqual(events, ["checked"])
 
     def test_partial_bound_methods_providers_and_registration(self):
@@ -1623,7 +1627,7 @@ def price(main:Line,others:list[Line])->int:
         with self.assertRaisesRegex(PermissionError, "providers"):
             hug.call(action, _db=3)
         with self.assertRaisesRegex(TypeError, "before.*partial"):
-            hug.local()(action)
+            hug.managed()(action)
         action.__name__ = "other"
         with self.assertRaisesRegex(TypeError, "partial"):
             app.get("/other")(action)
@@ -1717,7 +1721,7 @@ def price(main:Line,others:list[Line])->int:
             events.append(api_version)
             return Resource()
 
-        @hug.local(
+        @hug.managed(
             version=4,
             transform=lambda x: x * 2,
             on_invalid=False,
@@ -1733,12 +1737,12 @@ def price(main:Line,others:list[Line])->int:
         self.assertEqual(result(n="3"), "6")
         self.assertEqual(result("bad"), ["n"])
         with self.assertRaisesRegex(ValueError, "alias"):
-            hug.local(map_params={"db": "value"})(result.raw)
+            hug.managed(map_params={"db": "value"})(result.raw)
         with self.assertRaises(RuntimeError):
             result("-1")
         self.assertEqual(events, [4, "NoneType", 4, "NoneType", 4, "RuntimeError"])
 
-        @hug.local(requires=lambda: {"denied": True})
+        @hug.managed(requires=lambda: {"denied": True})
         def forbidden():
             self.fail()
 
@@ -1746,7 +1750,7 @@ def price(main:Line,others:list[Line])->int:
 
     def test_async_method(self):
         class Account:
-            @hug.local()
+            @hug.managed()
             async def add(self, value: int, /, *, extra: int = 1):
                 return value + extra
 
@@ -1762,7 +1766,7 @@ def price(main:Line,others:list[Line])->int:
             return result == first + second + extra
 
         @hug.ensure(matches)
-        @hug.local(map_params={"value": "second"})
+        @hug.managed(map_params={"value": "second"})
         def add(first: int, /, second: int = 2, *, extra: int = 1) -> int:
             return first + second + extra
 
@@ -1804,7 +1808,7 @@ def price(main:Line,others:list[Line])->int:
         ]
         with self.assertRaises(hug.InputError):
             hug.call(post, "-1")
-        with self.assertRaisesRegex(ValueError, "Result withheld"):
+        with self.assertRaisesRegex(hug.GuaranteeError, "Result withheld"):
             hug.call(post, "7")
         self.assertEqual(hug.call(post, amount="2"), 2)
         self.assertEqual(events, expected)
@@ -1845,13 +1849,13 @@ def price(main:Line,others:list[Line])->int:
 
         with self.assertRaises(hug.InputError):
             asyncio.run(hug.call(Account.credit, "-1"))
-        with self.assertRaisesRegex(ValueError, "Result withheld"):
+        with self.assertRaisesRegex(hug.GuaranteeError, "Result withheld"):
             asyncio.run(hug.call(Account.credit, "6"))
         self.assertEqual(asyncio.run(hug.call(Account.credit, "4")), 4)
         self.assertEqual(calls, [(Account, 6), (Account, 4)])
 
     def test_codecs(self):
-        @hug.local()
+        @hug.managed()
         def sample(
             d: Decimal,
             when: date,
@@ -1889,10 +1893,10 @@ def price(main:Line,others:list[Line])->int:
                 return value
 
             if inside:
-                echo = hug.local()(echo)
+                echo = hug.managed()(echo)
             echo = app.cli("echo")(app.get("/echo")(echo))
             if not inside:
-                echo = hug.local()(echo)
+                echo = hug.managed()(echo)
             alias = echo
             self.assertEqual(alias("2"), 3)
             with hug.TestClient(app) as c:
@@ -1920,10 +1924,10 @@ def offset(value, *, context):
     return int(value) + context["version"]
 def ordinary(context):
     return int(context)
-@hug.local(version=2)
+@hug.managed(version=2)
 def add(x:offset, y:ordinary):
     return x+y
-@hug.local(version=3,raise_on_invalid=True)
+@hug.managed(version=3,raise_on_invalid=True)
 def strict(x:offset):
     return x
 """,
@@ -1982,15 +1986,15 @@ class Order(Schema):
         return data
 schema=Order()
 nested=schema.fields["item"].schema
-@hug.local(version=2, on_invalid=False)
+@hug.managed(version=2, on_invalid=False)
 async def first(order:schema)->schema:
     await asyncio.sleep(0)
     return order
-@hug.local(version=3, transform=schema, on_invalid=False)
+@hug.managed(version=3, transform=schema, on_invalid=False)
 async def second(order:schema):
     await asyncio.sleep(0)
     return order
-@hug.local(version=4,raise_on_invalid=True)
+@hug.managed(version=4,raise_on_invalid=True)
 def strict(order:schema):
     return order
 @hug.post("/submit",versions=5, inputs={"order": "embedded"})
@@ -2075,13 +2079,13 @@ class Order(Schema):
 class Pair(Schema):
     pair = fields.Tuple((fields.Nested(lambda:shared),fields.Integer()))
 schema = Order()
-@hug.local(version=1)
+@hug.managed(version=1)
 def one(x:schema)->schema: return x
-@hug.local(version=2)
+@hug.managed(version=2)
 def two(x:schema)->schema: return x
-@hug.local(version=3)
+@hug.managed(version=3)
 def three(x:Pair()): return x["pair"]
-@hug.local(version=4)
+@hug.managed(version=4)
 def wrapped(x:Detail())->hug.types.MarshmallowReturnSchema(shared):
     return dict(x, extra="private")
 """,
@@ -2128,10 +2132,10 @@ class Entry(Schema):
 schema=Entry()
 schema.lock=threading.Lock()
 @hug.post("/read", inputs={"x": "embedded"})
-@hug.local()
+@hug.managed()
 def read(x:schema)->bool:
     return x["other"] is missing
-@hug.local()
+@hug.managed()
 def many(rows:list[schema]):
     return all(row["other"] is missing for row in rows)
 """,
@@ -2180,13 +2184,13 @@ class Wrapped(Schema):
     n=Wrapper()
 class Container(Schema):
     item=fields.Nested(Wrapped())
-@hug.local(version=5)
+@hug.managed(version=5)
 def container()->Container():return {"item":{"n":3}}
 # Marshmallow 4 removed implicitly inferred fields.
 inferred=Inferred() if hasattr(fields,"Inferred") else None
 wrapped=Wrapped()
 def route(version,schema):
-    @hug.local(version=version,transform=schema,on_invalid=False)
+    @hug.managed(version=version,transform=schema,on_invalid=False)
     def get():
         return {"n":1}
     return get
@@ -2195,16 +2199,16 @@ class Tree(Schema):
     child=fields.Nested(lambda:Tree(),dump_only=True)
 tree=Tree()
 @hug.post("/read", inputs={"x": "embedded"})
-@hug.local()
+@hug.managed()
 def read(x:tree)->int:
     return x["n"]
-@hug.local()
+@hug.managed()
 def write()->tree:
     events.append("side effect")
     return {"n":1}
 class Recursive(Schema):
     child=fields.Nested(lambda:Recursive())
-@hug.local()
+@hug.managed()
 def receive(x:Recursive()):
     events.append("side effect")
 """,
@@ -2274,7 +2278,7 @@ class Dynamic(Schema):
         assert inner.root is self and inner.schema.context==self.context
         return data
 @hug.post("/dynamic", inputs={"x": "embedded"})
-@hug.local()
+@hug.managed()
 def dynamic(x:Dynamic())->int:return x["n"]
 class Sample(Schema):
     nested=fields.Nested(lambda:shared,dump_only=True)
@@ -2301,15 +2305,15 @@ class Sample(Schema):
 class Envelope(Schema):
     item=fields.Nested(Sample,only=("n",))
 @hug.post("/only", inputs={"x": "embedded"})
-@hug.local()
+@hug.managed()
 def only(x:Sample(only=("n",)))->int:return x["n"]
 @hug.post("/excluded", inputs={"x": "embedded"})
-@hug.local()
+@hug.managed()
 def excluded(x:Sample(exclude=("m",)))->int:return x["n"]
 @hug.post("/nested", inputs={"x": "embedded"})
-@hug.local()
+@hug.managed()
 def nested(x:Envelope())->int:return x["item"]["n"]
-@hug.local()
+@hug.managed()
 def dumped()->Sample():return {"n":2,"internal":1}
 """,
                 vars(mod),
@@ -2358,7 +2362,7 @@ def dumped()->Sample():return {"n":2,"internal":1}
                     check(field.inner.inner, fields.Integer)
                 return data
 
-        @hug.local(raise_on_invalid=True)
+        @hug.managed(raise_on_invalid=True)
         def read(x: Document()):
             return x["envelope"]["entry"]["n"]
 
@@ -2368,15 +2372,15 @@ def dumped()->Sample():return {"n":2,"internal":1}
     def test_local_policy(self):
         app = hug.Group()
 
-        @hug.local()
+        @hug.managed()
         @app.get(
             "/who", requires=hug.auth.bearer(lambda v: "user" if v == "demo" else None)
         )
         def who(actor: hug.directives.user):
             return actor
 
-        with self.assertRaises(PermissionError):
-            who("forged")
+        # The check belongs to the route. Python code may name any actor.
+        self.assertEqual(who("trusted"), "trusted")
         with hug.use.Local(app) as client:
             self.assertEqual(client.get("/who").status_code, 401)
             self.assertEqual(client.get("/who", actor="forged").status_code, 401)
@@ -3067,6 +3071,7 @@ def reserve(count:int,*,_db)->int:
                     raise RuntimeError("test stalled")
             finally:
                 finished.release()
+            return True
 
         @app.get("/slow", requires=require, timeout_ms=500)
         def slow(n: int):
@@ -3363,7 +3368,7 @@ def reserve(count:int,*,_db)->int:
             )
         self.assertEqual(calls, ["plain"])
 
-        @hug.local(version=3)
+        @hug.managed(version=3)
         def selected(hug_api_version):
             return hug_api_version
 
@@ -3371,7 +3376,7 @@ def reserve(count:int,*,_db)->int:
         self.assertEqual(selected(4), 4)
         self.assertEqual(selected.__wrapped__(5), 5)
 
-        @hug.local(version=3, skip_directives=True)
+        @hug.managed(version=3, skip_directives=True)
         def ordinary(hug_api_version):
             return hug_api_version
 
@@ -3905,8 +3910,9 @@ def count(n:int,session:hug.directives.session):
 
         def check():
             events.append(1)
+            return True
 
-        @hug.local(requires=check)
+        @hug.managed(requires=check)
         @app.get("/stack", requires=check)
         def stack(n: int) -> int:
             return n

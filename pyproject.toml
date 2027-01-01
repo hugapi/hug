@@ -3,9 +3,9 @@ requires = ["setuptools>=77", "setuptools-rust>=1.12"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "hug"
+name = "hug-dev"
 version = "3.0.0a3"
-description = "Turn ordinary Python functions into commands, web forms and APIs."
+description = "The full Hug 3 toolkit: every interface, storage and the hug command."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -17,20 +17,7 @@ classifiers = [
     "Programming Language :: Rust",
 ]
 
-dynamic = ["optional-dependencies"]
-
-[tool.hug.extras]
-graphql = ["hug-graphql==0.1.0a2"]
-tasks = ["hug-tasks==0.1.0a2"]
-app = ["hug-flutter==0.1.0a2"]
-ui = ["hug-flutter==0.1.0a2"]
-aws = ["boto3[crt]>=1.41,<2"]
-studio = ["hug-studio==0.1.0a2"]
-scripts = ["packaging>=24.2"]
-sites = ["Jinja2>=3.1.6", "Markdown>=3.6", "Pygments>=2.17", "beautifulsoup4>=4.12", "Pillow>=11", "PyYAML>=6"]
-templates = ["Jinja2>=3.1.6"]
-browser = ["playwright>=1.49"]
-mcp = ["mcp>=1.30,<2", "packaging>=24.2", "docstring-parser>=0.17,<1"]
+dependencies = ["hug==3.0.0a3", "hug-cli==3.0.0a3", "hug-storage==3.0.0a3", "hug-tui==3.0.0a3"]
 
 [project.urls]
 Source = "https://github.com/hugapi/hug"
@@ -38,13 +25,14 @@ Proposals = "https://github.com/hugapi/HOPE"
 
 [tool.setuptools.packages.find]
 where = ["python"]
-include = ["hug", "hug.*"]
+include = ["_hug_dev", "_hug_dev.*", "hug-stubs", "hug-stubs.*"]
 
 [tool.setuptools.package-data]
-hug = ["SKILL.md", "surface/*.sh", "surface/*.dart", "surface/*.kt", "surface/*.js", "surface/*.css", "py.typed", "*.pyi", "_typeshed/**/*.pyi"]
+_hug_dev = ["SKILL.md", "surface/*.sh", "surface/*.dart", "surface/*.kt", "surface/*.js", "surface/*.css", "py.typed", "*.pyi", "_typeshed/**/*.pyi"]
+"hug-stubs" = ["*.pyi", "surface/*.pyi", "py.typed"]
 
 [[tool.setuptools-rust.ext-modules]]
-target = "hug._native"
+target = "_hug_dev._native"
 path = "crates/hug-python/Cargo.toml"
 cargo-manifest-args = ["--locked"]
 
@@ -55,14 +43,18 @@ cargo-manifest-args = ["--locked"]
 
 [tool.hug.docs]
 title = "hug 3.0"
-modules = ["examples.shipping.file", "examples.six_interfaces.app", "examples.express.file", "examples.timer.timer", "python.hug.docs"]
+modules = ["examples.shipping.file", "examples.six_interfaces.app", "examples.express.file", "examples.timer.timer", "python._hug_dev.docs"]
 
 [tool.ruff]
-extend-exclude = ["python/hug/_typeshed"]
-src = ["python", "tests", "browser_tests"]
+extend-exclude = ["python/_hug_dev/_typeshed"]
+src = ["python", "packages/core", "packages/cli", "tests", "browser_tests"]
 
 [tool.ruff.per-file-target-version]
 "ai/**/*.py" = "py312"
 
 [tool.ruff.lint]
 extend-select = ["I"]
+
+[tool.ruff.lint.isort]
+# The modules of hug-dev join hug when it is imported, so their folder differs.
+known-first-party = ["hug"]

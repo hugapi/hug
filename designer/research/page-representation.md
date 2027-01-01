@@ -84,7 +84,7 @@ produced `HUG-FORM-002` for both reset and focus because the supplied
 buffer has no definition for the imported action. All six literal TOML
 cases parsed, including the three invalid table declarations and the stale
 reset. A successful static check cannot establish runtime validity. Hug's
-[component constructors and tree checks](../../python/hug/_components.py)
+[component constructors and tree checks](../../python/_hug_dev/_components.py)
 own restrictions on columns, size and connections. A validator in the
 designer alone would drift from those rules. This experiment did not run
 the changed applications or measure recognition by human reviewers.

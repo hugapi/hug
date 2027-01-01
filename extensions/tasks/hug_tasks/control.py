@@ -3,7 +3,7 @@
 import json
 from datetime import UTC, datetime
 
-from hug.extensions import check_cancelled
+from hug.running import check_cancelled
 
 from .queue import Future, _pause_follow, _validate_follow
 

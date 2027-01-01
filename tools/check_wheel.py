@@ -173,14 +173,26 @@ def verify_source_paths(data: bytes, checkout: Path):
             )
 
 
+def layout(checkout: Path):
+    """The distribution with the hug command, and the one folder it owns.
+
+    Releases before the shared core had everything in hug.
+    """
+    if (checkout / "python/_hug_dev").is_dir():
+        return "hug-dev", "_hug_dev"
+    return "hug", "hug"
+
+
 def verify_installed(wheel: Path):
     """Compare this interpreter's installed Hug files with a trusted wheel."""
     import importlib.metadata
     import sysconfig
 
-    distribution = importlib.metadata.distribution("hug")
+    stem = wheel.name.split("-")[0]
+    package_folder = "_hug_dev" if stem == "hug_dev" else "hug"
+    distribution = importlib.metadata.distribution(stem)
     installed = {entry.as_posix(): entry.locate() for entry in distribution.files or ()}
-    info = f"hug-{distribution.version}"
+    info = f"{stem}-{distribution.version}"
     executable = "hug.exe" if os.name == "nt" else "hug"
     script = f"{info}.data/scripts/{executable}"
     launchers = [path for path in installed.values() if path.name == executable]
@@ -192,14 +204,16 @@ def verify_installed(wheel: Path):
     installed[script] = expected
     with zipfile.ZipFile(wheel) as archive:
         members = {item.filename for item in archive.infolist() if not item.is_dir()}
-        if not {script, "hug/__init__.py"} <= members:
+        if not {script, f"{package_folder}/__init__.py"} <= members:
             raise ValueError("Expected a Hug wheel matching the installed version.")
         package = {
             name
             for name in installed
-            if name.startswith("hug/") and "/__pycache__/" not in name
+            if name.startswith(f"{package_folder}/") and "/__pycache__/" not in name
         }
-        if package != {name for name in members if name.startswith("hug/")}:
+        if package != {
+            name for name in members if name.startswith(f"{package_folder}/")
+        }:
             raise ValueError(
                 "The installed Hug package file list differs from the wheel."
             )
@@ -239,28 +253,31 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
     with (checkout / "pyproject.toml").open("rb") as project:
         config = tomllib.load(project)["project"]
         version = config["version"]
+    project_name, folder = layout(checkout)
+    stem = project_name.replace("-", "_")
     if (
-        not wheel.name.startswith(f"hug-{version}-cp311-abi3-")
+        not wheel.name.startswith(f"{stem}-{version}-cp311-abi3-")
         or wheel.suffix != ".whl"
     ):
         raise ValueError(
             "Expected this checkout's Hug version and cp311-abi3 wheel tag."
         )
-    info = f"hug-{version}.dist-info"
+    info = f"{stem}-{version}.dist-info"
     record = f"{info}/RECORD"
     sources = {
         path.relative_to(checkout / "python").as_posix(): path
-        for path in (checkout / "python/hug").rglob("*")
-        if path.suffix in (".py", ".pyi") or path.name in ("py.typed", "SKILL.md")
+        for path in (checkout / "python").rglob("*")
+        if path.relative_to(checkout / "python").parts[0] in (folder, "hug-stubs")
+        and (path.suffix in (".py", ".pyi") or path.name in ("py.typed", "SKILL.md"))
     }
-    if (checkout / "python/hug/surface").is_dir():
+    if (checkout / "python" / folder / "surface").is_dir():
         for filename in SURFACE_ASSETS:
-            sources[f"hug/surface/{filename}"] = (
-                checkout / "python/hug/surface" / filename
+            sources[f"{folder}/surface/{filename}"] = (
+                checkout / "python" / folder / "surface" / filename
             )
     if "class ApplicationSources(" in (checkout / "setup.py").read_text():
-        sources["hug/_app_session.py"] = checkout / "flutter/runtime.py"
-        if (checkout / "python/hug/flutter_project.py").is_file():
+        sources[f"{folder}/_app_session.py"] = checkout / "flutter/runtime.py"
+        if (checkout / "python" / folder / "flutter_project.py").is_file():
             for name in (
                 "lib/components.dart",
                 "lib/controls.dart",
@@ -273,7 +290,7 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
                 "web/index.html",
                 "web/launch.js",
             ):
-                sources[f"hug/_flutter_sources/{Path(name).name}"] = (
+                sources[f"{folder}/_flutter_sources/{Path(name).name}"] = (
                     checkout / "flutter" / name
                 )
     # Historical upgrade baselines have only the project license.
@@ -285,7 +302,7 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
     for name in licenses:
         sources[f"{info}/licenses/{name}"] = checkout / name
     executable = "hug.exe" if os.name == "nt" else "hug"
-    script = f"hug-{version}.data/scripts/{executable}"
+    script = f"{stem}-{version}.data/scripts/{executable}"
     expected = set(sources) | {
         script,
         f"{info}/METADATA",
@@ -305,9 +322,9 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
             ):
                 raise ValueError("Unexpected wheel directory")
         extensions = members & {
-            "hug/_native.abi3.so",
-            "hug/_native.pyd",
-            "hug/_native.abi3.pyd",
+            f"{folder}/_native.abi3.so",
+            f"{folder}/_native.pyd",
+            f"{folder}/_native.abi3.pyd",
         }
         if (
             len(extensions) != 1
@@ -317,7 +334,7 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
                 "Unexpected or missing wheel files. Rebuild from a clean checkout."
             )
         metadata = BytesHeaderParser().parsebytes(archive.read(f"{info}/METADATA"))
-        if metadata["Name"] != "hug" or metadata["Version"] != version:
+        if metadata["Name"] != project_name or metadata["Version"] != version:
             raise ValueError("Package name or version does not match this checkout.")
 
         verify_record(archive, record, sources)
@@ -362,11 +379,13 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "flutter/web/install/icon-512.png",
             "setup.cfg",
             "crates/**/*",
-            "python/hug/**/*.py",
-            "python/hug/**/*.pyi",
-            "python/hug/py.typed",
-            "python/hug/SKILL.md",
-            *(f"python/hug/surface/{name}" for name in SURFACE_ASSETS),
+            "python/_hug_dev/**/*.py",
+            "python/_hug_dev/**/*.pyi",
+            "python/_hug_dev/py.typed",
+            "python/hug-stubs/**/*.pyi",
+            "python/hug-stubs/py.typed",
+            "python/_hug_dev/SKILL.md",
+            *(f"python/_hug_dev/surface/{name}" for name in SURFACE_ASSETS),
             "examples/unique/*/surface.json",
             "examples/unique/bloom/leaf.jpg",
             "examples/unique/dispatch/dispatch.toml",
@@ -396,6 +415,10 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "research/board-example/post.json",
             "research/usability/scores.csv",
             "research/**/*.py",
+            "research/shared-core/*/Cargo.toml",
+            "research/shared-core/*/Cargo.lock",
+            "research/shared-core/load/*.rs",
+            "research/shared-core/*/src/*.rs",
             "research/**/*.py.txt",
             "research/**/*.md",
             "examples/**/*.py",
@@ -408,16 +431,16 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "examples/**/*.hug.toml",
             "examples/inventory/pyproject.toml",
             "tools/check_extension_boundaries.py",
-            "tools/build_runtimes.py",
-            "tools/check_runtimes.py",
-            "tools/measure_runtimes.py",
-            "tools/check_runtime_sdk.py",
-            "tools/runtime_cases.py",
-            "tools/runtime_pty.py",
-            "runtimes/**/*.py",
-            "packaging/runtimes/*/*.py",
-            "packaging/runtimes/*/pyproject.toml",
-            "docs/standalone-runtimes.patch",
+            "tools/build_hug.py",
+            "tools/write_stubs.py",
+            "packages/**/*.py",
+            "packages/tests/*.json",
+            "packages/tests/*.sql",
+            "packages/*/pyproject.toml",
+            "packages/*/LICENSE",
+            "packages/*/README.md",
+            "packages/**/py.typed",
+            "docs/shared-core.patch",
             "examples/field_notes/site.toml",
             "examples/hybrid/site.toml",
             "website/app.py",
@@ -547,7 +570,7 @@ def verify_sdist(archive: Path, checkout: Path = ROOT):
         for path in sdist_sources(checkout)
     }
     generated = {f"{root}/PKG-INFO"} | {
-        f"{root}/python/hug.egg-info/{name}"
+        f"{root}/python/hug_dev.egg-info/{name}"
         for name in (
             "PKG-INFO",
             "SOURCES.txt",
@@ -666,17 +689,59 @@ def manual_identity(root: Path):
 def distribution(path: Path, *, require_sdist=True):
     if not path.is_dir():
         return {"wheel": artifact(path)}
-    wheels = list(path.glob("hug-3*.whl"))
+    # A folder from before the shared core has everything in one hug wheel.
+    split = any(path.glob("hug_dev-3*.whl")) or any(path.glob("hug_cli-3*.whl"))
+    stem = "hug_dev" if split else "hug"
+    wheels = list(path.glob(f"{stem}-3*.whl"))
     if len(wheels) != 1:
         raise ValueError(
-            f"Expected exactly one Hug 3 wheel in {path}, found {len(wheels)}"
+            f"Expected exactly one {stem} wheel in {path}, found {len(wheels)}"
         )
     wheel = wheels[0]
     source = wheel.with_name(wheel.name.split("-cp311-", 1)[0] + ".tar.gz")
     report = {"wheel": artifact(wheel)}
+    for other in companions(wheel):
+        report[other.name.split("-")[0]] = artifact(other)
     if require_sdist or source.exists():
         report["sdist"] = artifact(source)
     return report
+
+
+# The pure wheels that hug-dev needs: the source of each and what it installs.
+COMPANIONS = {
+    "hug": ("core", "hug"),
+    "hug_cli": ("cli", "_hug_cli"),
+    "hug_storage": ("storage", "_hug_storage"),
+    "hug_tui": ("tui", "_hug_tui"),
+}
+
+
+def companions(wheel: Path) -> list[Path]:
+    """The pure Python wheels that hug-dev pins, from the same folder."""
+    if not wheel.name.startswith("hug_dev-"):
+        return []
+    version = wheel.name.split("-")[1]
+    return [
+        wheel.with_name(f"{name}-{version}-py3-none-any.whl") for name in COMPANIONS
+    ]
+
+
+def verify_companion(wheel: Path, checkout: Path = ROOT):
+    """Each pure wheel has exactly the files of its own folder."""
+    version = wheel.name.split("-")[1]
+    part, folder = COMPANIONS[wheel.name.split("-")[0]]
+    source = checkout / "packages" / part / folder
+    sources = {
+        f"{folder}/{path.relative_to(source).as_posix()}": path
+        for path in source.rglob("*")
+        if path.suffix == ".py" or path.name == "py.typed"
+    }
+    info = f"{wheel.name.split('-')[0]}-{version}.dist-info"
+    with zipfile.ZipFile(wheel) as archive:
+        members = {n for n in archive.namelist() if not n.startswith(f"{info}/")}
+        if members != set(sources):
+            raise ValueError(f"Unexpected or missing files in {wheel.name}.")
+        verify_record(archive, f"{info}/RECORD", sources)
 
 
 def verify_unchanged(path: Path, report):
@@ -693,6 +758,9 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
         if "sdist" in report:
             verify_sdist(path / report["sdist"]["name"])
     installed_size = verify_payload(wheel)
+    others = companions(wheel)
+    for other in others:
+        verify_companion(other)
     print(f"Wheel SHA-256: {report['wheel']['sha256']}")
     print(f"{wheel.name}: {wheel.stat().st_size:,} bytes, {installed_size:,} unpacked")
 
@@ -725,6 +793,7 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
             "--no-deps",
             "--no-index",
             "--only-binary=:all:",
+            *others,
             wheel,
         )
         start = time.perf_counter()
@@ -816,7 +885,16 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
         run(*install, "--upgrade", "--force-reinstall")
         run(python, "-IB", Path(__file__).resolve(), "--installed", wheel.resolve())
         run(python, "-I", ROOT / "tests/test_packaging.py", "-v")
-        run(*pip, "uninstall", "-y", "hug")
+        run(
+            *pip,
+            "uninstall",
+            "-y",
+            "hug",
+            "hug-cli",
+            "hug-storage",
+            "hug-tui",
+            "hug-dev",
+        )
         if hug.exists():
             raise RuntimeError("Uninstall left the executable on PATH")
         run(

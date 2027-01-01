@@ -12,7 +12,7 @@ Use a clean CPython 3.12 virtual environment, a release wheel built per
 following shell commands assume a single local Hug wheel in wheelhouse.
 
 ```sh
-python -m pip install --only-binary=:all: wheelhouse/hug-3*.whl \
+python -m pip install --only-binary=:all: wheelhouse/hug*-3*.whl \
   typer==0.29.5 annotated-doc==0.0.7 annotated-types==0.8.0 \
   markdown-it-py==4.4.0 mdurl==0.1.2 pydantic==2.14.4 pydantic-core==2.50.5 \
   pygments==2.21.1 rich==15.0.0 shellingham==1.5.4 \

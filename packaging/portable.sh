@@ -19,7 +19,7 @@ fi
 # Stage only build inputs. Never relabel the checkout or mount credentials.
 # Use tracked inputs only, including the source archive's Android and site assets.
 git ls-files -z -- Cargo.toml Cargo.lock MANIFEST.in LICENSE THIRD_PARTY_NOTICES.txt README.md pyproject.toml setup.cfg setup.py \
-    crates python/hug docs examples research tests benchmarks browser_tests flutter artwork/hug-3 \
+    crates packages python docs examples research tests benchmarks browser_tests flutter artwork/hug-3 \
     designer/tools/check_form.py tools website/{app.py,shipping.py,site.toml,templates,assets,FONT-LICENSE} \
     packaging/notices/ruff-LICENSE packaging/owner-guide.md packaging/build-manylinux.sh |
     xargs -0 cp --parents -t "$work/source" --
@@ -48,7 +48,7 @@ status=0
             if [[ -f /upgrade/check_upgrade.py ]]; then
                 stage="upgrade checks"
                 "$python" -I -m pip --version >&2
-                "$python" -B /upgrade/check_upgrade.py "$@" /upgrade/*.whl /output/*.whl >&2
+                "$python" -B /upgrade/check_upgrade.py "$@" /upgrade/*.whl /output/hug_dev-*.whl >&2
             fi
             echo "- $label passed"
         done

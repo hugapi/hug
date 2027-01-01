@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import hug
+import installed
 from test_runtime import HUG, api_request, server
 
 
@@ -31,7 +32,7 @@ class TypedDictInputs(unittest.TestCase):
         )
         site.mkdir(parents=True, exist_ok=True)
         self.site = site
-        (site / "hug").symlink_to(Path(hug.__file__).parent, target_is_directory=True)
+        installed.link(site)
         package = site / "ticketkit"
         package.mkdir()
         (package / "__init__.py").write_text("""
@@ -204,7 +205,7 @@ def batch(ticket: list[Ticket]): pass
                 (200, b'{"count":1}'),
             )
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
     def test_mcp_object_schema(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
@@ -212,7 +213,9 @@ def batch(ticket: list[Ticket]): pass
         # Isolated library lookup does not run site initialization hooks.
         # Share installed dependencies without making the project importable.
         for entry in Path(hug.__file__).parent.parent.iterdir():
-            if entry.name != "hug" and (entry.is_dir() or entry.suffix == ".py"):
+            if entry not in installed.FOLDERS and (
+                entry.is_dir() or entry.suffix == ".py"
+            ):
                 (self.site / entry.name).symlink_to(
                     entry, target_is_directory=entry.is_dir()
                 )

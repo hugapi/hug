@@ -17,6 +17,7 @@ import venv
 from contextlib import contextmanager
 from pathlib import Path
 
+import installed
 from test_runtime import HUG
 
 HAS_FLUTTER = importlib.util.find_spec("hug_flutter") is not None
@@ -41,13 +42,11 @@ def client(script, *, protocol=None, executable=True):
     """Keep the peer and its executable permissions out of the real wheel."""
     import hug_flutter
 
-    import hug
-
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         venv.EnvBuilder(symlinks=True).create(root)
         site = Path(sysconfig.get_path("purelib", vars={"base": tmp}))
-        (site / "hug").symlink_to(Path(hug.__file__).parent)
+        installed.link(site)
         (root / "bin/hug").symlink_to(HUG)
         package = site / "hug_flutter"
         package.mkdir()

@@ -23,7 +23,7 @@ ERROR = {
         {
             "code": "invalid_float",
             "field": "weight",
-            "message": "weight must be a finite number.",
+            "message": "weight must be a number.",
         }
     ]
 }

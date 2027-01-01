@@ -1,0 +1,11 @@
+"""The files of hug-dev. Use them through hug, such as hug.store.
+
+The core adds this folder to hug's own search path. The empty path below keeps
+any module from also loading under this package's name as a second copy.
+"""
+
+import os  # Python has it loaded already. pathlib would cost 10 ms.
+
+__version__ = "3.0.0a3"
+FOLDER = os.path.dirname(__file__)
+__path__ = []

@@ -20,9 +20,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import get_origin
 
+from hug.rendering import ProjectionError, bindings
+
 import hug
 from hug import rendering
-from hug.rendering import ProjectionError, bindings
 
 COMPONENT_VERSION = 2
 ROOT = Path(__file__).resolve().parent

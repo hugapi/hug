@@ -82,7 +82,7 @@ class WheelComparison(unittest.TestCase):
 class SourceExercises(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.archive = self.root / "hug-3.0.0a3.tar.gz"
+        self.archive = self.root / "hug_dev-3.0.0a3.tar.gz"
         self.files = [
             "THIRD_PARTY_NOTICES.txt",
             "tools/check_notices.py",
@@ -100,8 +100,8 @@ class SourceExercises(unittest.TestCase):
             "crates/hug-launch/src/lib.rs",
             "crates/hug-author/examples/insert_fixture.rs",
             "crates/hug-render/src/form.css",
-            "python/hug/_native.pyi",
-            "python/hug/_worker.py",
+            "python/_hug_dev/_native.pyi",
+            "python/_hug_dev/_worker.py",
             "docs/insert.md",
             "examples/board/board.py",
             "examples/blog/templates/index.html",
@@ -178,17 +178,17 @@ class SourceExercises(unittest.TestCase):
         with tarfile.open(self.archive, "w:gz") as bundle:
             for name in self.files:
                 if name != omit:
-                    bundle.add(self.root / name, f"hug-3.0.0a3/{name}")
+                    bundle.add(self.root / name, f"hug_dev-3.0.0a3/{name}")
             for name, kind in extra:
                 member = tarfile.TarInfo(name)
                 member.type = kind
                 if member.islnk() or member.issym():
-                    member.linkname = "hug-3.0.0a3/Cargo.toml"
+                    member.linkname = "hug_dev-3.0.0a3/Cargo.toml"
                 bundle.addfile(member)
 
     def test_setuptools_metadata_and_directories_are_allowed(self):
-        root = "hug-3.0.0a3"
-        egg = f"{root}/python/hug.egg-info"
+        root = "hug_dev-3.0.0a3"
+        egg = f"{root}/python/hug_dev.egg-info"
         self.build(
             extra=[
                 (root, tarfile.DIRTYPE),
@@ -206,10 +206,10 @@ class SourceExercises(unittest.TestCase):
 
     def test_reject_unexpected_paths_even_inside_metadata(self):
         for name in (
-            "hug-3.0.0a3/python/hug/extra.py",
-            "hug-3.0.0a3/benchmarks/results/local.json",
-            "hug-3.0.0a3/python/hug.egg-info/extra.txt",
-            "hug-3.0.0a3/other/PKG-INFO",
+            "hug_dev-3.0.0a3/python/_hug_dev/extra.py",
+            "hug_dev-3.0.0a3/benchmarks/results/local.json",
+            "hug_dev-3.0.0a3/python/hug_dev.egg-info/extra.txt",
+            "hug_dev-3.0.0a3/other/PKG-INFO",
             "other/PKG-INFO",
         ):
             with self.subTest(name=name):
@@ -220,7 +220,7 @@ class SourceExercises(unittest.TestCase):
     def test_duplicate_archive_names_are_rejected_even_when_identical(self):
         for name, kind in (("PKG-INFO", tarfile.REGTYPE), ("python", tarfile.DIRTYPE)):
             with self.subTest(name=name):
-                self.build(extra=[(f"hug-3.0.0a3/{name}", kind)] * 2)
+                self.build(extra=[(f"hug_dev-3.0.0a3/{name}", kind)] * 2)
                 with self.assertRaises(ValueError):
                     VERIFY(self.archive, self.root)
         self.files.append("Cargo.toml")
@@ -230,9 +230,9 @@ class SourceExercises(unittest.TestCase):
 
     def test_reject_unsafe_directories_and_nonregular_metadata(self):
         for name in (
-            "/hug-3.0.0a3/python",
-            "hug-3.0.0a3/../other",
-            "hug-3.0.0a3/python\\hug",
+            "/hug_dev-3.0.0a3/python",
+            "hug_dev-3.0.0a3/../other",
+            "hug_dev-3.0.0a3/python\\hug",
             "other",
         ):
             with self.subTest(name=name):
@@ -246,7 +246,7 @@ class SourceExercises(unittest.TestCase):
             tarfile.CHRTYPE,
         ):
             with self.subTest(kind=kind):
-                self.build(extra=[("hug-3.0.0a3/PKG-INFO", kind)])
+                self.build(extra=[("hug_dev-3.0.0a3/PKG-INFO", kind)])
                 with self.assertRaises(ValueError):
                     VERIFY(self.archive, self.root)
 
@@ -299,7 +299,7 @@ class SourceExercises(unittest.TestCase):
             "benchmarks/html_local.py",
             "benchmarks/members.json",
             "examples/board/board.sqlite3",
-            "python/hug/__pycache__/module.pyc",
+            "python/_hug_dev/__pycache__/module.pyc",
         ):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)

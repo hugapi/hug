@@ -151,7 +151,7 @@ class A:
         self.assertIsNone(_stubs.find_stub("math", self.root / "math.py"))
 
     def test_offline_typeshed(self):
-        import hug._local  # noqa: F401 - preload before emptying sys.path
+        import hug._local_calls  # noqa: F401 - preload before emptying sys.path
 
         with patch.object(sys, "path", []):
             sig, info = resolve(math.sqrt)

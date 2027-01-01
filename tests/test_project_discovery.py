@@ -351,7 +351,7 @@ def start():
         self.cli("run", ".", "a_b", "call", success=False)
         self.assertFalse((self.root / "called").exists())
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_stdio(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
@@ -380,7 +380,7 @@ def start():
 
         asyncio.run(check())
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_mixed_inputs(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
@@ -459,7 +459,7 @@ async def repeat(word, times: int):
 
         asyncio.run(check())
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_bad_sibling(self):
         self.write("safe.py", "def greet(name): return name\n")
         self.write("bad.py", "def merge(*items): return items\n")
@@ -482,7 +482,7 @@ async def repeat(word, times: int):
             else:
                 self.assertIn(name, error)
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_planning_errors(self):
         for definition, expected in (
             ("def f(password='private'): pass", "password: secret values"),
@@ -503,7 +503,7 @@ async def repeat(word, times: int):
                 self.assertIn(expected, error)
                 self.assertNotIn("private", error)
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_rejected_stub_is_not_raw_text(self):
         self.write(
             "ops.py",
@@ -534,7 +534,7 @@ async def repeat(word, times: int):
         self.write("ops.pyi", "def label(code: int): ...")
         self.assertEqual(self.cli("run", ".", "ops", "label", "7").strip(), "7")
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_binding_diagnostics(self):
         for text, message in (
             ('raise ValueError("private canary")\ndef f(x): pass', "ValueError"),
@@ -616,7 +616,7 @@ def bad(_actor: Actor, name): return name
                 self.assertIn("public parameter", diagnostic)
                 self.assertNotIn("_actor", diagnostic)
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_imported_declaration_names_the_helper(self):
         self.write("app.py", "import helper\ndef ok(x: int): return x")
         self.write(

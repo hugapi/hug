@@ -1,0 +1,18 @@
+# A launcher that answers help and mistakes without starting Python.
+[workspace]
+
+[package]
+name = "hug-launcher-prototype"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+hug-core = { path = "../../../crates/hug-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.release]
+strip = "symbols"
+lto = "fat"
+codegen-units = 1

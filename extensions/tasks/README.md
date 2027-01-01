@@ -1,6 +1,11 @@
 # hug-tasks
 
-Install the matching development wheels together. This package requires
+The package needs only the core of Hug. Import what you use from
+`hug_tasks`, and use `python -m hug_tasks task`, `worker` and `tasks` where
+this text says `hug task`, `hug worker` and `hug tasks`. Async tasks, tasks
+without types, managed effects, project plans and named services need hug-dev.
+
+With hug-dev, install the matching development wheels together. This package requires
 Hug extension API 2 for validation before dispatch. Run `hug extensions
 check` after upgrading. In a trusted project add
 `[tool.hug.extensions]` with `enabled = ["hug-tasks"]` to pyproject.toml.
@@ -19,6 +24,15 @@ def double(number: int) -> int:
 Run `hug task double 21` or enqueue with `hug task double 21 --enqueue`.
 Run `hug worker . --once` in another process. Omit --once for a foreground
 poller. Use `hug tasks --ui`, `hug tasks logs ID` and `hug tasks cancel ID`.
+A task with `@hug.action(..., confirm=)` asks the person who runs `hug task`, or
+takes the complete `--yes` flag. Each job records its action and confirmation
+text. A worker marks the job incompatible if either declaration changes
+before it claims the job. This also applies to tasks wrapped by `hug.local`.
+`Queue.submit` is a call of the program and does not ask. Supply record inputs
+as nested dictionaries to `Queue.submit`. Use ISO text for datetimes, including
+a UTC offset when needed. Declare each record as a named input. A record
+can contain another record. Both installations refuse optional records,
+containers of records, variadic record inputs and file uploads before enqueueing.
 Use one private trusted directory per principal. The SQLite database includes
 plaintext JSON arguments, checkpoints and results. Never serve the directory.
 
@@ -308,7 +322,7 @@ reopens the same durable queue. The worker stays separate from these clients.
 
 ## Review a project from an MCP client
 
-Install the matching `hug[mcp]` and `hug-tasks` wheels. Review the tool
+Install the matching `hug[mcp-sdk]` and `hug-tasks` wheels. Review the tool
 before starting the stdio server from the trusted project directory.
 
 ```sh

@@ -31,10 +31,10 @@ def build():
 
     import renderer
     import workshop
+    from hug._async import AsyncBridge
     from mobile_selection import names, review
 
     from hug import _worker
-    from hug._async import AsyncBridge
 
     _worker._handshake("3.0.0-alpha.3+protocol.28")
     session = renderer.Session()

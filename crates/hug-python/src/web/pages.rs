@@ -516,7 +516,7 @@ impl Request {
             None
         } else {
             Some(
-                App::kwargs(py, args)
+                App::kwargs(py, args, &site.app.plan.fields)
                     .map_err(|e| super::application_error(py, e, site.quiet_errors()))?,
             )
         };

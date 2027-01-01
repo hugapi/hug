@@ -122,6 +122,37 @@ pub fn command_boolean(word: &str) -> Result<bool, &'static str> {
     }
 }
 
+/// CPython refuses to read a longer decimal integer by default.
+const MAX_INTEGER_DIGITS: usize = 4300;
+
+/// Read an optional sign followed by ASCII digits. JSON numbers here hold at
+/// most 64 bits, so a larger integer keeps its exact decimal spelling as text.
+/// Only a command may receive one. Forms and queries share the JSON range.
+fn integer(text: &str, source: Source) -> Option<Value> {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    if !(1..=MAX_INTEGER_DIGITS).contains(&digits.len()) {
+        return None;
+    }
+    if let Ok(number) = text.parse::<i64>() {
+        return Some(number.into());
+    }
+    (source == Source::Command && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| Value::String(text.trim_start_matches('+').to_owned()))
+}
+
+/// Infinity by name. JSON has no such number, so it stays text until Python gets
+/// it. A number too large for a float is not infinity, and NaN is no number.
+fn infinity(text: &str) -> Option<Value> {
+    let (sign, name) = match text.strip_prefix('-') {
+        Some(name) => ("-", name),
+        None => ("", text.strip_prefix('+').unwrap_or(text)),
+    };
+    ["inf", "infinity"]
+        .iter()
+        .any(|known| name.eq_ignore_ascii_case(known))
+        .then(|| Value::String(format!("{sign}inf")))
+}
+
 /// A pragmatic address syntax check. No mailbox or DNS lookup.
 fn email(address: &str) -> bool {
     let Some((user, host)) = address.split_once('@') else {
@@ -273,11 +304,12 @@ impl Field {
                 .or_else(|| text.filter(|_| external)?.parse().ok())
                 .filter(|v| v.is_finite())
                 .map(Value::from)
-                .ok_or_else(|| error("invalid_float", "a finite number")),
+                .or_else(|| infinity(text.filter(|_| external)?))
+                .ok_or_else(|| error("invalid_float", "a number")),
             Kind::Integer => raw
                 .as_i64()
-                .or_else(|| text.filter(|_| external)?.parse().ok())
                 .map(Value::from)
+                .or_else(|| integer(text.filter(|_| external)?, source))
                 .ok_or_else(|| error("invalid_integer", "an integer")),
             Kind::Boolean => {
                 match (source, text) {
@@ -907,6 +939,68 @@ mod tests {
     }
 
     #[test]
+    fn integers_are_strict_and_only_commands_exceed_the_wire_range() {
+        let field = Field {
+            kind: Kind::Integer,
+            ..plan().fields[0].clone()
+        };
+        let sources = [Source::Command, Source::Query, Source::Form];
+        for (word, expected) in [("+2", 2), ("-0", 0), ("007", 7)] {
+            for source in sources {
+                assert_eq!(field.parse(&json!(word), source), Ok(json!(expected)));
+            }
+        }
+        for word in [
+            "", "+", " 2", "2 ", "1_000", "٣", "２", "--2", "+-2", "2.0", "0x2",
+        ] {
+            for source in sources {
+                assert_eq!(
+                    field.parse(&json!(word), source).unwrap_err().code,
+                    "invalid_integer"
+                );
+            }
+        }
+        let padded = "0".repeat(MAX_INTEGER_DIGITS + 1);
+        assert!(field.parse(&json!(padded), Source::Command).is_err());
+        let rule = Bounds::new("int", serde_json::from_value(json!({"ge": 0})).unwrap()).unwrap();
+        assert!(rule.accepts(&json!(0)) && rule.accepts_beyond(false));
+        assert!(!rule.accepts(&json!("hello")) && !rule.accepts_beyond(true));
+        let long = "9".repeat(MAX_INTEGER_DIGITS);
+        for (word, expected) in [
+            ("9223372036854775808", "9223372036854775808"),
+            ("+9223372036854775808", "9223372036854775808"),
+            ("-9223372036854775809", "-9223372036854775809"),
+            (&long, &long),
+        ] {
+            assert_eq!(
+                field.parse(&json!(word), Source::Command),
+                Ok(json!(expected))
+            );
+            for source in [Source::Query, Source::Form, Source::Json] {
+                assert!(field.parse(&json!(word), source).is_err());
+            }
+        }
+        assert!(field.parse(&json!(long + "9"), Source::Command).is_err());
+
+        let bounded = |limits| Field {
+            kind: Kind::Bounded(Box::new(
+                Bounds::new("int", serde_json::from_str(limits).unwrap()).unwrap(),
+            )),
+            ..field.clone()
+        };
+        let big = [json!("9223372036854775808"), json!("-9223372036854775809")];
+        for value in &big {
+            let error = bounded(r#"{"ge":0,"le":5}"#)
+                .parse(value, Source::Command)
+                .unwrap_err();
+            assert_eq!(error.code, "outside_bounds");
+        }
+        let floor = bounded(r#"{"gt":0}"#);
+        assert!(floor.parse(&big[0], Source::Command).is_ok());
+        assert!(floor.parse(&big[1], Source::Command).is_err());
+    }
+
+    #[test]
     fn repeated_positionals_reserve_a_trailing_scalar() {
         let mut quote = plan();
         let mut names = quote.fields[0].clone();
@@ -1037,7 +1131,8 @@ mod tests {
     fn reject_unknown_missing_and_bad_values() {
         for x in [
             json!("NaN"),
-            json!("inf"),
+            json!("1e400"),
+            json!("-+inf"),
             json!(true),
             json!(null),
             json!(""),
@@ -1049,6 +1144,30 @@ mod tests {
             .bind(&Inputs::from([("other".into(), true.into())]), Source::Json)
             .unwrap_err();
         assert_eq!(errors.len(), 2);
+    }
+    #[test]
+    fn a_word_can_say_infinity_and_json_cannot() {
+        let bind = |plan: &Plan, text: &str, source| {
+            plan.bind(&Inputs::from([("weight".into(), json!(text))]), source)
+                .map(|values| values["weight"].clone())
+        };
+        let mut plan = plan();
+        for source in [Source::Command, Source::Query, Source::Form] {
+            for (text, held) in [("inf", "inf"), ("+Infinity", "inf"), ("-INF", "-inf")] {
+                assert_eq!(bind(&plan, text, source), Ok(json!(held)));
+            }
+        }
+        assert!(bind(&plan, "inf", Source::Json).is_err());
+        let limits = |text: &str| serde_json::from_str(text).unwrap();
+        for (rule, text, fits) in [
+            (r#"{"ge":0}"#, "inf", true),
+            (r#"{"ge":0}"#, "-inf", false),
+            (r#"{"ge":0,"le":100}"#, "inf", false),
+        ] {
+            let rule = Bounds::new("float", limits(rule)).unwrap();
+            plan.fields[0].kind = Kind::Bounded(Box::new(rule));
+            assert_eq!(bind(&plan, text, Source::Query).is_ok(), fits, "{text}");
+        }
     }
     #[test]
     fn only_blank_required_form_numbers_use_missing_field_feedback() {

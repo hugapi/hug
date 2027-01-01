@@ -11,7 +11,7 @@ Use a fresh CPython 3.12 virtual environment and a release wheel. From the
 repository root, install the client dependencies and run a short check.
 
 ```sh
-python -m pip install --only-binary=:all: wheelhouse/hug-3*.whl \
+python -m pip install --only-binary=:all: wheelhouse/hug*-3*.whl \
   aiohttp==3.14.5 psutil==7.2.2
 python -I -B benchmarks/form.py --repeat 1 --warmup 1 --seconds 1 --rate 100 --burst 30 > smoke.json
 ```

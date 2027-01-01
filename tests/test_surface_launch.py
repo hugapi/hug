@@ -228,7 +228,7 @@ def protected(*, _actor=None): raise AssertionError
             self.assertEqual(api_request(host, "/my_endpoint"), (200, b'"result"'))
             self.assertEqual(api_request(host, "/my_cli_endpoint")[0], 404)
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
     def test_protocol(self):
         for source, names, values in (
             (PLAIN, ["add", "subtract"], [3, -1]),

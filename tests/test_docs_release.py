@@ -117,7 +117,7 @@ def attach(data: Annotated[bytes, hug.File(max_bytes=64)], *, _owner): pass
             ("examples/shipping/file", "calculate_shipping", False),
             ("examples/express/file", "calculate_shipping", False),
             ("examples/timer/timer", "seconds", True),
-            ("python/hug/docs", "build", True),
+            ("python/_hug_dev/docs", "build", True),
         ):
             with self.subTest(module=module):
                 page, args = self.reference(module, name)

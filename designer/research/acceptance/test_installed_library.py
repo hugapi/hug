@@ -17,7 +17,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 STUDIO = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(STUDIO / "tools"), str(STUDIO / "tests")]
-from check_install import environment
+from check_install import companions, environment
 from library_explorer_fixture import PACKAGE, build, snapshot
 from test_runtime import SUFFIX, api, server, source_argument
 
@@ -27,7 +27,7 @@ SHIPPING = "parcel_ledger.calculate_shipping"
 class InstalledLibrary(unittest.TestCase):
     def setUp(self):
         wheels = Path(os.environ["HUG_STUDIO_WHEELS"]).resolve(strict=True)
-        (core,) = wheels.glob("hug-*.whl")
+        (core,) = wheels.glob("hug_dev-*.whl")
         (editor,) = wheels.glob("hug_studio-*.whl")
         base = Path(
             self.enterContext(tempfile.TemporaryDirectory(prefix="Studio library "))
@@ -44,6 +44,7 @@ class InstalledLibrary(unittest.TestCase):
             "--no-deps",
             "--no-compile",
             "--quiet",
+            *companions(core),
             core,
             editor,
             self.fixture.wheel,

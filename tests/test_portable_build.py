@@ -29,8 +29,12 @@ class Portable(unittest.TestCase):
         (self.source / "bin").mkdir(parents=True)
         (self.source / "bin/python").touch()
         self.output = self.root / "recipient"
-        self.wheel = self.root / "hug-1-py3-none-any.whl"
-        self.wheel.write_bytes(b"invalid")
+        self.wheels = [
+            self.root / f"{n}-1-py3-none-any.whl"
+            for n in ("hug", "hug_cli", "hug_storage", "hug_tui", "hug_dev")
+        ]
+        for wheel in self.wheels:
+            wheel.write_bytes(b"invalid")
         self.bundle = {
             "target": "work.py",
             "files": {"work.py": "raise AssertionError", "items.csv": "a,b\n"},
@@ -38,7 +42,7 @@ class Portable(unittest.TestCase):
 
     def build(self):
         _portable.build(
-            self.output, self.source, [self.wheel], self.bundle, b"{}", _launcher
+            self.output, self.source, self.wheels, self.bundle, b"{}", _launcher
         )
 
     def test_clean_copy_and_explicit_resources(self):

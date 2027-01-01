@@ -1,0 +1,12 @@
+[package]
+name = "hug-source-prototype"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ruff_python_ast = "=0.0.25"
+ruff_python_parser = "=0.0.25"
+ruff_text_size = "=0.0.25"
+
+[workspace]

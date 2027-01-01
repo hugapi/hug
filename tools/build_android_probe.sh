@@ -18,7 +18,7 @@ cp -R "$prefix/lib/python3.15" "$prefix/lib/libpython3.15.so" \
     "$prefix"/lib/lib*_python.so "$out/lib/"
 package="$out/lib/python3.15/site-packages/hug"
 mkdir -p "$package"
-cp -R python/hug/. "$package/"
+cp -R python/_hug_dev/. "$package/"
 cp "$CARGO_TARGET_DIR/x86_64-linux-android/release/lib_native.so" "$package/_native.so"
 cp flutter/runtime.py "$out/renderer.py"
 cp examples/workshop/journal/file.py "$out/workshop.py"

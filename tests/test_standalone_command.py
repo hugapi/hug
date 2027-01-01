@@ -145,7 +145,7 @@ assert not {"hug._worker", "hug._registry", "hug._native", "hug._components", "h
     def test_group_policy_before_and_after_binding(self):
         for policy in (
             {"defaults": {"dry_run": True}},
-            {"result": "silent"},
+            {"result": "data"},
             {"output": "json"},
             {"options": {"dry_run": hug.Option(default=True)}},
         ):
@@ -165,6 +165,21 @@ assert not {"hug._worker", "hug._registry", "hug._native", "hug._components", "h
                 self.assertEqual(hug.CliRunner(app).invoke(["deploy"]).exit_code, 0)
                 self.assertEqual(self.calls, [True])
                 self.calls.clear()
+
+    def test_a_group_entry_leaves_the_function_to_others(self):
+        """The same answer as without hug-dev: the entry has the settings."""
+        app = hug.Group(requires=lambda: False)
+
+        def deploy(dry_run: bool = False):
+            self.calls.append(dry_run)
+
+        app.cli(result="silent")(deploy)
+        self.assertEqual(hug.Command(deploy).main(["--dry-run"]), 0)
+        self.assertEqual(self.calls, [True])
+        self.calls.clear()
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(app.main(["deploy"]), 1)
+        self.assertFalse(self.calls)
 
     def test_terminal_controls_are_quoted_on_error(self):
         stream = io.StringIO()
@@ -360,7 +375,8 @@ assert not {"hug._worker", "hug._registry", "hug._native", "hug._components", "h
 
         command = hug.Command(run, section_starts={"jobs": "Execution"})
         self.assertEqual(
-            [f.name for f in command.groups["Execution"]], ["jobs", "debug"]
+            [i["name"] for i in command.plan["items"] if i["section"] == "Execution"],
+            ["jobs", "debug"],
         )
         for description in ("Source file", "Workers", "Verbose logging"):
             self.assertIn(description, command.format_help())

@@ -5,6 +5,7 @@ from enum import StrEnum
 from typing import Annotated, Literal
 
 import hug
+from hug._registry import bindings
 
 
 class CommandMetadata(unittest.TestCase):
@@ -53,7 +54,7 @@ class CommandMetadata(unittest.TestCase):
         root.cli("renamed")(disabled)
         root.cli("quiet", help_option=False)(ordinary)
         self.assertEqual(
-            {entry.name: entry.command_help_option for entry in root.__hug_bindings__},
+            {entry.name: entry.command_help_option for entry in bindings(root)},
             {
                 "child disabled": False,
                 "child ordinary": True,
@@ -715,7 +716,7 @@ class CommandMetadata(unittest.TestCase):
         result = runner.invoke(["rate", "--help"])
         self.assertIn("max 10", result.stdout)
         self.assertIn("min 0, max 100", result.stdout)
-        for argv in (["bad"], ["1", "--score=nan"], ["1", "--score=inf"]):
+        for argv in (["bad"], ["1", "--score=nan"], ["1", "--score=1e400"]):
             result = runner.invoke(["rate", *argv], env={"SCORE": None})
             self.assertEqual(result.exit_code, 2, result)
         self.assertEqual(events, [])
@@ -725,6 +726,7 @@ class CommandMetadata(unittest.TestCase):
         for args, env, expected in (
             (["11", "--score=-3"], "bad", (10, 0.0)),
             (["5"], "101", (5, 100.0)),
+            (["5"], "inf", (5, 100.0)),
             (["-1"], None, (-1, 33.5)),
         ):
             result = runner.invoke(

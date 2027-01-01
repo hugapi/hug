@@ -184,14 +184,14 @@ class Recurrence(unittest.TestCase):
         tick(worker, START)
         other = self.worker(scheduled(every(120)))
         before = inspect_timer(other, "publish")
-        original = fn.__hug_next__
+        original = fn.__queue_next__
 
         def changed(now):
             replace_timer(other, before, other.functions["publish"], after=now)
             return original(now)
 
         with (
-            patch.object(fn, "__hug_next__", changed),
+            patch.object(fn, "__queue_next__", changed),
             self.assertRaisesRegex(ValueError, "differs"),
         ):
             tick(worker, DUE)
@@ -211,7 +211,7 @@ class Recurrence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "this queue"):
             replace_timer(south, snapshot, fn, after=DUE)
         with self.assertRaisesRegex(ValueError, "matching"):
-            replace_timer(north, snapshot, fn.__hug_next__, after=DUE)
+            replace_timer(north, snapshot, fn.__queue_next__, after=DUE)
         job = north.submit(fn)
         with self.assertRaisesRegex(ValueError, "active"):
             replace_timer(north, snapshot, fn, after=DUE)

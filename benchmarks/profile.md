@@ -13,7 +13,7 @@ library. These commands assume one matching wheel in `wheelhouse`.
 
 ```sh
 python3.12 -m venv /tmp/hug-profile
-/tmp/hug-profile/bin/python -m pip install --no-index wheelhouse/hug-3*.whl
+/tmp/hug-profile/bin/python -m pip install --no-index wheelhouse/hug*-3*.whl
 /tmp/hug-profile/bin/python -I benchmarks/profile.py --pairs 2 --warmup 10 --samples 20 > smoke.json
 /tmp/hug-profile/bin/python -I benchmarks/profile.py > profile.json
 gzip -n -c profile.json > profile.json.gz

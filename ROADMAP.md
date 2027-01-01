@@ -11,6 +11,16 @@ and rollback on identified artifacts. Treat Linux CPython 3.12 as the
 reference trial. Other platforms require their own evidence. Earlier
 priorities below describe individual workstreams.
 
+## Proposed · one shared core
+
+[Stage 0](research/shared-core.md) measured a small core that every interface
+would depend on. The maintainer chose Python for the core and the interfaces,
+and Rust for reading source and serving HTTP. The [goal](SHARED_CORE_GOAL.md)
+lists the stages and their gates. [Stage 1](research/shared-core-stage-1.md),
+the core and hug-cli, and [Stage 2](research/shared-core-stage-2.md), the full
+package on top of them, are built and measured on Linux. [Stage 3](research/shared-core-stage-3.md) is in progress. The
+[proposed HOPE 321 amendment](docs/shared-core.patch) follows that choice.
+
 ## Draft · Level Zero
 
 Verify [explicitly named scripts](docs/level-zero.md) across local hosts before considering a change to discovery policy. Keep directory and package discovery limited to existing declarations.

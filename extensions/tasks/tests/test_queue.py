@@ -204,7 +204,7 @@ class Jobs(unittest.TestCase):
 
     def test_calendar(self):
         def due(expression, after, zone="UTC"):
-            return hug.cron(expression, zone=zone)(lambda: None).__hug_next__(after)
+            return hug.cron(expression, zone=zone)(lambda: None).__queue_next__(after)
 
         start = datetime(2096, 2, 29, tzinfo=UTC)
         self.assertEqual(due("0 0 29 2 *", start), datetime(2104, 2, 29, tzinfo=UTC))
@@ -266,7 +266,7 @@ class Jobs(unittest.TestCase):
         calls = []
 
         @hug.task()
-        @hug.local(requires=lambda: "private denial")
+        @hug.managed(requires=lambda: "private denial")
         def denied():
             calls.append(1)
 
@@ -423,7 +423,7 @@ class Jobs(unittest.TestCase):
         def read() -> int: ...
         @hug.task()
         @hug.effects(read)
-        @hug.local(requires=lambda: "denied")
+        @hug.managed(requires=lambda: "denied")
         def denied():
             calls.append("body")
 

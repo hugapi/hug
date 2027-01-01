@@ -14,7 +14,7 @@ const MODULES: &[(&str, &str)] = sources![
     "examples/six_interfaces/app.py",
     "examples/express/file.py",
     "examples/timer/timer.py",
-    "python/hug/docs.py",
+    "python/_hug_dev/docs.py",
 ];
 
 const GUIDES: &[(&str, &str)] = sources![
@@ -115,6 +115,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/section-insertion.md",
     "docs/section-text.md",
     "docs/sections.md",
+    "docs/shared-core.md",
     "docs/shared-repair.md",
     "docs/shipping-journey.md",
     "docs/shipping-site.md",

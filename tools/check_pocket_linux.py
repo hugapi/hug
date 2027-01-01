@@ -42,7 +42,8 @@ def check():
     if updater and not key:
         parser.error("The updater requires --verify-key")
     verifier = (
-        Path(__file__).resolve().parents[1] / "python/hug/surface/verify-install.sh"
+        Path(__file__).resolve().parents[1]
+        / "python/_hug_dev/surface/verify-install.sh"
     )
     pictures = args.pictures.absolute()
     pictures.mkdir()

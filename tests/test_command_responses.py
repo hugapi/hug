@@ -56,9 +56,9 @@ class CommandResponses(unittest.TestCase):
         commands = hug.Group()
         commands.include(items, http=False)
         self.assertEqual(hug.openapi(commands)["paths"], {})
-        for app in (items, commands):
+        for app, path in ((items, []), (commands, ["items"])):
             runner = hug.CliRunner(app)
-            for args in (["items", "show", "--help"], ["--completion", "bash"]):
+            for args in ([*path, "show", "--help"], ["--completion", "bash"]):
                 result = runner.invoke(args, prog_name="inventory")
                 self.assertEqual(result.exit_code, 0, result.stderr)
                 self.assertIn("show", result.stdout)
@@ -71,8 +71,8 @@ class CommandResponses(unittest.TestCase):
                 response = client.get(f"/{sku}")
                 self.assertEqual(response.status_code, status)
                 self.assertEqual(response.json(), body)
-                for app in (items, commands):
-                    result = hug.CliRunner(app).invoke(["items", "show", str(sku)])
+                for app, path in ((items, []), (commands, ["items"])):
+                    result = hug.CliRunner(app).invoke([*path, "show", str(sku)])
                     self.assertEqual(result.exit_code, int(status == 404), result)
                     self.assertEqual(json.loads(result.stderr or result.stdout), body)
                     self.assertEqual(

@@ -239,8 +239,8 @@ class NamedCommands(unittest.TestCase):
         runner = hug.CliRunner(fixed)
         script = runner.invoke(["--completion", "bash"], prog_name="inventory")
         self.assertIn("--tag", script.stdout, script)
-        self.assertEqual(runner.invoke(["reports", "export"]).stdout, "")
-        result = runner.invoke(["reports", "export", "--tag", "red", "--tag", "blue"])
+        self.assertEqual(runner.invoke(["export"]).stdout, "")
+        result = runner.invoke(["export", "--tag", "red", "--tag", "blue"])
         self.assertEqual(result.stdout, '["red","blue"]\n', result)
 
     def test_denial_scoped_override_and_cleanup(self):

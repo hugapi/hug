@@ -226,7 +226,6 @@ class TerminalTests(unittest.TestCase):
 
     def test_review_changed_before_import(self):
         from hug._app_session import Unsupported, select
-
         from hug._flutter_project import catalog
 
         with tempfile.TemporaryDirectory() as folder:

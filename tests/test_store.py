@@ -18,6 +18,7 @@ from pathlib import Path
 from threading import Barrier
 from unittest.mock import patch
 
+import hug
 from hug import store
 
 EMAIL = "private@example.invalid"
@@ -213,7 +214,7 @@ if 'sqlite3' in sys.modules:
                 "-S",
                 "-c",
                 source,
-                Path(store.__file__).resolve().parents[1],
+                Path(hug.__file__).resolve().parents[1],
             ],
             check=True,
             cwd=self.path.parent,

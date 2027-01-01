@@ -11,7 +11,7 @@ import sys
 import hug
 from hug.asgi import Application
 
-@hug.local()
+@hug.managed()
 @hug.cli()
 @hug.mcp()
 @hug.web()
@@ -35,7 +35,22 @@ assert add.raw("1", "2") == "12"
 assert "a" in add("x", "2")["errors"]
 ```
 
-Without `@hug.local()`, `add("1", "2")` keeps ordinary Python semantics.
+This is the `hug.local` of Hug 2 with its settings: directives, context hooks,
+conversion and an `errors` mapping. In Hug 3 the plain `hug.local` is stricter.
+It raises `hug.InputError`, converts nothing unless you pass `text=True`, and
+belongs to [the shared core](shared-core.md). When you move from Hug 2, rename
+`@hug.local(...)` to `@hug.managed(...)` to keep what your callers rely on. One
+conversion differs: a `float` no longer accepts NaN. Infinity is still fine.
+
+A `requires=` check must return `True`, for managed calls and for every route and
+command. In Hug 2 a check that returned nothing let the call through, so a
+forgotten `return` did too. Now it refuses the call. Look for checks that only
+raise or log, and end them with `return True`. A check given to `@hug.managed`, or
+to `@hug.get` or `@hug.cli` outside a group, belongs to the function, so every
+interface asks it. A check given to a group or in one belongs to
+[that group](shared-core.md), and `hug.call` does not ask it.
+
+Without `@hug.managed()`, `add("1", "2")` keeps ordinary Python semantics.
 Use `hug.call(add, "1", "2")` for one managed call. Await async functions.
 Python binding still rejects duplicate arguments and unknown keywords. Missing required
 fields and failed conversions normally return an `errors` mapping. Local errors can
@@ -46,7 +61,7 @@ For a managed Python call, annotate each extra argument with its element type.
 ```python
 import hug
 
-@hug.local()
+@hug.managed()
 def invoice(*prices: int, **fees: int):
     return sum(prices) + sum(fees.values())
 
@@ -74,7 +89,7 @@ and constraints still run. For instance, `int | None` converts non-null values
 to integers, and `Annotated[int, hug.Range(ge=1)]` rejects zero.
 Use an explicit converter when you need validation for a forwarded value.
 
-You can put `@hug.local()` above or below `@classmethod` or `@staticmethod`.
+You can put `@hug.managed()` above or below `@classmethod` or `@staticmethod`.
 A class method receives the class through which it was called, including
 subclasses. For raw access, pass the receiver explicitly just as you would
 to the original unbound function, for example `Account.credit.raw(Account, "5")`.
@@ -94,7 +109,7 @@ pair = partial(subtotal, "2")
 assert hug.call(pair, "4") == 8
 ```
 
-If you use `@hug.local()`, apply it before creating the partial. Normal
+If you use `@hug.managed()`, apply it before creating the partial. Normal
 Python keyword overrides still work. Hug rejects direct registration of
 partials because their reduced signatures can hide inputs used by policy.
 Keep the original function's checks and signature on that function.
@@ -137,7 +152,7 @@ import hug
 def quantity(value):
     return value
 
-@hug.local()
+@hug.managed()
 @hug.get("/label")
 def label(name: hug.types.length(1, 20), count: quantity):
     return [name] * min(count, 5)
@@ -165,7 +180,7 @@ import hug
 
 @hug.get("/total")
 @hug.cli()
-@hug.local()
+@hug.managed()
 def total(values: tuple[int, ...]) -> int:
     return sum(values)
 
@@ -382,7 +397,7 @@ a timer explicitly with `hug.directives.Timer`.
 
 | Area | Available | Usage notes |
 | --- | --- | --- |
-| Python | `@hug.local()`, `hug.call`, `__wrapped__`, `raw`, instance methods, async, `map_params`, `version`, `directives`, `validate`, `raise_on_invalid`, `transform`, `output`, `on_invalid`, `output_invalid` | Async calls need await. Explicit False from a requirement denies. Generic return annotations describe data. |
+| Python | `@hug.managed()`, `hug.call`, `__wrapped__`, `raw`, instance methods, async, `map_params`, `version`, `directives`, `validate`, `raise_on_invalid`, `transform`, `output`, `on_invalid`, `output_invalid` | Async calls need await. Explicit False from a requirement denies. Generic return annotations describe data. |
 | Injection | `@hug.directive()`, context factory, delete context, synchronous cleanup, user and api_version | No automatic injection by arbitrary public parameter name. Use Hug 3 providers for async resources. |
 | Types | `@hug.type()`, number, text, decimal, uuid, smart_boolean, DelimitedList, InlineDictionary, OneOf, Mapping, Nullable, Chain, InRange, UUID, Decimal, Path, dates, enums and scalar Annotated bounds | Decimal travels as finite text. Paths confer no read permission. Homogeneous scalar lists and tuples accept repeated text fields or typed JSON arrays up to 128 items. Arbitrary nested containers are local only. No full schema parity. |
 | Responses | Public projection before HTTP output, text, JSON, PNG and MP4 file formatters, FileResponse, redirect, Response | Bounded downloads support [single byte ranges](http-responses.md#text-redirects-and-downloads). Use `@hug.stream` for incremental NDJSON, SSE or bytes. No automatic redirect to a returned callable. |
@@ -436,7 +451,7 @@ by `args=`, `inputs=` or a path capture. On numbered routes the
 query name for application data. A JSON body can still contain an explicit
 `api_version` field. The caller does not supply an extra field. Use
 `version: hug.directives.api_version` for another spelling. For managed
-Python calls, `@hug.local(version=2)` supplies a missing `hug_api_version`.
+Python calls, `@hug.managed(version=2)` supplies a missing `hug_api_version`.
 Ordinary Python calls retain the original signature.
 
 A Hug 2 list such as `versions=(None, 1)` accepts unspecified future
@@ -694,7 +709,7 @@ Python calls and explicit `.raw` access keep Python semantics. Keep credentials,
 to an existing typed result fail during planning.
 
 HTTP tests observe the same validation responses as a real request.
-Use `@hug.local(raise_on_invalid=True)` to propagate conversion errors
+Use `@hug.managed(raise_on_invalid=True)` to propagate conversion errors
 when calling Python directly.
 
 ## Validate a mutable record
@@ -709,7 +724,7 @@ class Line(hug.types.Schema):
     title = hug.types.text
     units = hug.types.in_range(1, 10)
 
-@hug.local()
+@hug.managed()
 @hug.post("/line")
 def save(item: Line) -> Line:
     return item
@@ -775,7 +790,7 @@ with hug.TestClient(orders) as client:
 For a managed Python call, use a schema instance for both directions.
 
 ```python
-@hug.local(on_invalid=False)
+@hug.managed(on_invalid=False)
 def normalize(line: Line()) -> Line():
     return line
 

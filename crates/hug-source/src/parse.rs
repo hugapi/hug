@@ -394,7 +394,7 @@ fn select_body(
                     && hug_import.is_some_and(|start| start < function.start())
                     && matches!(
                         d.expression.as_call_expr().and_then(checks::member),
-                        Some("inject" | "local")
+                        Some("inject" | "managed")
                     )
             })
             .count();
@@ -629,8 +629,9 @@ pub fn hide_default(name: &str) -> bool {
     redaction(name).1
 }
 
+// Keep these words equal to python/_hug_dev/_sensitive.py. The shared corpus compares them.
 fn redaction(name: &str) -> (bool, bool) {
-    let lower = name.to_lowercase();
+    let lower = name.to_lowercase().replace('.', "_");
     let blocked = [
         "password",
         "token",

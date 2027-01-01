@@ -2,16 +2,20 @@
 
 See the [Linux alpha scope and shipping walkthrough](alpha.md) for the staged build and platform limits.
 
-These instructions cover the Hug 3 development build. Get a trusted Hug 3
-wheel for your operating system, architecture and Python interpreter. The
-wheel contains a native command and its matching Python package. A Hug 2
-installation cannot run these examples.
+Hug 3 comes as three wheels of the same version. `hug` is the shared core and
+works alone. `hug-cli` offers a function as a command. `hug-dev` is the full
+toolkit with the native `hug` command, and it needs the other two. The
+instructions below are for the full toolkit, `hug[dev]`, in the Hug 3
+development build. Only the `hug-dev` wheel depends on your operating system,
+architecture and Python interpreter. To ship a small app see
+[One meaning for every interface](shared-core.md). A Hug 2 installation cannot
+run these examples.
 
 Use standard CPython for Hug's `cp311-abi3` wheels. Free-threaded CPython
 needs a separately compiled extension. The free-threaded Linux build is
 experimental and outside the supported installation path.
 
-For a first run with only the core wheel, follow the
+For a first run with only these three wheels, follow the
 [short walkthrough](first-minutes.md). Keep a single build of each
 package in the wheelhouse. Record its SHA-256 as well as `hug --build-id`.
 
@@ -22,17 +26,17 @@ packages. Both require compatible application, Studio, tasks and GraphQL
 wheels alongside the external dependencies. For the private build, use a
 complete trusted wheelhouse with `--no-index --find-links=wheelhouse` and
 pin `hug[everything]==3.0.0a3` or `hug[all]==3.0.0a3`. Installing a provider
-does not authorize it to run. Use `hug` alone for the minimal installation.
+does not authorize it to run. Use `hug[dev]` for the toolkit without providers.
 
 ## Use a fresh environment
 
 For the Linux x86-64 private build, put the matched `hug`,
-`hug-flutter` and optionally `hug-studio` wheels in `wheelhouse`.
+`hug-cli`, `hug-dev`, `hug-flutter` and optionally `hug-studio` wheels in `wheelhouse`.
 The app and studio wheels include their desktop and browser clients.
 You need a graphical session with GTK 3 for desktop windows. You do
 not need Qt or the Flutter or Dart development tools. Run these commands
 from the parent directory of the wheelhouse. Omit `studio` for apps alone.
-For commands, APIs and semantic HTML only, install the base `hug` wheel.
+For commands, APIs and semantic HTML only, install `hug[dev]`.
 
 ```sh
 python3.12 -m venv .venv
@@ -60,14 +64,14 @@ check [which interpreter Hug selected](troubleshooting.md#inspection-works-but-e
 ## Add just the features you use
 
 Semantic HTML forms (`hug web --html`), CLI, JSON API and source inspection
-work with the base wheel. For an optional feature, put the matching
+work with `hug[dev]`. For an optional feature, put the matching
 dependency wheels, including their dependencies, in the same directory.
 Run the install command again with the corresponding package selection.
 
 | Feature | Package selection | What else to prepare |
 | --- | --- | --- |
-| Terminal apps | `hug==3.0.0a3` | Standard Linux Python with curses and an interactive terminal. |
-| Local MCP tools | `hug[mcp]==3.0.0a3` | Prepare the MCP SDK and its dependencies. See [client setup](mcp.md). |
+| Terminal apps | `hug[dev]==3.0.0a3` | Standard Linux Python with curses and an interactive terminal. |
+| Local MCP tools | `hug[mcp-sdk]==3.0.0a3` | Prepare the MCP SDK and its dependencies. See [client setup](mcp.md). |
 | Flutter apps | `hug[app]==3.0.0a3` | Use the matching hug-flutter wheel for `hug ui` and `hug web`. |
 | Visual authoring | `hug[studio]==3.0.0a3` | Use the matching hug-studio wheel. Include `app` to run apps from either editor. |
 | Script requirement checks | `hug[scripts]==3.0.0a3` | The extra supplies packaging. Install the script's own dependencies separately, such as Pillow for the image example. |

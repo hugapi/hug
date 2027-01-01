@@ -152,7 +152,7 @@ class SignatureEvolution(unittest.TestCase):
                 tty.expect("Good day, Ada!" if changed else "Hello, Ada!")
                 tty.send("q")
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_mcp(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client

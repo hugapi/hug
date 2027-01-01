@@ -52,7 +52,7 @@ if __name__ == "__main__":
         if args.registered:
             target = "app.py"
             source = source.replace(
-                "@hug.local()", "@hug.ui()\n@hug.web()\n@hug.local()"
+                "@hug.managed()", "@hug.ui()\n@hug.web()\n@hug.managed()"
             )
         (folder / "app.py").write_text(source)
         if args.mode == "desktop":

@@ -415,7 +415,7 @@ class Scripts(unittest.TestCase):
             self.assertNotIn(b"private", body)
             self.assertEqual(self.calls.read_text(), "called\n" * 3)
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_stdio(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client

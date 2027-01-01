@@ -127,7 +127,7 @@ class ExampleSuite(unittest.TestCase):
         )
         self.assertNotIn("Example name", self.author("", 2))
 
-    @unittest.skipUnless(ALL, "needs curses, hug[app] and hug[mcp]")
+    @unittest.skipUnless(ALL, "needs curses, hug[app] and hug[mcp-sdk]")
     def test_seven_interface_regression_and_restoration(self):
         self.author(DRAFT + "ALL\n\n" + SAVE)
         original = self.script.read_text()
@@ -263,6 +263,7 @@ class ExampleSuite(unittest.TestCase):
         self.assertIn("list", failure["reason"])
         self.assertIn("--result items", failure["reason"])
         self.assertIn(failure["reason"], text)
+        del report["revision"]  # A digest may contain any digits.
         self.assertNotIn("3582", text + json.dumps(report))
         self.script.write_text("def quote(n: int): return [n, n+1]\n")
         self.assertIn("2 passed", self.replay())

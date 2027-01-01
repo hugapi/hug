@@ -693,7 +693,7 @@ openssl pkey -in "$scratch/trial.key" -pubout -out "$scratch/trial.pem"
 openssl dgst -sha256 -sign "$scratch/trial.key" -out pocket-10.tar.gz.sig pocket-10.tar.gz.release
 ```
 
-Use a trusted copy of `python/hug/surface/verify-install.sh` from Hug
+Use a trusted copy of `python/_hug_dev/surface/verify-install.sh` from Hug
 and an independently pinned verification key. Obtain the expected app ID
 and release number through a trusted channel. Do not use a verifier or
 public key supplied alongside an untrusted download. The recipient needs
@@ -701,7 +701,7 @@ OpenSSL, tar, gzip and the Linux installer utilities, including sha256sum.
 Run from a private directory, with a private installation prefix.
 
 ```sh
-sh "$ROOT/python/hug/surface/verify-install.sh" org.hugtrial.pocket 10 pocket-10.tar.gz pocket-10.tar.gz.sig "$scratch/trial.pem" "$HOME/MyPocket"
+sh "$ROOT/python/_hug_dev/surface/verify-install.sh" org.hugtrial.pocket 10 pocket-10.tar.gz pocket-10.tar.gz.sig "$scratch/trial.pem" "$HOME/MyPocket"
 ```
 
 The verifier stages a copy, reconstructs the record from the requested

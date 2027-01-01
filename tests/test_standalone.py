@@ -26,6 +26,14 @@ class Standalone(unittest.TestCase):
             archive.writestr(
                 "never.pth", 'import pathlib; pathlib.Path("imported").touch()'
             )
+        others = [
+            self.root / f"{n}-1-py3-none-any.whl"
+            for n in ("hug_cli", "hug_storage", "hug_tui", "hug_dev")
+        ]
+        for path in others:
+            path.write_bytes(self.wheel.read_bytes())
+        self.wheels = [self.wheel, *others]
+        self.hug = [part for path in self.wheels for part in ("--wheel", path)]
 
     def command(self, *args, error=None, helper=False):
         command = (
@@ -60,8 +68,7 @@ class Standalone(unittest.TestCase):
             "build",
             "greet",
             "--standalone",
-            "--wheel",
-            self.wheel,
+            *self.hug,
             "--include",
             "requirements.txt",
             "--capability",
@@ -76,7 +83,10 @@ class Standalone(unittest.TestCase):
         self.assertIn("--example NAME", info["launch"])
         self.assertEqual(
             info["wheels_sha256"],
-            {self.wheel.name: hashlib.sha256(self.wheel.read_bytes()).hexdigest()},
+            {
+                path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in self.wheels
+            },
         )
         self.assertEqual(info["source"]["target"], "gift.py:greet")
         self.assertEqual(
@@ -91,9 +101,9 @@ class Standalone(unittest.TestCase):
         self.assertFalse((self.root / "imported").exists())
 
     def test_helper_is_independent_of_application(self):
-        self.command("build", "greet", "--standalone", "--wheel", self.wheel)
+        self.command("build", "greet", "--standalone", *self.hug)
         self.app.write_text("def second(): pass")
-        self.command("build", "second", "--standalone", "--wheel", self.wheel)
+        self.command("build", "second", "--standalone", *self.hug)
         self.assertEqual(
             self.helper.read_bytes(), (self.root / "second.hug-installer").read_bytes()
         )
@@ -106,7 +116,15 @@ class Standalone(unittest.TestCase):
     def test_bad_inputs_and_existing_helper(self):
         self.command("build", "greet", "--wheel", self.wheel, error="--standalone")
         self.command("build", "greet", "--standalone", error="--wheel")
-        args = ("build", "greet", "--standalone", "--wheel", self.wheel)
+        self.command(
+            "build",
+            "greet",
+            "--standalone",
+            "--wheel",
+            self.wheel,
+            error="Missing hug-cli, hug-dev",
+        )
+        args = ("build", "greet", "--standalone", *self.hug)
         self.command(*args, "--wheel", self.wheel, error="only one")
         self.helper.write_text("original")
         self.command(*args, error="already exists")
@@ -123,7 +141,7 @@ class Standalone(unittest.TestCase):
         self.command("install", self.bundle, "--inspect", error="zip file")
 
     def test_failed_wheel_rolls_back(self):
-        self.command("build", "greet", "--standalone", "--wheel", self.wheel)
+        self.command("build", "greet", "--standalone", *self.hug)
         self.command(
             "install",
             self.bundle,
@@ -150,7 +168,10 @@ class Standalone(unittest.TestCase):
     )
     def test_real_offline_install(self):
         self.command(
-            "build", "greet", "--standalone", "--wheel", os.environ["HUG_TEST_WHEEL"]
+            "build",
+            "greet",
+            "--standalone",
+            *(p for w in os.environ["HUG_TEST_WHEEL"].split() for p in ("--wheel", w)),
         )
         self.command("install", self.bundle, "--accept-wheels", helper=True)
         installed = self.root / "greet"

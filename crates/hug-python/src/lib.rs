@@ -84,6 +84,31 @@ fn scalar(value: &Bound<'_, PyAny>) -> PyResult<Value> {
     }
 }
 
+/// An int whose value needs more than 64 bits. A bool is not one.
+fn big(value: &Bound<'_, PyAny>) -> bool {
+    value.is_instance_of::<PyInt>() && value.extract::<i64>().is_err()
+}
+
+/// The binder keeps an integer beyond 64 bits and infinity as text. Write one
+/// only for a field of that type. Any other field would take it for a string.
+fn command_default(value: &Bound<'_, PyAny>, kind: Option<&Kind>) -> PyResult<Value> {
+    if big(value) && matches!(kind.map(Kind::base), Some(Kind::Integer)) {
+        // A subclass may print itself differently.
+        let text = value
+            .py()
+            .get_type::<PyInt>()
+            .call_method1("__repr__", (value,))?;
+        return Ok(Value::String(text.extract()?));
+    }
+    if value.is_instance_of::<PyFloat>() && matches!(kind.map(Kind::base), Some(Kind::Float)) {
+        let n = value.extract::<f64>()?;
+        if n.is_infinite() {
+            return Ok(Value::String(n.to_string()));
+        }
+    }
+    scalar(value)
+}
+
 // Only accept the builtin data tree produced by the worker's public projection.
 fn projected(value: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(items) = value.cast::<PyList>() {
@@ -119,6 +144,24 @@ impl ScalarRule {
     }
 
     fn accepts(&self, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+        if big(value) {
+            return Ok(match self.0.scalar {
+                "int" => self.0.accepts_beyond(value.lt(0)?),
+                "float" => value
+                    .extract::<f64>()
+                    .is_ok_and(|n| self.0.accepts(&n.into())),
+                _ => false,
+            });
+        }
+        if self.0.scalar == "int" && !value.is_instance_of::<PyInt>() {
+            return Ok(false);
+        }
+        if self.0.scalar == "float" && value.is_instance_of::<PyFloat>() {
+            let n = value.extract::<f64>()?;
+            if n.is_infinite() {
+                return Ok(self.0.accepts(&n.to_string().into()));
+            }
+        }
         Ok(self.0.accepts(&scalar(value)?))
     }
 
@@ -163,19 +206,56 @@ enum Outcome<T = Value> {
     Rejected(hug_core::Errors),
 }
 
+/// The value Python gets. The binder keeps what JSON cannot hold as text, which
+/// is an integer beyond 64 bits or infinity. Give the number, never its spelling.
+fn restored<'py>(
+    py: Python<'py>,
+    kind: Option<&Kind>,
+    value: Value,
+) -> PyResult<Bound<'py, PyAny>> {
+    match (kind.map(Kind::base), value) {
+        (Some(Kind::Integer), Value::String(text)) => py.get_type::<PyInt>().call1((text,)),
+        (Some(Kind::Float), Value::String(text)) => py.get_type::<PyFloat>().call1((text,)),
+        (Some(Kind::ScalarList(item)), Value::Array(values)) => {
+            let list = PyList::empty(py);
+            for value in values {
+                list.append(restored(py, Some(item), value)?)?;
+            }
+            Ok(list.into_any())
+        }
+        (Some(Kind::Records(row)), Value::Array(values)) => {
+            let list = PyList::empty(py);
+            for value in values {
+                let Value::Object(members) = value else {
+                    list.append(desktop::output(py, value)?)?;
+                    continue;
+                };
+                let record = PyDict::new(py);
+                for (name, value) in members {
+                    let field = row.fields.iter().find(|field| field.name == name);
+                    record.set_item(name, restored(py, field.map(|f| &f.kind), value)?)?;
+                }
+                list.append(record)?;
+            }
+            Ok(list.into_any())
+        }
+        (_, value) => desktop::output(py, value),
+    }
+}
+
 impl App {
-    fn kwargs<'py>(py: Python<'py>, args: Inputs) -> PyResult<Bound<'py, PyDict>> {
+    fn kwargs<'py>(
+        py: Python<'py>,
+        args: Inputs,
+        fields: &[Field],
+    ) -> PyResult<Bound<'py, PyDict>> {
         let kwargs = PyDict::new(py);
         for (name, v) in args {
-            match v {
-                Value::Null => kwargs.set_item(name, py.None())?,
-                Value::Bool(x) => kwargs.set_item(name, x)?,
-                Value::Number(n) if n.is_i64() => kwargs.set_item(name, n.as_i64())?,
-                Value::Number(n) => kwargs.set_item(name, n.as_f64())?,
-                Value::Array(_) => kwargs.set_item(name, desktop::output(py, v)?)?,
-                Value::String(x) => kwargs.set_item(name, x)?,
-                _ => return Err(PyValueError::new_err("Unsupported argument type")),
+            if v.is_object() {
+                return Err(PyValueError::new_err("Unsupported argument type"));
             }
+            let field = fields.iter().find(|field| field.name == name);
+            kwargs.set_item(name, restored(py, field.map(|f| &f.kind), v)?)?;
         }
         Ok(kwargs)
     }
@@ -195,7 +275,7 @@ impl App {
         upload: Option<web::Payload>,
         decode: fn(&Bound<'_, PyAny>) -> PyResult<T>,
     ) -> PyResult<Outcome<T>> {
-        let kwargs = Self::kwargs(py, args)?;
+        let kwargs = Self::kwargs(py, args, &self.plan.fields)?;
         if let Some(file) = upload {
             file.supply(&kwargs)?;
         }
@@ -1077,14 +1157,20 @@ fn command_result(
         for (key, value) in extra.cast::<PyDict>()?.iter() {
             let key = key.extract::<String>()?;
             if let std::collections::btree_map::Entry::Vacant(slot) = raw.entry(key) {
+                let field = app.plan.fields.iter().find(|f| f.name == *slot.key());
+                let kind = field.map(|f| &f.kind);
                 let data = if let Ok(items) = value.cast::<PyList>() {
+                    let item = match kind {
+                        Some(Kind::ScalarList(item)) => Some(item.as_ref()),
+                        _ => None,
+                    };
                     items
                         .iter()
-                        .map(|v| scalar(&v))
+                        .map(|v| command_default(&v, item))
                         .collect::<PyResult<Vec<_>>>()
                         .map(Value::Array)
                 } else {
-                    scalar(&value)
+                    command_default(&value, kind)
                 };
                 let Ok(data) = data else {
                     return Ok((

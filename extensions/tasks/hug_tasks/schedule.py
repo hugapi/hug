@@ -4,17 +4,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from hug.schedule import next_due
-
 from .queue import Queue
 
 
 def _recurrence(rule, next_time):
     def mark(fn):
-        if hasattr(fn, "__hug_next__"):
+        if hasattr(fn, "__queue_next__"):
             raise ValueError("Choose one recurrence per task")
-        fn.__hug_next__ = next_time
-        fn.__hug_recurrence__ = rule
+        fn.__queue_next__ = next_time
+        fn.__queue_recurrence__ = rule
         return fn
 
     return mark
@@ -26,7 +24,13 @@ def every(seconds):
         raise ValueError("Choose a positive interval")
 
     def next_time(after):
-        return next_due(datetime(1970, 1, 1, tzinfo=UTC), every=interval, after=after)
+        if after.utcoffset() is None:
+            raise ValueError("Supply a timezone-aware instant")
+        start = datetime(1970, 1, 1, tzinfo=UTC)
+        try:
+            return start + ((after - start) // interval + 1) * interval
+        except OverflowError:
+            raise ValueError("The next occurrence is outside the calendar") from None
 
     return _recurrence(f"every {interval // timedelta(microseconds=1)}us", next_time)
 
@@ -150,16 +154,16 @@ def replace_timer(queue: Queue, expected: Timer, fn, *, after: datetime) -> Time
     """Replace a reviewed timer, explicitly skipping through the given instant."""
     if not isinstance(expected, Timer) or expected._queue is not queue:
         raise ValueError("Review the timer on this queue first")
-    policy = getattr(fn, "__hug_task__", None)
+    policy = getattr(fn, "__queue_task__", None)
     if (
         not policy
-        or not hasattr(fn, "__hug_recurrence__")
+        or not hasattr(fn, "__queue_recurrence__")
         or policy.name != expected.name
     ):
         raise ValueError("Supply the scheduled task matching the reviewed timer")
-    following = fn.__hug_next__(after).timestamp()
+    following = fn.__queue_next__(after).timestamp()
     replacement = Timer(
-        expected.name, following, fn.__hug_recurrence__, expected.revision + 1, queue
+        expected.name, following, fn.__queue_recurrence__, expected.revision + 1, queue
     )
     with queue.transaction() as db:
         if _timer(queue, db, expected.name) != expected:
@@ -190,7 +194,7 @@ def tick(queue, now):
     scheduled = {
         name: fn
         for name, fn in tuple(queue.functions.items())
-        if hasattr(fn, "__hug_next__")
+        if hasattr(fn, "__queue_next__")
     }
     if not scheduled:
         return
@@ -201,17 +205,19 @@ def tick(queue, now):
         for name, fn in scheduled.items():
             current = _timer(queue, db, name)
             if current:
-                _check_rule(current, fn.__hug_recurrence__)
+                _check_rule(current, fn.__queue_recurrence__)
                 if current.due > instant:
                     continue
             pending.append(name)
     if not pending:
         return
     # Calendar calculations can be slow. Do them outside the write lock.
-    targets = {name: scheduled[name].__hug_next__(now).timestamp() for name in pending}
+    targets = {
+        name: scheduled[name].__queue_next__(now).timestamp() for name in pending
+    }
     with queue.transaction() as db:
         for name, fn in scheduled.items():
-            rule = fn.__hug_recurrence__
+            rule = fn.__queue_recurrence__
             saved = _timer(queue, db, name)
             if saved:
                 _check_rule(saved, rule)

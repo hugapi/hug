@@ -12,6 +12,7 @@ from types import ModuleType
 from unittest.mock import patch
 
 import hug
+from hug._registry import bindings
 from test_runtime import HUG, server
 
 ROOT = Path(__file__).resolve().parents[1] / "examples" / "inventory"
@@ -213,7 +214,7 @@ class Client(unittest.TestCase):
             raise RuntimeError("private details")
 
         module.__hug_lifespans__ = [lifespan]
-        module.__hug_bindings__ = app.__hug_bindings__
+        module.__hug_bindings__ = list(bindings(app))
         with hug.TestClient(module) as client:
             self.assertEqual(events, ["start"])
             response = client.get("/broken")

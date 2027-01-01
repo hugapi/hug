@@ -1,6 +1,6 @@
 # Upgrade rehearsal with the original alpha verifier
 
-The [portable upgrade job](../.github/workflows/portable-upgrade.yml) builds
+The portable upgrade job builds
 [alpha 1](https://github.com/hugapi/hug/commit/ab11130492b02ae6a91fd92b38dfab3dcdbc343a)
 as the baseline for a release upgrade. On macOS the candidate's build
 hook checks the architectures of the executable and extension before

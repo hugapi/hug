@@ -117,7 +117,7 @@ def info() -> str: return "Info"
             app.tool(echo)
 
 
-@unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+@unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
 class Protocol(unittest.IsolatedAsyncioTestCase):
     async def test_catalog_pages_and_metadata(self):
         from mcp.shared.exceptions import McpError
@@ -3632,7 +3632,7 @@ def welcome() -> str:
         self.assertEqual(calls, [10, 40])
 
 
-@unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+@unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
 class Bindings(unittest.IsolatedAsyncioTestCase):
     async def test_fixed_tuple_arity_before_dispatch(self):
         from hug import MCP

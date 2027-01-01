@@ -19,16 +19,9 @@ from typing import TypeVar
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
-import hug
-from hug.extensions import (
-    before_effect,
-    bind_inputs,
-    check_cancelled,
-    execution,
-    invoke,
-    validate_call,
-)
+from hug.running import check_cancelled, execution
 
+from ._calls import before_effect, bind_inputs, in_context, invoke, validate_call
 from .outbox import Outbox, _pending
 
 F = TypeVar("F", bound=Callable)
@@ -65,6 +58,21 @@ class Policy:
     backoff: float
 
 
+def _policy(fn):
+    """Bind the worker to the actions declared when this node was queued."""
+    bound = vars(fn.__queue_task__).copy()
+    actions, seen = [], set()
+    while fn is not None and fn not in seen:
+        seen.add(fn)
+        action = getattr(fn, "__hug_action__", None)
+        if action is not None and action not in actions:
+            actions.append(action)
+        fn = getattr(fn, "__wrapped__", None)
+    if actions:
+        bound["actions"] = actions
+    return bound
+
+
 def task(
     *,
     name: str | None = None,
@@ -94,10 +102,12 @@ def task(
         if (
             not label.isidentifier()
             or label.startswith("_")
-            or hasattr(fn, "__hug_task__")
+            or hasattr(fn, "__queue_task__")
         ):
             raise ValueError("Choose a unique public task name")
-        vars(fn)["__hug_task__"] = Policy(label, repeatable, retries, timeout, backoff)
+        vars(fn)["__queue_task__"] = Policy(
+            label, repeatable, retries, timeout, backoff
+        )
         return fn
 
     return mark
@@ -105,7 +115,7 @@ def task(
 
 def workflow(**options):
     def mark(fn):
-        fn.__hug_workflow__ = True
+        fn.__queue_workflow__ = True
         return task(**options)(fn)
 
     return mark
@@ -113,7 +123,7 @@ def workflow(**options):
 
 def depends(*parents):
     def mark(fn):
-        fn.__hug_parents__ = parents
+        fn.__queue_parents__ = parents
         return fn
 
     return mark
@@ -323,12 +333,12 @@ class Queue:
     def register(self, fn, trail=()):
         if fn in trail:
             raise ValueError("Cyclic task dependency")
-        policy = getattr(fn, "__hug_task__", None)
+        policy = getattr(fn, "__queue_task__", None)
         if not policy:
             raise ValueError("Register an explicit @task() function")
         if self.functions.setdefault(policy.name, fn) is not fn:
             raise ValueError(f"Duplicate task {policy.name}")
-        for parent in getattr(fn, "__hug_parents__", ()):
+        for parent in getattr(fn, "__queue_parents__", ()):
             self.register(parent, (*trail, fn))
         return policy
 
@@ -341,7 +351,7 @@ class Queue:
             inputs = bind_inputs(fn, tuple(values))
         except TypeError as error:
             raise ValueError(
-                f"Invalid arguments for {fn.__hug_task__.name}: {error}"
+                f"Invalid arguments for {fn.__queue_task__.name}: {error}"
             ) from None
         return self._submit(fn, {fn: inputs}, {}, idempotency_key)
 
@@ -385,7 +395,7 @@ class Queue:
                 return
             self.register(node)
             parents = dict.fromkeys(
-                (*getattr(node, "__hug_parents__", ()), *dependencies.get(node, ()))
+                (*getattr(node, "__queue_parents__", ()), *dependencies.get(node, ()))
             )
             for parent in parents:
                 visit(parent, (*trail, node))
@@ -397,7 +407,7 @@ class Queue:
                 validate_call(node, *args, **kwargs)
             except TypeError as error:
                 raise ValueError(
-                    f"Invalid arguments for {node.__hug_task__.name}: {error}"
+                    f"Invalid arguments for {node.__queue_task__.name}: {error}"
                 ) from None
             order[node] = parents
 
@@ -436,10 +446,10 @@ class Queue:
                     raise CancelledError()
             ids = {}
             for node, prerequisites in order.items():
-                policy = node.__hug_task__
-                bound = vars(policy).copy()
+                policy = node.__queue_task__
+                bound = _policy(node)
                 if recurrence is not None:
-                    bound["schedule"] = [fn.__hug_task__.name, recurrence]
+                    bound["schedule"] = [fn.__queue_task__.name, recurrence]
                 policy_json = encode(bound)
                 parents = [ids[p] for p in prerequisites]
                 args, kwargs = inputs.get(node, ((), {}))
@@ -458,7 +468,7 @@ class Queue:
                         [
                             self.actor,
                             idempotency_key,
-                            project or fn.__hug_task__.name,
+                            project or fn.__queue_task__.name,
                             project if project and node is fn else policy.name,
                         ]
                     )
@@ -805,9 +815,9 @@ class Queue:
                     # Leave the entire graph for workers with the right root.
                     root, rule = binding
                     registered = self.functions.get(root)
-                    if getattr(registered, "__hug_recurrence__", None) != rule:
+                    if getattr(registered, "__queue_recurrence__", None) != rule:
                         continue
-                if encode(vars(fn.__hug_task__)) != encode(policy):
+                if encode(_policy(fn)) != encode(policy):
                     db.execute(
                         "update jobs set state='incompatible' where id=?", (row["id"],)
                     )
@@ -876,7 +886,7 @@ class Queue:
         row, fn, args, kwargs = claimed
         stop = threading.Event()
         started = time.monotonic()
-        timeout = fn.__hug_task__.timeout
+        timeout = fn.__queue_task__.timeout
 
         def cancelled():
             current = self.get(row["id"])
@@ -910,7 +920,7 @@ class Queue:
                     return
 
         def observe(item):
-            # effect_worker preserves the application's authority across threads.
+            # in_context preserves the application's authority across threads.
             # A nested submission owns a different lease and its own write guard.
             if _active.get() != (self, row):
                 return
@@ -965,7 +975,7 @@ class Queue:
             list(
                 pool.map(
                     lambda work: work(),
-                    [hug.effect_worker(loop) for _ in range(workers)],
+                    [in_context(loop) for _ in range(workers)],
                 )
             )
 
@@ -1001,7 +1011,7 @@ def submit(fn, /, *args, **kwargs):
                 nested = _children[parent] = ThreadPoolExecutor(4)
             pool = nested
 
-    pool.submit(hug.effect_worker(_drive), pool, future)
+    pool.submit(in_context(_drive), pool, future)
     return future
 
 
@@ -1025,5 +1035,5 @@ def _drive(pool, future, jobs=None):
             # A continuation can depend on its own submitter returning first.
             # Give ready siblings a turn instead of holding a slot indefinitely.
             time.sleep(0.05)
-            pool.submit(hug.effect_worker(_drive), pool, future, jobs)
+            pool.submit(in_context(_drive), pool, future, jobs)
             return

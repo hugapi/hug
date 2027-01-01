@@ -56,7 +56,7 @@ if __name__ == "__main__":
     ):
         sys.exit("Use a trusted CPython 3.12 with -I -S.")
     license_text = (Path(sysconfig.get_path("stdlib")) / "LICENSE.txt").read_text()
-    target = Path(__file__).resolve().parents[1] / "python/hug/_stdlib_docs.py"
+    target = Path(__file__).resolve().parents[1] / "python/_hug_dev/_stdlib_docs.py"
     with target.open("w") as out:
         print(
             f'"""Selected public docstrings from CPython {sys.version.split()[0]}.',

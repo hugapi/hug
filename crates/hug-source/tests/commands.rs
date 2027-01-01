@@ -29,6 +29,24 @@ fn inspect_composed_functions_without_importing() {
 }
 
 #[test]
+fn a_group_name_counts_where_it_is_included_or_mounted() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("app.py");
+    let app = "import hug\nusers=hug.CLI('users', panel='People')\n@users.cli\ndef show(): pass\n";
+    for (more, label) in [
+        ("", "show"),
+        ("hug.mount(users)\n", "users show"),
+        ("app=hug.CLI()\napp.include(users)\n", "users show"),
+        ("app=hug.CLI('all')\napp.include(users)\n", "users show"),
+    ] {
+        fs::write(root.join(file), format!("{app}{more}")).unwrap();
+        let report = commands(root, file).unwrap();
+        assert_eq!(report["commands"][0]["name"], label, "{more}");
+    }
+}
+
+#[test]
 fn reject_dynamic_and_ambiguous_declarations() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

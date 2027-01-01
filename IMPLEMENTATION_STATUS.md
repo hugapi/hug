@@ -1,12 +1,59 @@
 # Implementation status
 
-**Standalone runtimes (HOPE 306, 309, 321, 336).** The [local runtime
-guide](docs/standalone-runtimes.md) describes five Python distributions
-with disjoint imports and an exact core pin. The [installed comparison](research/standalone-runtimes.md)
-records the 28,588-byte CLI and 47,159-byte TUI closures on Linux.
-The WSGI and stdio hosts cover explicit scalar operations. Full project
-discovery, registered policy and the native launcher remain in hug.
-These are local trials pending distribution-name and platform review.
+**Shared core, Stage 0.** The [evidence](research/shared-core.md) for
+[one core shared by every interface](SHARED_CORE_GOAL.md) is complete on
+Linux x86-64. `tests/corpus` holds every interface to one set of declarations
+and lists each difference. Integers and `--no-name` switches follow one rule in
+both parsers. The native command parser and the package layout are prototypes in
+`research/shared-core` and ship nowhere. A Python launcher with the same saved
+plan started as fast as the native one. Rust does gain in serving HTTP, reading
+source and answering help without Python. The core and the interfaces will be
+Python, with Rust for reading source and serving HTTP.
+
+**Shared core, Stage 1.** `packages/core` and `packages/cli` build a 26 KB
+`hug` and an 18 KB `hug-cli`, both Python only. The [guide](docs/shared-core.md)
+covers them and the [evidence](research/shared-core-stage-1.md) records each
+gate. Every gate is met on Linux x86-64 with CPython 3.12. Other platforms,
+CPython 3.13 and the new CI step have not run. Nothing is published. An
+independent review found faults that are fixed since. The core has `hug.Group`,
+with permission that every interface enforces.
+
+**Shared core, Stage 2.** Today's full package is now `hug-dev`. It uses the
+core and hug-cli and keeps no copy of what they have, so each name has one
+owner. `hug check` reports an interface that a project uses and does not list.
+The [evidence](research/shared-core-stage-2.md) covers the suites, offline
+installs, the examples with only what they declare, and the way from Hug 2.7 and
+back. All of it is from Linux x86-64. Independent reviews found faults that are
+fixed since, and the eighth signed the stage off. A check belongs to the group
+and not to the function.
+
+**Shared core, Stage 3.** hug-http is complete on the core: several routes,
+permission, OpenAPI, a test client and ASGI or WSGI in a 71,092-byte install. It gives the same
+answers as hug-dev on 340 recorded requests. The [evidence](research/shared-core-stage-3.md)
+lists the few differences. hug-mcp offers several tools without the SDK of MCP, and
+its official client works with it. hug[tui] shows a function or a page
+in a terminal, and hug[storage] keeps records without any interface. Both moved out
+of hug-dev, which now depends on them, so each file has one owner. The older small
+builds are removed. `hug.action` says that a function changes or deletes something,
+and every interface can ask before it runs. `hug.MCP(requires=)` guards a server.
+`hug.progress` is part of the core, a dataclass is an input of every small package, and `hug[tasks]` queues work with only the core. Headings,
+text, images and links belong to the core. Undeclared top-level component results
+default to plain text over HTTP. Explicit formats retain precedence.
+The 50,364-byte core also declares bounded files, private invocation providers
+and stream item types. The full host handles resource lifetimes and transport. The
+review of `b627c6d63` found four more blockers. Follow-up fixes cover task
+confirmation, record and datetime inputs, stream descriptions and public
+content guarantees. A recheck of `6cc57df9` found additional differences in
+task inputs and public result checks. Both task installations now reject
+invalid records and file uploads, and the small HTTP, MCP and terminal hosts
+check guarantees on their public results. The follow-up to `4cce71ed` also
+rejects unsupported task record containers before submission and execution.
+The JSON adapter also checks Python type aliases for records and file uploads.
+A fresh Astra reviewer signed off on the alias and generic record fixes at
+`43e96a04`. The subsequent end-to-end review found additional issues in consent,
+permission, public output and validation. The [Stage 3 evidence](research/shared-core-stage-3.md)
+records the fixes and remaining limitations. A fresh Astra reviewer signed off
+on Stage 3 at `30be647b`.
 
 **31 December 2026 · [Terminal composition](docs/terminal-composition.md).**
 The curses host renders portable sessions with optional Textual embedding,
@@ -39,9 +86,8 @@ and inspect its read-only command snapshot. Explicit registration still
 rejects empty names.
 Individual commands can disable their help switches without removing
 parent help. The runner can capture rejected options as typed errors.
-Declare setup with `@app.callback` before adding commands. Including
-an empty group warns if its setup has no command to run it. A late
-callback cannot change an included group.
+Declare setup with `@app.callback` before adding commands. A group can be
+filled after it was included. Mounting closes it.
 
 **Command inputs.** Positional and named numeric CLI inputs accept the
 same endpoint names as `hug.Range`. Contradictory declarations fail
@@ -1345,7 +1391,7 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
 
 ### Result contracts
 
-- M2/317. python/hug/_projection.py compiles the declared shape in the
+- M2/317. python/_hug_dev/_projection.py compiles the declared shape in the
   Python worker. It accepts plain dataclasses, homogeneous sequences, string
   dictionaries, supported scalars and optional results. The native bridge
   converts the filtered tree for each adapter. tests/test_projection.py

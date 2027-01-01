@@ -6,7 +6,6 @@ import os
 import runpy
 import sys
 import tarfile
-import tomllib
 from pathlib import Path
 
 from setuptools import setup
@@ -24,7 +23,7 @@ class ApplicationSources(build_py):
 
     def run(self):
         super().run()
-        target = Path(self.build_lib) / "hug" / "_flutter_sources"
+        target = Path(self.build_lib) / "_hug_dev" / "_flutter_sources"
         target.mkdir(parents=True, exist_ok=True)
         for name in (
             "lib/components.dart",
@@ -42,8 +41,8 @@ class ApplicationSources(build_py):
 
     def find_package_modules(self, package, package_dir):
         modules = super().find_package_modules(package, package_dir)
-        if package == "hug":
-            modules.append(("hug", "_app_session", "flutter/runtime.py"))
+        if package == "_hug_dev":
+            modules.append(("_hug_dev", "_app_session", "flutter/runtime.py"))
         return modules
 
 
@@ -116,7 +115,7 @@ class MacOSWheel(bdist_wheel):
         # setuptools has staged both files by the time it writes the wheel.
         # Keep the deployment target it derived from the compiled extension.
         root = Path(self.bdist_dir)
-        (native,) = (root / "hug").glob("_native.*.so")
+        (native,) = (root / "_hug_dev").glob("_native.*.so")
         binary = root / self.data_dir / "scripts" / "hug"
         platform_tag = checker["macos_platform"]
         return python, abi, platform_tag(platform, native, binary)
@@ -129,13 +128,4 @@ commands = {
 }
 if sys.platform == "darwin":
     commands["bdist_wheel"] = MacOSWheel
-# Generate both aggregate extras from the individual requirements, including
-# any version constraints, dependency extras and environment markers.
-extras = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["tool"]["hug"][
-    "extras"
-]
-aggregate = list(dict.fromkeys(item for group in extras.values() for item in group))
-setup(
-    cmdclass=commands,
-    extras_require={**extras, "all": aggregate, "everything": aggregate},
-)
+setup(cmdclass=commands)

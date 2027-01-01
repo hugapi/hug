@@ -453,7 +453,7 @@ def shadowed(n: hug.units): ...
         def unexpected(*args, **kwargs):
             raise AssertionError("Validation must not run application code")
 
-        @hug.local(map_params={"value": "n"}, requires=unexpected)
+        @hug.managed(map_params={"value": "n"}, requires=unexpected)
         def example(n: int, hug_timer):
             unexpected()
 
@@ -464,7 +464,7 @@ def shadowed(n: hug.units): ...
         with self.assertRaises(TypeError):
             extensions.validate_call(example)
 
-        @hug.local(directives=False)
+        @hug.managed(directives=False)
         def plain(hug_timer):
             unexpected()
 

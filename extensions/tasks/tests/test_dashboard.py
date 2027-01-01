@@ -96,7 +96,7 @@ class Dashboard(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(PermissionError):
                 self.controls.dashboard("operator", "result " + job.id)
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_bounded_mcp_history(self):
         asyncio.run(self.mcp_history())
 
@@ -191,7 +191,7 @@ class Dashboard(unittest.TestCase):
         )
         self.assertEqual(self.queue.get(self.job)["state"], "cancelled")
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_clients(self):
         (self.root / "service.py").write_text("""import hug
 from board import _controls

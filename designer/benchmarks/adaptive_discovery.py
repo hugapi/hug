@@ -334,7 +334,7 @@ def main():
     args = parser.parse_args()
     if args.repeats < 1:
         parser.error("Choose a positive repeat count.")
-    (hug,) = args.wheelhouse.glob("hug-*.whl")
+    (hug,) = args.wheelhouse.glob("hug_dev-*.whl")
     (studio,) = args.wheelhouse.glob("hug_studio-*.whl")
     report = {
         "hug": artifact(HUG, hug),

@@ -6,7 +6,7 @@ import hug
 from hug.asgi import Application
 
 
-@hug.local()
+@hug.managed()
 @hug.cli()
 @hug.mcp()
 @hug.web()

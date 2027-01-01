@@ -35,11 +35,11 @@ class PlatformMatrix(unittest.TestCase):
             # Archives and binaries may legitimately differ across builders.
             receipt = {
                 "wheel": {
-                    "name": f"hug-{version}-cp311-abi3-{platform}.whl",
+                    "name": f"hug_dev-{version}-cp311-abi3-{platform}.whl",
                     "sha256": str(index) * 64,
                 },
                 "sdist": {
-                    "name": f"hug-{version}.tar.gz",
+                    "name": f"hug_dev-{version}.tar.gz",
                     "sha256": f"{index + 6:x}" * 64,
                 },
                 "manual": {"files": 78, "sha256": "c" * 64},

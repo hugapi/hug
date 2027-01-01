@@ -56,7 +56,10 @@ class LambdaPackageTests(unittest.TestCase):
         with patch.object(
             package,
             "_runtime",
-            return_value=[(package._NATIVE, b"fixture"), ("hug/_execution.py", b"")],
+            return_value=[
+                (package._NATIVE, b"fixture"),
+                ("_hug_dev/_execution.py", b""),
+            ],
         ):
 
             def build():
@@ -84,7 +87,7 @@ class LambdaPackageTests(unittest.TestCase):
                     "hug_lambda.py",
                     "hug-operation.json",
                     package._NATIVE,
-                    "hug/_execution.py",
+                    "_hug_dev/_execution.py",
                     "gadget.py",
                     "dependency-1.dist-info/WHEEL",
                 ],

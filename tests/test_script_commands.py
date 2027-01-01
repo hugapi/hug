@@ -377,9 +377,10 @@ class ScriptCommands(unittest.TestCase):
         self.assertEqual(failure.exit_code, 1, failure)
         self.assertNotIn("private", failure.stderr)
         self.assertEqual(seen, ["deny", "home"])
+        # What another application asks for this function stays there.
         hug.CLI(requires=deny).cli(home)
-        self.assertEqual(hug.CliRunner(app).invoke([]).exit_code, 2)
-        self.assertEqual(seen, ["deny", "home"])
+        self.assertEqual(hug.CliRunner(app).invoke([]).exit_code, 1)
+        self.assertEqual(seen, ["deny", "home", "home"])
         with self.assertRaises(ValueError):
             hug.CLI(default=home, require_command=True)
         with self.assertRaises(TypeError):
@@ -1883,7 +1884,6 @@ if __name__ == "__main__":
 
         team.include(people, name="people")
         app.include(team)
-        people.cli_help = "Changed after inclusion"
         runner = hug.CliRunner(app)
         top = runner.invoke(["--help"])
         self.assertIn("team  Manage team.", top.stdout)

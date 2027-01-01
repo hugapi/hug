@@ -20,6 +20,7 @@ ROOT = DESIGNER.parent
 sys.path[:0] = [str(ROOT / "tools"), str(DESIGNER / "tests")]
 from check_wheel import (
     clean_environment,
+    companions,
     verify_native_platform,
     verify_payload,
     verify_record,
@@ -32,7 +33,7 @@ def build(destination):
     """Build from a complete checkout. Neither package fetches the other."""
     if any(destination.glob("*.whl")):
         raise ValueError("Choose an empty wheel directory.")
-    for source in (ROOT, DESIGNER):
+    for source in (ROOT / "packages/core", ROOT / "packages/cli", ROOT, DESIGNER):
         env = os.environ.copy()
         if "CARGO_TARGET_DIR" in env:
             target = Path(env["CARGO_TARGET_DIR"]).resolve() / source.name
@@ -178,7 +179,7 @@ def runtime_suites(tests):
 
 
 def check(wheels, previous, interpreters):
-    (hug,) = wheels.glob("hug-*.whl")
+    (hug,) = wheels.glob("hug_dev-*.whl")
     (editor,) = wheels.glob("hug_studio-*.whl")
     verify_payload(hug)
     version = verify_editor(editor)
@@ -188,7 +189,7 @@ def check(wheels, previous, interpreters):
             raise ValueError("Expected an older hug studio wheel.")
         with zipfile.ZipFile(previous) as archive:
             verify_record(archive, f"hug_studio-{old}.dist-info/RECORD", {})
-    for file in (hug, editor, previous):
+    for file in (*companions(hug), hug, editor, previous):
         if file:
             print(
                 f"{file.name} sha256={hashlib.sha256(file.read_bytes()).hexdigest()}",
@@ -207,9 +208,9 @@ def install_pair(hug, editor, previous, interpreter):
         only, _, install_only = environment(root / "hug only", interpreter)
         both, env, pip = environment(root / "with editor", interpreter)
         install = ["install", "--no-index", "--only-binary=:all:"]
-        install_only(*install, hug)
+        install_only(*install, *companions(hug), hug)
         install_only("check")
-        pip(*install, hug, previous or editor)
+        pip(*install, *companions(hug), hug, previous or editor)
         pip("check")
         cli = both.parent / f"hug{SUFFIX}"
         project = root / "shipping project"

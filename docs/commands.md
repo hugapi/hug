@@ -300,6 +300,8 @@ file. Source checks cover syntax, exports and recognizable declarations.
 `--stdin` reads a UTF-8 buffer up to 16 MiB and treats the filename as a
 label. `--runtime` loads saved code and checks its live bindings. Choose one
 input mode. Errors exit 1. With `--strict`, unresolved findings also exit 1.
+A saved file that uses an interface its project does not list gets
+`HUG-NEED-001`. See [what to list](shared-core.md#say-what-you-ship).
 Use `--examples` on a saved file to check its public functions' companion
 examples after a signature edit. This reads example data without importing
 the application or testing its answers.

@@ -267,7 +267,7 @@ class Events(unittest.TestCase):
             list(future.follow(offset=1)),
         )
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_authorized_mcp_progress(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client

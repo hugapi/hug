@@ -2,6 +2,7 @@
 mod groups;
 #[path = "keys.rs"]
 mod keys;
+mod needs;
 mod record_types;
 pub(super) mod siblings;
 pub(super) mod storage;
@@ -1183,6 +1184,26 @@ fn analyze(
             issue.reason,
             "Fix the inline script declaration before running this file.",
         );
+    }
+    if text.contains("hug") && matches!(inputs, siblings::Inputs::Disk) {
+        let declared = match &script {
+            Ok(Some(script)) => needs::Declared::script(&script.dependencies),
+            Ok(None) => needs::Declared::project(path),
+            Err(_) => None,
+        };
+        if let Some(declared) = declared {
+            for need in declared.missing(body) {
+                let (shown, extra, place) = (need.shown, need.extra, declared.place);
+                checks.report(
+                    "HUG-NEED-001",
+                    "unresolved",
+                    need.range,
+                    None,
+                    format!("{shown} needs hug[{extra}], which {place} does not list."),
+                    format!("Add \"hug[{extra}]\" to the dependencies."),
+                );
+            }
+        }
     }
     let exports = exports::read(body);
     if let Err(error) = &exports {

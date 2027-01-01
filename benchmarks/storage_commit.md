@@ -44,7 +44,7 @@ establish the cause of every stall or equivalent recovery behavior.
 The [driver](storage_commit.py) creates a fresh database for every trial and
 loads [the board](../examples/board/board.py) from its disposable working
 directory. A temporary connection factory in the benchmark process
-instruments the installed [SQLite adapter](../python/hug/store.py).
+instruments the installed [SQLite adapter](../python/_hug_dev/store.py).
 Nothing changes in the package. The default condition leaves SQLite settings
 alone. WAL conditions set journal mode on the disposable database and
 synchronous FULL on each writer connection. The driver checks DELETE or WAL,

@@ -12,7 +12,7 @@ Python 3.12 environment. Stage the matching SDK dependencies alongside the wheel
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[mcp]==3.0.0a3"
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[mcp-sdk]==3.0.0a3"
 ```
 
 Save this as `tools.py` in a new project.
@@ -190,7 +190,7 @@ Review the selection with `hug mcp tools.py --explicit --tool calculate_shipping
 The [ASGI adapter](asgi.md) requires a separate opt-in for HTTP. The
 ordinary `hug mcp` command continues to use stdio.
 
-Install `asgi-lifespan` for this check alongside `hug[mcp]`. Save the
+Install `asgi-lifespan` for this check alongside `hug[mcp-sdk]`. Save the
 following as `check_http.py` beside `tools.py` and run `python check_http.py`.
 It uses the SDK client in process and opens no socket. The one-time test
 credential exists only in this process.

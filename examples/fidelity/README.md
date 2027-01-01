@@ -55,7 +55,10 @@ from records import Parcel, Price, delivery, identify
 parcel = Parcel(Price(Decimal("12345678901234567890.0300")), date(2024, 2, 29))
 assert delivery(parcel) == "2024-02-29 12345678901234567890.0300"
 item = UUID("12345678-1234-5678-1234-567812345678")
-assert identify(item, datetime(2024, 2, 29, 10, 15)) == "12345678-1234-5678-1234-567812345678 2024-02-29 10:15:00"
+assert (
+    identify(item, datetime(2024, 2, 29, 10, 15))
+    == "12345678-1234-5678-1234-567812345678 2024-02-29 10:15:00"
+)
 ```
 
 The installed contract tests cover Path transport as application data.

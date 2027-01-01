@@ -8,9 +8,10 @@ from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
+from hug import provider
 from hug._async import AsyncBridge
 from hug._lifespan import resources
-from hug._providers import bind, is_provider, plan, provider
+from hug._providers import bind, is_provider, plan
 from test_runtime import api_request, server
 
 
@@ -250,7 +251,7 @@ import asyncio
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 import hug
-from hug._providers import provider
+from hug import provider
 
 def event(name):
     with Path("events").open("a") as log:

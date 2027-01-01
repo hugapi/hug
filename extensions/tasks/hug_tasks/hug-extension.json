@@ -41,7 +41,8 @@
       "completion": {
         "flags": {
           "--key": [],
-          "--enqueue": null
+          "--enqueue": null,
+          "--yes": null
         },
         "positional": []
       }

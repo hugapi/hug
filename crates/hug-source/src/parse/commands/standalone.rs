@@ -349,7 +349,7 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
         match label {
             "section_starts" | "help" | "handler" | "version" | "usage" | "description"
             | "group" | "positional_group" | "version_help" | "abbreviate" | "repeat"
-            | "error_format" => continue,
+            | "error_format" | "result" => continue,
             "options" => (),
             _ => return Err(format!("Unknown command setting {label}.")),
         }
@@ -406,7 +406,7 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
         if k.starts_with('_')
             || !matches!(
                 field["type"].as_str(),
-                Some("int" | "str" | "bool" | "list" | "Path")
+                Some("int" | "str" | "bool" | "float" | "list" | "Path")
             )
             || (field["type"] == "list" && !matches!(field["item"].as_str(), Some("str" | "Path")))
         {
@@ -419,6 +419,10 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
             variadic = field["type"] == "list";
         }
         field["name"] = json!(k);
+        // Decide this before a sensitive name hides its default.
+        let starts_on = param
+            .default
+            .is_some_and(|default| default_value(default) == true);
         if let Some(default) = param.default {
             field["default"] = if super::super::hide_default(k) {
                 json!({"hidden":true})
@@ -461,8 +465,11 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
                     names.extend(items.iter().cloned());
                 }
             }
+            // Explicit names on a switch that starts off are the whole spelling.
+            let renamed = field["names"].as_array().is_some_and(|v| !v.is_empty());
             if field["type"] == "bool"
-                && field["default"] == true
+                && !param.required
+                && (starts_on || !renamed)
                 && field.get("negative").is_none()
             {
                 field["negative"] = json!(format!("--no-{}", k.replace('_', "-")));

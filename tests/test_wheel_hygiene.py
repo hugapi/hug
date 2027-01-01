@@ -16,9 +16,9 @@ from test_packaging_tags import elf, pe
 CHECK = runpy.run_path(
     str(Path(__file__).resolve().parents[1] / "tools/check_wheel.py")
 )
-INFO = "hug-3.0.0a1.dist-info"
-NATIVE = "hug/_native.pyd" if os.name == "nt" else "hug/_native.abi3.so"
-BINARY = "hug-3.0.0a1.data/scripts/" + ("hug.exe" if os.name == "nt" else "hug")
+INFO = "hug_dev-3.0.0a1.dist-info"
+NATIVE = "_hug_dev/_native.pyd" if os.name == "nt" else "_hug_dev/_native.abi3.so"
+BINARY = "hug_dev-3.0.0a1.data/scripts/" + ("hug.exe" if os.name == "nt" else "hug")
 
 
 class WheelHygiene(unittest.TestCase):
@@ -28,19 +28,19 @@ class WheelHygiene(unittest.TestCase):
         self.root = Path(work.name)
         platform = "win_amd64" if os.name == "nt" else "linux_x86_64"
         header = pe(0x8664) if os.name == "nt" else elf(62)
-        self.wheel = self.root / f"hug-3.0.0a1-cp311-abi3-{platform}.whl"
+        self.wheel = self.root / f"hug_dev-3.0.0a1-cp311-abi3-{platform}.whl"
         (self.root / "pyproject.toml").write_text('[project]\nversion = "3.0.0a1"')
         (self.root / "setup.py").write_text("from setuptools import setup\nsetup()\n")
         (self.root / "LICENSE").write_bytes(b"License")
-        (self.root / "python/hug").mkdir(parents=True)
-        (self.root / "python/hug/__init__.py").write_bytes(b"pass\r\n")
+        (self.root / "python/_hug_dev").mkdir(parents=True)
+        (self.root / "python/_hug_dev/__init__.py").write_bytes(b"pass\r\n")
         self.payload = {
-            "hug/__init__.py": b"pass\n",
+            "_hug_dev/__init__.py": b"pass\n",
             NATIVE: header + b"extension",
             BINARY: header + b"command",
             f"{INFO}/licenses/LICENSE": b"License",
             f"{INFO}/WHEEL": f"Wheel-Version: 1.0\nTag: cp311-abi3-{platform}\n".encode(),
-            f"{INFO}/METADATA": b"Name: hug\nVersion: 3.0.0a1\n",
+            f"{INFO}/METADATA": b"Name: hug-dev\nVersion: 3.0.0a1\n",
         }
 
     def archive(self, *, change=None, directories=()):
@@ -65,22 +65,30 @@ class WheelHygiene(unittest.TestCase):
 
     def test_receipt_identifies_exact_distribution_and_rejects_replacements(self):
         self.archive()
-        source = self.root / "hug-3.0.0a1.tar.gz"
+        source = self.root / "hug_dev-3.0.0a1.tar.gz"
         with self.assertRaises(FileNotFoundError):
             CHECK["distribution"](self.root)
         source.write_bytes(b"source")
+        others = [
+            self.root / f"{n}-3.0.0a1-py3-none-any.whl"
+            for n in ("hug", "hug_cli", "hug_storage", "hug_tui")
+        ]
+        with self.assertRaises(FileNotFoundError):
+            CHECK["distribution"](self.root)
+        for path in others:
+            path.write_bytes(path.name.encode())
         report = CHECK["distribution"](self.root)
         self.assertEqual(CHECK["distribution"](self.wheel), {"wheel": report["wheel"]})
         self.assertEqual(report["sdist"]["name"], source.name)
         self.assertNotIn(str(self.root), json.dumps(report))
         CHECK["verify_unchanged"](self.root, report)
-        for path in (source, self.wheel):
+        for path in (source, self.wheel, *others):
             original = path.read_bytes()
             path.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "Distribution changed"):
                 CHECK["verify_unchanged"](self.root, report)
             path.write_bytes(original)
-        (self.root / "hug-3.0.0a3-cp311-abi3-linux_x86_64.whl").touch()
+        (self.root / "hug_dev-3.0.0a3-cp311-abi3-linux_x86_64.whl").touch()
         with self.assertRaisesRegex(ValueError, "exactly one"):
             CHECK["verify_unchanged"](self.root, report)
 
@@ -109,7 +117,7 @@ class WheelHygiene(unittest.TestCase):
 
     def mac_wheel(self, filename_arch, metadata_arch, native, binary):
         self.wheel = (
-            self.root / f"hug-3.0.0a1-cp311-abi3-macosx_11_0_{filename_arch}.whl"
+            self.root / f"hug_dev-3.0.0a1-cp311-abi3-macosx_11_0_{filename_arch}.whl"
         )
         self.payload[f"{INFO}/WHEEL"] = (
             f"Wheel-Version: 1.0\nTag: cp311-abi3-macosx_11_0_{metadata_arch}\n"
@@ -145,9 +153,9 @@ class WheelHygiene(unittest.TestCase):
             self.mac_wheel("arm64", "arm64", "arm64", "x86_64")
 
     def test_auditwheel_directories_must_be_empty_parents_of_payload_files(self):
-        entries = [("hug/", b""), (f"{INFO}/licenses/", b"")]
+        entries = [("_hug_dev/", b""), (f"{INFO}/licenses/", b"")]
         self.assertGreater(self.archive(directories=entries), 0)
-        for entry in [("hug/", b"hidden"), ("extra/", b""), ("../", b"")]:
+        for entry in [("_hug_dev/", b"hidden"), ("extra/", b""), ("../", b"")]:
             with (
                 self.subTest(entry=entry),
                 self.assertRaisesRegex(ValueError, "directory"),
@@ -159,7 +167,7 @@ class WheelHygiene(unittest.TestCase):
             del self.payload[BINARY]
             with self.assertRaisesRegex(ValueError, "missing"):
                 self.archive()
-        self.payload["hug/__init__.py"] = b"previous version"
+        self.payload["_hug_dev/__init__.py"] = b"previous version"
         with self.assertRaisesRegex(ValueError, "differ"):
             self.archive()
 
@@ -174,7 +182,7 @@ class WheelHygiene(unittest.TestCase):
             self.archive(change=NATIVE)
 
     def test_rejects_inconsistent_version_metadata(self):
-        self.payload[f"{INFO}/METADATA"] = b"Name: hug\nVersion: 2.0.0\n"
+        self.payload[f"{INFO}/METADATA"] = b"Name: hug-dev\nVersion: 2.0.0\n"
         with self.assertRaisesRegex(ValueError, "version"):
             self.archive()
 

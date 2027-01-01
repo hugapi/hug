@@ -24,6 +24,13 @@ EXAMPLES = {
     ),
 }
 
+# The core, hug-cli and hug-dev: where each is, and the one folder it owns.
+PACKAGES = (
+    ("packages/core", "hug"),
+    ("packages/cli", "_hug_cli"),
+    ("python", "_hug_dev"),
+)
+
 
 def package(archive, prefix, example="journal", *, app=None):
     """Store uncompressed Python for bootstrap before the zlib extension loads."""
@@ -39,7 +46,7 @@ def package(archive, prefix, example="journal", *, app=None):
         payload, names = app
     for parent, folder in (
         (prefix / "lib/python3.15", ""),
-        (ROOT / "python/hug", "hug/"),
+        *((ROOT / parent / folder, f"{folder}/") for parent, folder in PACKAGES),
     ):
         for source in sorted(parent.rglob("*.py")):
             relative = source.relative_to(parent)

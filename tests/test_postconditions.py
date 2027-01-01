@@ -14,7 +14,6 @@ from typing import Annotated
 
 import hug
 from hug import _native, _worker
-from hug._projection import ProjectionError
 from test_runtime import HUG, api_request, server
 
 SOURCE = """from pathlib import Path
@@ -81,7 +80,7 @@ class Postconditions(unittest.TestCase):
         self.count(1)
         for n, reason in [(2, "failed"), (3, "could not be checked")]:
             issue = self.cli("run", "save", str(n), status=1)
-            self.assertIn(f"{reason} after the handler returned", issue)
+            self.assertIn(f"{reason} after the function returned", issue)
             self.assertIn("Check for saved changes", issue)
             self.count(n)
 
@@ -190,7 +189,7 @@ def save(rows: list[Row]) -> int:
             calls.clear()
             self.assertEqual(send({"number": str(number)}), {"status": "failed"})
             self.assertEqual(calls, ["handler", "ensure"])
-        with self.assertRaisesRegex(ProjectionError, "could not be checked"):
+        with self.assertRaisesRegex(hug.GuaranteeError, "could not be checked"):
             invoke(None, number=4)
 
     def test_concurrent_checks_are_isolated(self):

@@ -49,7 +49,7 @@ def prepare(value:str): pass
         )
         self.assertIn("repeatability", info[0]["decorators"][0]["description"])
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_installed_tool(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client

@@ -112,7 +112,7 @@ def trial():
     import hug.store
     from hug._projection import compile_result
 
-    path = HERE.parent / "python/hug/store.py"
+    path = HERE.parent / "python/_hug_dev/store.py"
     spec = importlib.util.spec_from_file_location("hug._candidate_store", path)
     candidate = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(candidate)

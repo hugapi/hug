@@ -48,7 +48,7 @@ jobs:
         run: |
           rustup toolchain install 1.100.0 --profile minimal
           rustup default 1.100.0
-          python -m pip install .
+          python -m pip install ./packages/core ./packages/cli ./packages/storage ./packages/tui .
       - if: matrix.target != 'web'
         shell: bash
         run: |
@@ -77,7 +77,7 @@ jobs:
           openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/demo.key"
           openssl pkey -in "$scratch/demo.key" -pubout -out "$scratch/demo.pem"
           openssl dgst -sha256 -sign "$scratch/demo.key" -out "$scratch/demo.sig" trial/canvas-1.tar.gz.release
-          sh python/hug/surface/verify-install.sh org.hugtrial.canvas 1 trial/canvas-1.tar.gz "$scratch/demo.sig" "$scratch/demo.pem" "$scratch/Canvas"
+          sh python/_hug_dev/surface/verify-install.sh org.hugtrial.canvas 1 trial/canvas-1.tar.gz "$scratch/demo.sig" "$scratch/demo.pem" "$scratch/Canvas"
           test -x "$scratch/Canvas/current/canvas"
           mkdir "$scratch/releases"
           cp trial/canvas-1.tar.gz "$scratch/releases/"

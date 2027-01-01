@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hug-tui"
+version = "3.0.0a3"
+description = "Offer Python functions and pages in a terminal, with Hug"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["hug==3.0.0a3"]
+
+[project.optional-dependencies]
+rich = ["rich>=13"]
+textual = ["textual>=1"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["_hug_tui"]

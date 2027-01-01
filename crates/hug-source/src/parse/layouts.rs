@@ -471,6 +471,36 @@ fn component_outline(expr: &Expr, depth: usize) -> Option<LayoutNode> {
     let ("ui", kind) = super::surfaces::receiver(call)? else {
         return None;
     };
+    // Keep linked displays read-only. Only literal public placement keys
+    // belong in the outline, never the reader or its arguments.
+    if kind == "display" {
+        if let Some(link) = call.arguments.find_keyword("refresh_on") {
+            let key = &call.arguments.find_keyword("key")?.value;
+            let sources = match &link.value {
+                Expr::Tuple(t) => t.elts.iter().map(literal).collect::<Option<Vec<_>>>()?,
+                value => vec![literal(value)?],
+            };
+            let mut node = LayoutNode::opaque(expr);
+            for (name, value, at) in [
+                ("preview_kind", "display".into(), &*call.func),
+                ("key", literal(key)?, key),
+                (
+                    "refresh_on",
+                    serde_json::to_string(&sources).ok()?,
+                    &link.value,
+                ),
+            ] {
+                node.properties.insert(
+                    name.into(),
+                    LayoutProperty {
+                        span: span(at),
+                        value,
+                    },
+                );
+            }
+            return Some(node);
+        }
+    }
     // A preview may show where a control belongs without making its
     // arguments editable. Never traverse the bound action or widget props.
     if matches!(kind, "button" | "clock" | "custom" | "grid") {
@@ -1022,7 +1052,7 @@ impl Scope<'_> {
                                     if !function.decorator_list.iter().all(|d| {
                                         matches!(
                                             d.expression.as_call_expr().and_then(checks::member),
-                                            Some("inject" | "local")
+                                            Some("inject" | "managed")
                                         )
                                     }) {
                                         return None;

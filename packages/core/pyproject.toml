@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hug"
+version = "3.0.0a3"
+description = "Say what a Python function means once, for every interface"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.optional-dependencies]
+cli = ["hug-cli==3.0.0a3"]
+http = ["hug-http==3.0.0a3"]
+mcp = ["hug-mcp==3.0.0a3"]
+storage = ["hug-storage==3.0.0a3"]
+tui = ["hug-tui==3.0.0a3"]
+# The full toolkit. Each extra below it adds one more part.
+dev = ["hug-dev==3.0.0a3", "hug-http==3.0.0a3", "hug-mcp==3.0.0a3"]
+graphql = ["hug[dev]", "hug-graphql==0.1.0a2"]
+tasks = ["hug-tasks==0.1.0a2"]
+app = ["hug[dev]", "hug-flutter==0.1.0a2"]
+ui = ["hug[app]"]
+aws = ["hug[dev]", "boto3[crt]>=1.41,<2"]
+studio = ["hug[dev]", "hug-studio==0.1.0a2"]
+scripts = ["hug[dev]", "packaging>=24.2"]
+templates = ["hug[dev]", "Jinja2>=3.1.6"]
+sites = [
+    "hug[templates]",
+    "Markdown>=3.6",
+    "Pygments>=2.17",
+    "beautifulsoup4>=4.12",
+    "Pillow>=11",
+    "PyYAML>=6",
+]
+browser = ["hug[dev]", "playwright>=1.49"]
+# Everything of MCP, with its SDK: resources, prompts, sessions and HTTP.
+mcp-sdk = ["hug[dev]", "mcp>=1.30,<2", "packaging>=24.2", "docstring-parser>=0.17,<1"]
+everything = ["hug[cli,http,mcp,tui,storage,mcp-sdk,graphql,tasks,app,aws,studio,scripts,sites,browser]"]
+all = ["hug[everything]"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["hug"]

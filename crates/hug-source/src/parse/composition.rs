@@ -105,7 +105,7 @@ pub(super) fn expand(
         local: f
             .decorator_list
             .iter()
-            .any(|d| d.expression.as_call_expr().and_then(member) == Some("local")),
+            .any(|d| d.expression.as_call_expr().and_then(member) == Some("managed")),
         dependencies: vec![],
         hug_signature: String::new(),
         unresolved: None,

@@ -83,7 +83,7 @@ stored quote of 45.0 and uninstalled cleanly.
 
 ## Rebuild a pair across platforms
 
-The [upgrade workflow](../.github/workflows/portable-upgrade.yml) runs
+The upgrade workflow runs
 when its own file changes on `codex/hug-3` or by manual dispatch where
 available. It checks out the candidate and
 [alpha 1](https://github.com/hugapi/hug/commit/ab11130492b02ae6a91fd92b38dfab3dcdbc343a)

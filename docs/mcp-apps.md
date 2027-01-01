@@ -4,7 +4,7 @@
 tools, resources and prompts belong in one named server. Your functions stay
 ordinary Python. Only what you register is published.
 
-Install `hug[mcp]`. Every Python block below runs on its own.
+Install `hug[mcp-sdk]`. Every Python block below runs on its own.
 
 ## Start with three functions
 
