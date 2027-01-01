@@ -38,6 +38,9 @@ def _string(value) -> str:
 
 def _array(value) -> _Array:
     dtype = value.dtype
+    # A structured dtype can report its numeric base kind.
+    if dtype.fields is not None:
+        raise TypeError("Select public fields before returning structured arrays.")
     if dtype.kind not in "biufU" or (dtype.kind == "f" and dtype.itemsize > 8):
         raise TypeError("Use booleans, integers, floats up to 64 bits or Unicode.")
     if value.ndim > 3 or value.nbytes > _MAX_BYTES:

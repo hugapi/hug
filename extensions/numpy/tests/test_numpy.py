@@ -92,6 +92,22 @@ class Provider(unittest.TestCase):
                 ):
                     self.show(value, target)
 
+    def test_numeric_base_cannot_hide_structured_fields(self):
+        touched = []
+
+        class Title:
+            def __repr__(self):
+                touched.append(True)
+                return "secret"
+
+        fields = [("public", "u2"), ((Title(), "_private"), "u2")]
+        array = np.zeros(1, dtype=np.dtype((np.uint32, fields)))
+        array["_private"] = 123
+        for target in ("json", "text"):
+            with self.subTest(target=target), self.assertRaises(hug.GuaranteeError):
+                self.show(array, target)
+        self.assertFalse(touched)
+
     def test_no_object_traversal(self):
         touched = []
 
