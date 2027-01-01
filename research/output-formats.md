@@ -169,3 +169,13 @@ route planning and MCP wrapping. The installed HTTP tests cover Annotated[Any],
 an alias of Any, both wrappers together and an image result in an isolated
 module without a JSON converter. Both hosts passed the 36 focused cases
 with three expected split-host skips. Core measured 55,950 bytes.
+
+## MCP collection contracts
+
+Review of 114d6472 found that fallback schema rules could override explicit
+dictionary and bare collection converters. The 37 focused cases now include
+tools returning a dictionary, a list of dictionaries, a bare list, a tuple
+and a set. Both hosts preserved converted strings, integer counts and an
+explicit array of unconstrained items in the advertised schema and actual
+structured reply. Three split-host cases were skipped. Core measured
+56,010 bytes.

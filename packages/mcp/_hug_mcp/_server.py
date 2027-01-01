@@ -321,7 +321,11 @@ class Tool:
         if (
             dynamic_result(self.hint)
             or self.hint in (None, type(None))
-            or (self.hint in (list, tuple, set) and not self.human)
+            or (
+                self.hint in (list, tuple, set)
+                and self.hint not in self.converters
+                and not self.human
+            )
         ):
             return None
         schema = _moments(
