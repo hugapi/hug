@@ -240,8 +240,10 @@ def _ruled(hint):
 
 
 def _check_result_help(hint, seen):
-    """Check declared public result text without resolving extra forward references."""
-    from dataclasses import fields, is_dataclass
+    """Resolve the same public result fields as live projection, including forward refs."""
+    from dataclasses import is_dataclass
+
+    from ._public import dictionary_fields, fields
 
     if id(hint) in seen:
         return
@@ -250,14 +252,14 @@ def _check_result_help(hint, seen):
     if origin is Annotated:
         help_text(hint)
         _check_result_help(get_args(hint)[0], seen)
+    elif type(hint).__name__ == "TypeAliasType":
+        _check_result_help(hint.__value__, seen)
     elif isinstance(hint, type) and is_dataclass(hint):
-        for field in fields(hint):
-            if not field.name.startswith("_"):
-                _check_result_help(field.type, seen)
+        for part in fields(hint).values():
+            _check_result_help(part, seen)
     elif is_typeddict(hint):
-        for name, part in hint.__annotations__.items():
-            if not name.startswith("_"):
-                _check_result_help(part, seen)
+        for part in dictionary_fields(hint)[0].values():
+            _check_result_help(part, seen)
     elif origin in (
         list,
         tuple,
