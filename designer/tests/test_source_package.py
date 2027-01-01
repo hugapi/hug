@@ -153,6 +153,34 @@ class SourcePackage(unittest.TestCase):
             ):
                 source.committed_files("HEAD")
 
+    def test_editor_requires_the_exact_framework_distribution_and_version(self):
+        files = source.committed_files("HEAD")
+        project = tomllib.loads(files["pyproject.toml"].decode())["project"]
+        version = project["version"]
+        for name, dependency, valid in (
+            ("hug-dev", f"hug-dev=={version}", True),
+            ("hug", f"hug=={version}", True),
+            ("hug-dev", f"hug=={version}", False),
+            ("hug", f"hug-dev=={version}", False),
+            ("hug-dev", "hug-dev==0", False),
+            ("hug-dev", f"hug-dev>={version}", False),
+            ("other", f"other=={version}", False),
+        ):
+            with self.subTest(name=name, dependency=dependency):
+                inputs = files.copy()
+                inputs["pyproject.toml"] = files["pyproject.toml"].replace(
+                    b'name = "hug-dev"', f'name = "{name}"'.encode(), 1
+                )
+                inputs["designer/pyproject.toml"] = files[
+                    "designer/pyproject.toml"
+                ].replace(f"hug-dev=={version}".encode(), dependency.encode(), 1)
+                with patch.object(source, "committed_files", return_value=inputs):
+                    if valid:
+                        source.inputs("HEAD")
+                    else:
+                        with self.assertRaisesRegex(ValueError, "exact hug version"):
+                            source.inputs("HEAD")
+
     def test_workspace_uses_editor_lock_and_keeps_production_dependencies(self):
         def manifest(name):
             return tomllib.loads(self.files[name].decode())
