@@ -251,6 +251,10 @@ def trial(report, fields, inputs, invalid, before, after, stage):
                     if proc.returncode:
                         raise Stop("Python could not check the rule. Details withheld.")
                     status, case["expect"] = fixtures._json(proc.stdout)
+                    if status == "rejected" and marker.exists():
+                        raise Stop(
+                            "Input error after handler entry. The guarantee was not checked."
+                        )
                     if status != "returned":
                         return status, adapter
                     passed = True

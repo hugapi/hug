@@ -41,7 +41,8 @@ Python stops each failing trial before the other adapters. The protected
 result stays withheld. The JSON report includes the rule, phase, first
 and smallest failures found, adapter attempts, calls and replay evidence.
 The disposable Python child observes the selected predicate once per
-check. A nested guarantee failure leaves that check incomplete. Replay
+check. A nested guarantee failure or an input error after handler entry
+leaves that check incomplete. Replay
 must match both the failure category and the adapter that failed.
 
 To try the reported `replay_values` alone, plan again and replace

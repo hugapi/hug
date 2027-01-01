@@ -158,6 +158,26 @@ class Probe(unittest.TestCase):
         self.assertIsNone(result["replayed"])
         self.assertEqual(result["calls"], 8)
 
+    def test_nested_input_error_after_a_pass_stops_the_search(self):
+        self.write(
+            SOURCE.replace(
+                "return discounted(cents)",
+                "return hug.prepare(inner).call({'x': -1}) if cents else cents",
+            )
+            + """
+def inner(x: Annotated[int, hug.Range(ge=0)]) -> int:
+    return x
+"""
+        )
+        result = self.reviewed(
+            "--values", '{"cents":[0,1]}', adapters="python", budget=2, code=2
+        )
+        self.assertEqual(result["status"], "incomplete")
+        self.assertEqual(
+            (result["calls"], result["passed"], result["rejected"]), (2, 1, 0)
+        )
+        self.assertIn("after handler entry", result["diagnostic"])
+
     def test_nested_guarantee_is_not_the_selected_rule(self):
         self.write(
             SOURCE.replace(
