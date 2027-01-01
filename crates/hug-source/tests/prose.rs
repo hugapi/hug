@@ -104,3 +104,16 @@ fn stubs_fill_only_missing_types_after_source_docs() {
     fs::write(path.join("file.pyi"), stub.replace("units", "unknown")).unwrap();
     assert!(read().return_description.is_none());
 }
+
+#[test]
+fn documented_records_use_the_same_expansion_budget() {
+    let fields = (0..300)
+        .map(|i| format!("    f{i}: int\n"))
+        .collect::<String>();
+    for ty in ["Record", "Annotated[Record, 'Details']", "Details"] {
+        let source = format!("from dataclasses import dataclass\nfrom typing import Annotated\n@dataclass\nclass Record:\n{fields}Details = Annotated[Record, 'Details']\ndef save(a: {ty}, b: {ty}): pass");
+        let result = inspect(&source);
+        assert_eq!(result.fields.len(), 2, "{ty}");
+        assert_eq!(result.fields[0].name, "a");
+    }
+}

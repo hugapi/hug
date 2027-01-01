@@ -2,7 +2,8 @@
 //! constructor calls or speculative expansion of a partially known record.
 mod computed;
 use super::{
-    aliases::Aliases, bindings::Names, exports::Exports, parameter, redaction, simple_type,
+    aliases::Aliases, bindings::Names, exports::Exports, parameter, prose::bare, redaction,
+    simple_type,
 };
 use crate::{DisplayRows, OutputField, StaticField};
 use ruff_python_ast::{Expr, Number, Stmt, StmtClassDef};
@@ -657,7 +658,7 @@ pub(super) fn collect<'a>(
                     if let Some(columns) = f
                         .returns
                         .as_deref()
-                        .and_then(|ty| found.list(ty, &mut list_budget))
+                        .and_then(|ty| found.list(bare(ty, aliases), &mut list_budget))
                     {
                         found.lists.insert(f.start(), columns);
                     }
@@ -667,6 +668,7 @@ pub(super) fn collect<'a>(
                 for arg in f.parameters.iter() {
                     if let Some(record) = arg
                         .annotation()
+                        .map(|ty| bare(ty, aliases))
                         .and_then(|ty| found.earlier(ty).or_else(|| found.row(ty)))
                     {
                         count += record.records;
@@ -695,7 +697,7 @@ pub(super) fn collect<'a>(
     }
     if !found.lists.is_empty() && found.unresolved_refresh.is_empty() {
         if let Some(names) = bindings {
-            snapshots(body, exports, names, &mut found, list_budget);
+            snapshots(body, exports, names, &mut found, aliases, list_budget);
         }
     }
     found
@@ -778,7 +780,8 @@ fn refreshes(
                 let Some(f) = public.get(reader.id.as_str()) else {
                     continue;
                 };
-                if let Some(Expr::Subscript(sub)) = f.returns.as_deref() {
+                if let Some(Expr::Subscript(sub)) = f.returns.as_deref().map(|ty| bare(ty, aliases))
+                {
                     if matches!(&*sub.value, Expr::Attribute(a) if a.attr.as_str()=="Page"
                         && matches!(&*a.value, Expr::Name(n) if n.id=="hug"))
                         && aliases.hug.is_some_and(|at| at < f.start())
@@ -844,6 +847,7 @@ fn snapshots(
     exports: &Exports,
     names: &Names,
     records: &mut Records,
+    aliases: &Aliases,
     mut budget: usize,
 ) {
     let mut lists = BTreeSet::new();
@@ -887,7 +891,7 @@ fn snapshots(
             }
         } else {
             for arg in f.parameters.iter() {
-                if let Some(Expr::Name(n)) = arg.annotation() {
+                if let Some(Expr::Name(n)) = arg.annotation().map(|ty| bare(ty, aliases)) {
                     let group = writers.entry(n.id.as_str()).or_default();
                     if group.last().copied() != Some(name) {
                         group.push(name);
