@@ -171,7 +171,7 @@ class StrictChecks(unittest.TestCase):
         app = hug.MCP("tools")
         app.tool()(function)
         async with hug.MCPClient(app) as client:
-            await client.call_tool(function.__name__, {})
+            return await client.call_tool(function.__name__, {})
 
     def guarded(self, check):
         """A function with its own check, declared in each way, and called `show`."""
@@ -467,6 +467,33 @@ class WholeNumbers(unittest.TestCase):
                 self.assertEqual(
                     sent.data, repr((held, [0.5, held], held, [1.0, held]))
                 )
+
+
+class WholeResults(unittest.TestCase):
+    """A float result may be a whole number, as Python's type rules say."""
+
+    def test_every_interface(self):
+        def total() -> float:
+            return 3
+
+        def switch() -> float:
+            return True
+
+        for panel in ({}, {"panel": "Work"}):
+            group = hug.Group()
+            group.cli("total", **panel)(total)
+            group.cli("switch", **panel)(switch)
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(group.main(["total"]), 0)
+            self.assertEqual(out.getvalue(), "3.0\n")
+            self.assertEqual(hug.CliRunner(group).invoke(["total"]).stdout, "3.0\n")
+            self.assertEqual(run(group, "switch"), 1)
+        self.assertEqual(repr(hug.local(total)()), "3.0")
+        with self.assertRaises(hug.GuaranteeError):
+            hug.local(switch)()
+        if find_spec("mcp") is not None:
+            tool = asyncio.run(StrictChecks.use_tool(self, total))
+            self.assertEqual(repr(tool.data), "3.0")
 
 
 Share = Annotated[float, hug.Range(ge=0, le=100)]

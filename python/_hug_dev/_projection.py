@@ -540,6 +540,14 @@ def compile_result(
         if kind in (NoneType, bool, int, float, str):
 
             def scalar(value, location, active):
+                if kind is float and type(value) is int:
+                    # A whole number is a float in Python's own type rules.
+                    try:
+                        value = float(value)
+                    except OverflowError:
+                        raise ProjectionError(
+                            f"{location}: the number is too large for a float"
+                        ) from None
                 if type(value) is not kind:
                     raise ProjectionError(f"{location}: expected {kind.__name__}")
                 return _scalar(value, kind, location)

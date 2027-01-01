@@ -197,7 +197,7 @@ def quote(weight: int):
             {"example": "Domestic", "adapters": ["python", "cli", "http", "mcp"]}
         )
         stub = self.source.with_suffix(".pyi")
-        stub.write_text("def quote(weight: int) -> float: ...\n")
+        stub.write_text("def quote(weight: int) -> str: ...\n")
         failed = self.invoke(status=1)
         self.assertIn("case 1 python: PASS", failed.stdout)
         for key in ("cli", "http", "mcp"):

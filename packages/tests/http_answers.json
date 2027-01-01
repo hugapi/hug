@@ -1338,6 +1338,79 @@
    },
    "\u00e9"
   ],
+  "GET /results/whole  b''": [
+   200,
+   {
+    "cache-control": "no-store",
+    "content-length": "3",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   3.0
+  ],
+  "GET /results/whole-bool  b''": [
+   500,
+   {
+    "cache-control": "no-store",
+    "content-length": "0",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   },
+   ""
+  ],
+  "GET /results/whole-either  b''": [
+   200,
+   {
+    "cache-control": "no-store",
+    "content-length": "1",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   3
+  ],
+  "GET /results/whole-large  b''": [
+   500,
+   {
+    "cache-control": "no-store",
+    "content-length": "0",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   },
+   ""
+  ],
+  "GET /results/whole-list  b''": [
+   200,
+   {
+    "cache-control": "no-store",
+    "content-length": "9",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   [
+    1.0,
+    2.5
+   ]
+  ],
+  "GET /results/whole-maybe  b''": [
+   200,
+   {
+    "cache-control": "no-store",
+    "content-length": "3",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   3.0
+  ],
+  "GET /results/whole-nested  b''": [
+   200,
+   {
+    "cache-control": "no-store",
+    "content-length": "9",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   {
+    "a": 3.0
+   }
+  ],
   "GET /results/wrong  b''": [
    500,
    {
@@ -6364,6 +6437,543 @@
         "application/json": {
          "schema": {
           "type": "string"
+         }
+        }
+       },
+       "description": "Function result"
+      },
+      "400": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "properties": {
+           "errors": {
+            "items": {
+             "properties": {
+              "code": {
+               "type": "string"
+              },
+              "field": {
+               "type": "string"
+              },
+              "message": {
+               "type": "string"
+              },
+              "source": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source",
+              "field",
+              "code",
+              "message"
+             ],
+             "type": "object"
+            },
+            "type": "array"
+           }
+          },
+          "required": [
+           "errors"
+          ],
+          "type": "object"
+         }
+        }
+       },
+       "description": "Invalid query arguments"
+      },
+      "403": {
+       "description": "Access denied"
+      },
+      "413": {
+       "description": "Request body too large"
+      },
+      "500": {
+       "description": "Operation failed"
+      },
+      "503": {
+       "description": "Capacity exhausted or operation explicitly declined before effects"
+      }
+     }
+    }
+   },
+   "/results/whole": {
+    "get": {
+     "description": "",
+     "operationId": "get_results_whole",
+     "parameters": [],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "format": "double",
+          "type": "number"
+         }
+        }
+       },
+       "description": "Function result"
+      },
+      "400": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "properties": {
+           "errors": {
+            "items": {
+             "properties": {
+              "code": {
+               "type": "string"
+              },
+              "field": {
+               "type": "string"
+              },
+              "message": {
+               "type": "string"
+              },
+              "source": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source",
+              "field",
+              "code",
+              "message"
+             ],
+             "type": "object"
+            },
+            "type": "array"
+           }
+          },
+          "required": [
+           "errors"
+          ],
+          "type": "object"
+         }
+        }
+       },
+       "description": "Invalid query arguments"
+      },
+      "403": {
+       "description": "Access denied"
+      },
+      "413": {
+       "description": "Request body too large"
+      },
+      "500": {
+       "description": "Operation failed"
+      },
+      "503": {
+       "description": "Capacity exhausted or operation explicitly declined before effects"
+      }
+     }
+    }
+   },
+   "/results/whole-bool": {
+    "get": {
+     "description": "",
+     "operationId": "get_results_whole_bool",
+     "parameters": [],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "format": "double",
+          "type": "number"
+         }
+        }
+       },
+       "description": "Function result"
+      },
+      "400": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "properties": {
+           "errors": {
+            "items": {
+             "properties": {
+              "code": {
+               "type": "string"
+              },
+              "field": {
+               "type": "string"
+              },
+              "message": {
+               "type": "string"
+              },
+              "source": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source",
+              "field",
+              "code",
+              "message"
+             ],
+             "type": "object"
+            },
+            "type": "array"
+           }
+          },
+          "required": [
+           "errors"
+          ],
+          "type": "object"
+         }
+        }
+       },
+       "description": "Invalid query arguments"
+      },
+      "403": {
+       "description": "Access denied"
+      },
+      "413": {
+       "description": "Request body too large"
+      },
+      "500": {
+       "description": "Operation failed"
+      },
+      "503": {
+       "description": "Capacity exhausted or operation explicitly declined before effects"
+      }
+     }
+    }
+   },
+   "/results/whole-either": {
+    "get": {
+     "description": "",
+     "operationId": "get_results_whole_either",
+     "parameters": [],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "anyOf": [
+           {
+            "format": "int64",
+            "type": "integer"
+           },
+           {
+            "format": "double",
+            "type": "number"
+           }
+          ]
+         }
+        }
+       },
+       "description": "Function result"
+      },
+      "400": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "properties": {
+           "errors": {
+            "items": {
+             "properties": {
+              "code": {
+               "type": "string"
+              },
+              "field": {
+               "type": "string"
+              },
+              "message": {
+               "type": "string"
+              },
+              "source": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source",
+              "field",
+              "code",
+              "message"
+             ],
+             "type": "object"
+            },
+            "type": "array"
+           }
+          },
+          "required": [
+           "errors"
+          ],
+          "type": "object"
+         }
+        }
+       },
+       "description": "Invalid query arguments"
+      },
+      "403": {
+       "description": "Access denied"
+      },
+      "413": {
+       "description": "Request body too large"
+      },
+      "500": {
+       "description": "Operation failed"
+      },
+      "503": {
+       "description": "Capacity exhausted or operation explicitly declined before effects"
+      }
+     }
+    }
+   },
+   "/results/whole-large": {
+    "get": {
+     "description": "",
+     "operationId": "get_results_whole_large",
+     "parameters": [],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "format": "double",
+          "type": "number"
+         }
+        }
+       },
+       "description": "Function result"
+      },
+      "400": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "properties": {
+           "errors": {
+            "items": {
+             "properties": {
+              "code": {
+               "type": "string"
+              },
+              "field": {
+               "type": "string"
+              },
+              "message": {
+               "type": "string"
+              },
+              "source": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source",
+              "field",
+              "code",
+              "message"
+             ],
+             "type": "object"
+            },
+            "type": "array"
+           }
+          },
+          "required": [
+           "errors"
+          ],
+          "type": "object"
+         }
+        }
+       },
+       "description": "Invalid query arguments"
+      },
+      "403": {
+       "description": "Access denied"
+      },
+      "413": {
+       "description": "Request body too large"
+      },
+      "500": {
+       "description": "Operation failed"
+      },
+      "503": {
+       "description": "Capacity exhausted or operation explicitly declined before effects"
+      }
+     }
+    }
+   },
+   "/results/whole-list": {
+    "get": {
+     "description": "",
+     "operationId": "get_results_whole_list",
+     "parameters": [],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "items": {
+           "format": "double",
+           "type": "number"
+          },
+          "type": "array"
+         }
+        }
+       },
+       "description": "Function result"
+      },
+      "400": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "properties": {
+           "errors": {
+            "items": {
+             "properties": {
+              "code": {
+               "type": "string"
+              },
+              "field": {
+               "type": "string"
+              },
+              "message": {
+               "type": "string"
+              },
+              "source": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source",
+              "field",
+              "code",
+              "message"
+             ],
+             "type": "object"
+            },
+            "type": "array"
+           }
+          },
+          "required": [
+           "errors"
+          ],
+          "type": "object"
+         }
+        }
+       },
+       "description": "Invalid query arguments"
+      },
+      "403": {
+       "description": "Access denied"
+      },
+      "413": {
+       "description": "Request body too large"
+      },
+      "500": {
+       "description": "Operation failed"
+      },
+      "503": {
+       "description": "Capacity exhausted or operation explicitly declined before effects"
+      }
+     }
+    }
+   },
+   "/results/whole-maybe": {
+    "get": {
+     "description": "",
+     "operationId": "get_results_whole_maybe",
+     "parameters": [],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "anyOf": [
+           {
+            "format": "double",
+            "type": "number"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        }
+       },
+       "description": "Function result"
+      },
+      "400": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "properties": {
+           "errors": {
+            "items": {
+             "properties": {
+              "code": {
+               "type": "string"
+              },
+              "field": {
+               "type": "string"
+              },
+              "message": {
+               "type": "string"
+              },
+              "source": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source",
+              "field",
+              "code",
+              "message"
+             ],
+             "type": "object"
+            },
+            "type": "array"
+           }
+          },
+          "required": [
+           "errors"
+          ],
+          "type": "object"
+         }
+        }
+       },
+       "description": "Invalid query arguments"
+      },
+      "403": {
+       "description": "Access denied"
+      },
+      "413": {
+       "description": "Request body too large"
+      },
+      "500": {
+       "description": "Operation failed"
+      },
+      "503": {
+       "description": "Capacity exhausted or operation explicitly declined before effects"
+      }
+     }
+    }
+   },
+   "/results/whole-nested": {
+    "get": {
+     "description": "",
+     "operationId": "get_results_whole_nested",
+     "parameters": [],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "additionalProperties": {
+           "format": "double",
+           "type": "number"
+          },
+          "propertyNames": {
+           "not": {
+            "pattern": "^_"
+           }
+          },
+          "type": "object"
          }
         }
        },

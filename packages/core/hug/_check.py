@@ -537,6 +537,7 @@ class Prepared:
                 _sound(item, self.defaults[item["name"]])
         result = description["result"]
         self._result = _reader(_own(result), "result") if result else None
+        self._whole = bool(result) and result["kind"] == "float"
 
     def read(
         self, values: "dict[str, Any]", source: "_Source" = "python"
@@ -624,13 +625,15 @@ class Prepared:
     def _finish(self, checked):
         result = self.function(**checked)
         if self._result is not None:
-            _, problem = self._result(result)
+            value, problem = self._result(result)
             if problem is not None:
                 raise GuaranteeError(
                     "Output guarantee failed: the result does not fit its declared "
                     "type. Result withheld. Check for saved changes before trying "
                     "again."
                 )
+            if self._whole:
+                result = value  # A whole number becomes the float it stands for.
         if self._ensure:
             guarantee(self._ensure, result, self._effective(checked))
         return result

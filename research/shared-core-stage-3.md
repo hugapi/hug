@@ -13,7 +13,7 @@ ASGI application. It uses the public names that exist already.
 | --- | --- |
 | API-only install at most 500 KB | 54 KB: hug 34,225 bytes and hug-http 19,475 |
 | No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
-| No change to the public HTTP contract | 192 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
+| No change to the public HTTP contract | 199 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
 | Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
 | Python versions | Package tests pass on 3.11, 3.12 and 3.14 |
 | A real server | Three requests through uvicorn with httptools. No load test |
@@ -45,9 +45,11 @@ hug-dev and hug-http alone.
 
 - A route and a command can share a function. Its `hug.Option` says nothing to
   HTTP, so hug-http ignores it and refuses only what it does not know.
-- HTTP refuses a float result that is the integer 3, after the function ran.
-  `hug.local` allows it. hug-http follows the contract. This is a question for the
-  maintainer.
+- A float result that was the integer 3 became an error after the function ran,
+  over HTTP, MCP and in the runner of hug-dev. The maintainer decided that it is
+  fine, as for inputs. Every interface now gives 3.0, and so does `hug.local`. True
+  and a number too large for a float are still refused. Pydantic, msgspec and
+  FastAPI give 3.0 too.
 
 ## Still open
 

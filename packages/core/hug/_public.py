@@ -118,6 +118,11 @@ def _build(hint, records):
 
 def _exactly(kind):
     def show(value, where, depth):
+        if kind is float and type(value) is int:
+            try:
+                value = float(value)
+            except OverflowError:
+                raise _wrong(where, "the number is too large for a float") from None
         if type(value) is not kind and not (kind is Path and isinstance(value, Path)):
             raise _wrong(where, f"expected {kind.__name__}")
         return _scalar(value, where)
