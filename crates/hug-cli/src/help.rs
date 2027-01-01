@@ -111,7 +111,7 @@ Use hug mcp --development --allow FILE.py for read-only authoring tools.
 Use hug mcp --extension DIST [--tool NAME] [--preview] for installed extension tools.
 Use hug mcp MODULE.FUNCTION [--overload N] --preview to review a library tool, then add --expose-library
 instead of --preview. Installed packages also require --trust-library.
-Serve trusted local tools over stdio with hug[mcp]. FILE.py and each module under DIRECTORY
+Serve trusted local tools over stdio with hug[mcp-sdk]. FILE.py and each module under DIRECTORY
 infer public functions until @hug.mcp is used. --tool only narrows. --explicit requires registrations.
 Directory tools include the module path. Use hug mcp tools.py for the old names.
 Use --preview to list proposed tools without importing the project.",

@@ -308,7 +308,7 @@ reopens the same durable queue. The worker stays separate from these clients.
 
 ## Review a project from an MCP client
 
-Install the matching `hug[mcp]` and `hug-tasks` wheels. Review the tool
+Install the matching `hug[mcp-sdk]` and `hug-tasks` wheels. Review the tool
 before starting the stdio server from the trusted project directory.
 
 ```sh

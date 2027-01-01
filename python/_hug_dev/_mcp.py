@@ -863,7 +863,7 @@ def _serve(path, selected, *, library=None, project=None, app=None):
         from mcp.server.stdio import stdio_server
     except ImportError:
         raise ValueError(
-            "Install Hug with the mcp extra (hug[mcp]) in the project interpreter."
+            "Install Hug with the mcp-sdk extra (hug[mcp-sdk]) in the project interpreter."
         ) from None
 
     # Keep even direct descriptor writes and subprocesses away from the wire.

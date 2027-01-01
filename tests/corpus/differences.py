@@ -126,7 +126,7 @@ DIFFERENCES = [
         (("--no-secret",),),
     ),
     Difference(
-        ("http", "http-alone", "mcp", *SMALL),
+        ("http", "http-alone", "mcp", "mcp-alone", *SMALL),
         "plain",
         ("unlock",),
         REFUSED,
@@ -135,7 +135,7 @@ DIFFERENCES = [
     ),
     # Integers.
     Difference(
-        ("http", "http-alone", "mcp"),
+        ("http", "http-alone", "mcp", "mcp-alone"),
         "plain",
         ("echo", "scale"),
         rejected("count"),
@@ -144,7 +144,7 @@ DIFFERENCES = [
         ({"count": BIG},),
     ),
     Difference(
-        ("http", "http-alone", "mcp"),
+        ("http", "http-alone", "mcp", "mcp-alone"),
         "rules",
         ("floor",),
         rejected("count"),
@@ -197,7 +197,7 @@ DIFFERENCES = [
     ),
     # Wording. The same rule should read the same everywhere.
     Difference(
-        ("cli", "mcp"),
+        ("cli", "mcp", "mcp-alone"),
         "rules",
         ("bounded",),
         rejected("count", "greater than or equal to 1"),
@@ -206,7 +206,7 @@ DIFFERENCES = [
         ({"count": 0},),
     ),
     Difference(
-        ("cli", "mcp"),
+        ("cli", "mcp", "mcp-alone"),
         "rules",
         ("bounded",),
         rejected("count", "less than or equal to 10"),
@@ -217,7 +217,10 @@ DIFFERENCES = [
     # MCP.
     *(
         Difference(
-            ("mcp",),
+            (
+                "mcp",
+                "mcp-alone",
+            ),
             "rules",
             (function,),
             Outcome("unnamed", None, message),
@@ -247,7 +250,10 @@ DIFFERENCES = [
     ),
     *(
         Difference(
-            ("mcp",),
+            (
+                "mcp",
+                "mcp-alone",
+            ),
             "plain",
             ("scale",),
             ok(value),

@@ -54,7 +54,9 @@ class Application:
         try:
             from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
         except ImportError:
-            raise ValueError("Install Hug with the mcp extra (hug[mcp]).") from None
+            raise ValueError(
+                "Install Hug with the mcp-sdk extra (hug[mcp-sdk])."
+            ) from None
 
         if not callable(authorize):
             raise TypeError("Supply an application authorization callback for MCP.")

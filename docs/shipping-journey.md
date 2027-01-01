@@ -89,7 +89,7 @@ work=$(mktemp -d)
 python3.12 -m venv "$work/env"
 . "$work/env/bin/activate"
 cd "$work"
-python -m pip install "${CORE}[mcp]" "$RENDERER" pexpect playwright
+python -m pip install "${CORE}[mcp-sdk]" "$RENDERER" pexpect playwright
 python -m playwright install chromium
 python -I "$repo/tests/shipping_journey/journey.py"
 ```

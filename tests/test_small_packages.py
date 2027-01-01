@@ -28,6 +28,9 @@ class SmallPackages(unittest.TestCase):
     def test_http(self):
         self.check("test_http.py")
 
+    def test_mcp(self):
+        self.check("test_mcp.py")
+
 
 if __name__ == "__main__":
     unittest.main()

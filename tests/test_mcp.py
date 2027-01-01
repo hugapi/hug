@@ -69,7 +69,7 @@ class MCP(unittest.TestCase):
         self.script = self.root / "tools.py"
         self.script.write_text(APP)
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_live_progress(self):
         self.script.write_text("""import atexit
 from pathlib import Path
@@ -124,7 +124,7 @@ async def work()->int:
 
         asyncio.run(exercise())
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_cancelled_call_keeps_session_and_waits_for_cleanup(self):
         self.script.write_text("""import atexit, time
 from pathlib import Path
@@ -233,7 +233,7 @@ def ready() -> bool:
                     (self.root / name).unlink(missing_ok=True)
                 asyncio.run(exercise(subscribe))
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_success_does_not_cancel_inherited_contexts(self):
         self.script.write_text("""import asyncio, atexit, threading, time
 from pathlib import Path
@@ -338,10 +338,10 @@ async def schedule()->int:
     def test_missing_sdk_before_import(self):
         p = self.launch(".")
         self.assertNotEqual(p.returncode, 0)
-        self.assertIn("hug[mcp]", p.stderr)
+        self.assertIn("hug[mcp-sdk]", p.stderr)
         self.assertFalse((self.root / "imported").exists())
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_refuse_provider_and_registered_handler_even_by_name(self):
         self.script.write_text(
             APP.replace('__all__ = ["calculate_shipping", "greet"]', "")
@@ -353,7 +353,7 @@ async def schedule()->int:
             self.assertEqual(p.stdout, "")
         self.assertFalse((self.root / "provider").exists())
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_http_args_cannot_be_lost_by_tool(self):
         self.script.write_text("""import hug
 from pathlib import Path
@@ -388,7 +388,7 @@ def pay(amount:int)->int:
                 yield session
         self.assertTrue((self.root / "closed").exists())
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_multiple_converter_corrections(self):
         self.script.write_text("""import atexit
 from pathlib import Path
@@ -412,7 +412,7 @@ def total(a: number, b: number) -> int:
 
         asyncio.run(exercise())
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_scalar_lists(self):
         self.script.write_text("""import atexit
 from pathlib import Path
@@ -435,7 +435,7 @@ def total(values:list[int])->int:
 
         asyncio.run(exercise())
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_sdk(self):
         async def exercise():
             async with self.session(".") as client:

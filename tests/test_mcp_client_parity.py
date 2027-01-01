@@ -12,7 +12,7 @@ def connect(app, **options):
     return MCPClient(app, **options)
 
 
-@unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+@unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
 class ClientParity(unittest.IsolatedAsyncioTestCase):
     async def test_explicit_typed_form_reply(self):
         from mcp.types import ElicitResult

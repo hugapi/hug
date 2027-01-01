@@ -285,6 +285,12 @@ class Mcp(Adapter):
         self.loop.close()
 
 
+class McpAlone(Mcp):
+    """The same with hug-mcp and no hug-dev, in an environment of its own."""
+
+    name = "mcp-alone"
+
+
 class Managed(Adapter):
     """hug.managed, the Python call with the conveniences of Hug 2."""
 
@@ -446,7 +452,7 @@ class SavedCommand(Command):
 
 FULL = (Native, Http, Mcp, Managed)
 SMALL = (SmallHttp, SmallMcp)
-SHARED = (Core, CoreJson, Command, SavedCommand, HttpAlone)
+SHARED = (Core, CoreJson, Command, SavedCommand, HttpAlone, McpAlone)
 ADAPTERS = {item.name: item for item in (*FULL, *SMALL, *SHARED)}
 FIXED = ("hug-http", "hug-mcp")  # Closed scalar contracts, too narrow to fuzz.
 

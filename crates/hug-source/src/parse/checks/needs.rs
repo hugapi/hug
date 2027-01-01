@@ -20,7 +20,9 @@ Prepared Range RuleError describe ensure example local not_before prepare requir
 requires_positive";
 const CLI: &str = "Argument Command Option run_saved";
 const HTTP: &str = "TestClient asgi";
-const MCP: &str = "MCP MCPClient mcp";
+const MCP: &str = "MCP MCPClient";
+/// What hug.MCP takes from hug-mcp. Any other setting needs the SDK of MCP.
+const MCP_SETTINGS: &str = "instructions name strict_input_validation version";
 const DEV: &str = "Abort BackgroundTasks BinaryInput BinaryOutput CLI CliRunner CommandError \
 EffectError Exit File FileResponse MissingParameter Page ParameterConflict Post \
 PydanticDatetime Reference Response ServerSentEvent TextAppend TextArea \
@@ -73,6 +75,8 @@ fn extra(name: &str) -> Option<&'static str> {
         Some("http")
     } else if has(MCP, name) {
         Some("mcp")
+    } else if name == "mcp" {
+        Some("mcp-sdk")
     } else if has(DEV, name) {
         Some("dev")
     } else {
@@ -176,6 +180,18 @@ impl Uses {
             .as_attribute_expr()
             .filter(|attribute| self.is_group(&attribute.value))
             .map(|attribute| attribute.attr.as_str());
+        if self.public(&call.func) == Some("MCP") {
+            for keyword in &call.arguments.keywords {
+                let name = keyword.arg.as_deref().unwrap_or_default();
+                if !name.is_empty() && !has(MCP_SETTINGS, name) {
+                    self.need(
+                        Some("mcp-sdk"),
+                        format!("hug.MCP({name}=)"),
+                        keyword.range(),
+                    );
+                }
+            }
+        }
         let (shown, tables): (&str, &[&str]) = match (method, self.constructs(call)) {
             (Some("cli"), _) => ("Group.cli", &[COMMAND_SETTINGS]),
             (Some("include"), _) => ("Group.include", &[]),
@@ -499,8 +515,9 @@ impl Declared {
                         match extra.to_string().as_str() {
                             "cli" => drop(extras.insert("cli")),
                             "http" => drop(extras.insert("http")),
-                            "mcp" | "everything" | "all" => {
-                                extras.extend(["cli", "http", "dev", "mcp"]);
+                            "mcp" => drop(extras.insert("mcp")),
+                            "mcp-sdk" | "everything" | "all" => {
+                                extras.extend(["cli", "http", "dev", "mcp", "mcp-sdk"]);
                             }
                             // Every other extra adds one part to the full toolkit.
                             _ => extras.extend(["cli", "http", "dev"]),
@@ -510,6 +527,10 @@ impl Declared {
                 "hug-cli" => {
                     found = true;
                     extras.insert("cli");
+                }
+                "hug-mcp" => {
+                    found = true;
+                    extras.insert("mcp");
                 }
                 "hug-http" => {
                     found = true;
@@ -523,9 +544,9 @@ impl Declared {
                 _ => {}
             }
         }
-        // The mcp extra of Hug adds this package to the full toolkit.
+        // The mcp-sdk extra of Hug adds this package to the full toolkit.
         if protocol && extras.contains("dev") {
-            extras.insert("mcp");
+            extras.extend(["mcp", "mcp-sdk"]);
         }
         found.then_some(Self { extras, place })
     }
@@ -593,10 +614,15 @@ impl Declared {
         let mut seen = BTreeSet::new();
         let mut needs = uses.needs;
         needs.retain(|need| !self.extras.contains(need.extra) && seen.insert(need.extra));
-        // hug[mcp] brings hug[dev], which has what hug[cli] and hug[http] have.
-        if let Some(widest) = ["mcp", "dev"].into_iter().find(|e| seen.contains(e)) {
-            needs.retain(|need| need.extra == widest);
-        }
+        // hug[mcp-sdk] brings hug[dev], which has what hug[cli] and hug[http] have.
+        let covered: &[&str] = if seen.contains("mcp-sdk") {
+            &["cli", "http", "mcp", "dev"]
+        } else if seen.contains("dev") {
+            &["cli", "http"]
+        } else {
+            &[]
+        };
+        needs.retain(|need| !covered.contains(&need.extra));
         needs
     }
 }

@@ -684,7 +684,7 @@ class Infinity(unittest.TestCase):
             hug.types.float_number(Decimal("1e400"))
         self.assertEqual(hug.types.float_number(Decimal("-Infinity")), -inf)
 
-    @unittest.skipUnless(find_spec("mcp"), "needs hug[mcp]")
+    @unittest.skipUnless(find_spec("mcp"), "needs hug[mcp-sdk]")
     def test_mcp_blames_the_argument(self):
         def wait(timeout: float = 1.0, parts: list[float] | None = None) -> str:
             self.fail("called")

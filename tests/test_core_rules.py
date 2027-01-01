@@ -166,11 +166,24 @@ class Copies(unittest.TestCase):
     """What the separate distributions must agree on."""
 
     def test_shared_files_are_equal(self):
-        for name in ("core", "cli", "http"):
+        for name in ("core", "cli", "http", "mcp"):
             self.assertEqual(
                 (ROOT / "packages" / name / "LICENSE").read_bytes(),
                 (ROOT / "LICENSE").read_bytes(),
             )
+
+    def test_no_module_has_two_owners(self):
+        """All of them join one package, where the first would hide the second."""
+        folders = [
+            SOURCE,
+            ROOT / "python/_hug_dev",
+            *ROOT.glob("packages/*/_hug_*/public"),
+        ]
+        names = [p.stem for folder in folders for p in folder.glob("[!_]*.py")]
+        names += [p.stem for folder in folders for p in folder.glob("_[!_]*.py")]
+        # hug-http has the part of hug.asgi that works without hug-dev.
+        twice = {name for name in names if names.count(name) > 1}
+        self.assertEqual(twice, {"asgi"})
 
     def test_the_core_lists_what_hug_dev_adds(self):
         """Without hug-dev the core has to know the names, to say what to install."""
@@ -179,10 +192,8 @@ class Copies(unittest.TestCase):
         added = {*PUBLIC, *OWNERS, *MODULES}
         own = {*core._CORE, *core._INTERFACES}
         self.assertEqual(set(core._DEV.split()), added - own)
-        # hug-dev has a fuller form of what hug-http offers, under the same name.
-        both = {
-            name for name, owner in core._INTERFACES.items() if owner == "_hug_http"
-        }
+        # hug-dev has a fuller form of what hug-http and hug-mcp offer, under the same names.
+        both = {name for name, owner in core._INTERFACES.items() if owner != "_hug_cli"}
         self.assertEqual(own & {*OWNERS, *MODULES}, both, "two owners")
         self.assertLessEqual(own | added, set(dir(hug)))
         for name in sorted(own | added):

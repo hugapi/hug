@@ -30,6 +30,7 @@ NEEDS = {
     "command": "_hug_cli",
     "command-saved": "_hug_cli",
     "http-alone": "_hug_http",
+    "mcp-alone": "_hug_mcp",
 }
 
 
@@ -40,8 +41,8 @@ def installed():
         module = NEEDS.get(name, "hug._native")
         if "hug." in module and not find_spec("hug"):
             continue
-        if name == "http-alone" and find_spec("_hug_dev"):
-            continue  # hug-dev answers then, and "http" covers it.
+        if name in ("http-alone", "mcp-alone") and find_spec("_hug_dev"):
+            continue  # hug-dev answers then, under the other name.
         if find_spec(module) and (name != "mcp" or find_spec("mcp")):
             found.append(name)
     return found

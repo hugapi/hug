@@ -1,0 +1,4483 @@
+{
+ "calls": [
+  [
+   "add",
+   {
+    "a": 1
+   },
+   [
+    false,
+    [
+     "3"
+    ],
+    {
+     "result": 3
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "3"
+  ],
+  [
+   "add",
+   {
+    "a": 1,
+    "b": 3
+   },
+   [
+    false,
+    [
+     "4"
+    ],
+    {
+     "result": 4
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "4"
+  ],
+  [
+   "add",
+   {},
+   [
+    true,
+    [
+     "Input validation failed. a is missing and required."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "add",
+   null,
+   [
+    true,
+    [
+     "Input validation failed. a is missing and required."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "add",
+   {
+    "a": "x"
+   },
+   [
+    true,
+    [
+     "Invalid a: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "add",
+   {
+    "a": "2"
+   },
+   [
+    false,
+    [
+     "4"
+    ],
+    {
+     "result": 4
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "4"
+  ],
+  [
+   "add",
+   {
+    "a": true
+   },
+   [
+    false,
+    [
+     "3"
+    ],
+    {
+     "result": 3
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "3"
+  ],
+  [
+   "add",
+   {
+    "a": 2.0
+   },
+   [
+    false,
+    [
+     "4"
+    ],
+    {
+     "result": 4
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "4"
+  ],
+  [
+   "add",
+   {
+    "a": 2.5
+   },
+   [
+    true,
+    [
+     "Invalid a: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "add",
+   {
+    "a": null
+   },
+   [
+    true,
+    [
+     "Input validation failed. a must be an integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "add",
+   {
+    "a": 9223372036854775808
+   },
+   [
+    true,
+    [
+     "Input validation failed. a must be an integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "add",
+   {
+    "a": 1,
+    "z": 1
+   },
+   [
+    true,
+    [
+     "Input validation failed. Unexpected argument."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "add",
+   {
+    "a": 1,
+    "y": 2,
+    "z": 1
+   },
+   [
+    true,
+    [
+     "Input validation failed. Unexpected argument. Unexpected argument."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "add",
+   {
+    "a": "x",
+    "b": "y",
+    "z": 1
+   },
+   [
+    true,
+    [
+     "Invalid a: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "add",
+   {
+    "b": null
+   },
+   [
+    true,
+    [
+     "Input validation failed. a is missing and required. b must be an integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "nope",
+   {},
+   [
+    true,
+    [
+     "Unknown tool. List tools to see the selected names."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "other-name",
+   {},
+   [
+    true,
+    [
+     "Input validation failed. tag is missing and required."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "other-name",
+   {
+    "tag": [
+     "a"
+    ]
+   },
+   [
+    false,
+    [
+     "(['a'], datetime.date(2027, 1, 2), 'a', False, 1.0, None, 1, 'a')"
+    ],
+    {
+     "result": "(['a'], datetime.date(2027, 1, 2), 'a', False, 1.0, None, 1, 'a')"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "\"(['a'], datetime.date(2027, 1, 2), 'a', False, 1.0, None, 1, 'a')\""
+  ],
+  [
+   "other-name",
+   {
+    "tag": "a"
+   },
+   [
+    true,
+    [
+     "Input validation failed. tag must be a list of up to 128 strings."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "other-name",
+   {
+    "tag": [
+     1
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. tag must be a list of up to 128 strings."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "other-name",
+   {
+    "day": "2027-02-30",
+    "tag": [
+     "a"
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. day must be a date such as 2026-12-31."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "other-name",
+   {
+    "day": "2027-02-03",
+    "loud": "yes",
+    "mode": "b",
+    "note": null,
+    "ratio": 2,
+    "tag": [
+     "a"
+    ]
+   },
+   [
+    false,
+    [
+     "(['a'], datetime.date(2027, 2, 3), 'b', True, 2.0, None, 1, 'a')"
+    ],
+    {
+     "result": "(['a'], datetime.date(2027, 2, 3), 'b', True, 2.0, None, 1, 'a')"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "\"(['a'], datetime.date(2027, 2, 3), 'b', True, 2.0, None, 1, 'a')\""
+  ],
+  [
+   "other-name",
+   {
+    "mode": "c",
+    "tag": [
+     "a"
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. mode: Input should be 'a' or 'b'."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "other-name",
+   {
+    "size": 9,
+    "tag": [
+     "a"
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. size: Input should be less than or equal to 5."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "other-name",
+   {
+    "size": 0,
+    "tag": [
+     "a"
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. size: Input should be greater than or equal to 1."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "other-name",
+   {
+    "size": "9",
+    "tag": [
+     "a"
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. size: Input should be less than or equal to 5."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "other-name",
+   {
+    "short": "abcd",
+    "tag": [
+     "a"
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. short must be at most 3 characters long."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "other-name",
+   {
+    "note": 5,
+    "tag": [
+     "a"
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. note must be text."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "rule",
+   {
+    "a": 1,
+    "b": 2
+   },
+   [
+    false,
+    [
+     "3"
+    ],
+    {
+     "result": 3
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "3"
+  ],
+  [
+   "rule",
+   {
+    "a": 2,
+    "b": 1
+   },
+   [
+    true,
+    [
+     "Use a larger b."
+    ],
+    {
+     "errors": [
+      {
+       "code": "input_error",
+       "field": "b",
+       "message": "Use a larger b."
+      }
+     ]
+    },
+    null
+   ],
+   "{'errors': [{'code': 'input_error', 'field': 'b', 'message': 'Use a larger b.'}]}"
+  ],
+  [
+   "rule",
+   {
+    "a": 2,
+    "b": 30
+   },
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "takes_int",
+   {
+    "x": "2"
+   },
+   [
+    false,
+    [
+     "2"
+    ],
+    {
+     "result": "2"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'2'"
+  ],
+  [
+   "takes_int",
+   {
+    "x": " 2 "
+   },
+   [
+    false,
+    [
+     "2"
+    ],
+    {
+     "result": "2"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'2'"
+  ],
+  [
+   "takes_int",
+   {
+    "x": "1_0"
+   },
+   [
+    false,
+    [
+     "10"
+    ],
+    {
+     "result": "10"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'10'"
+  ],
+  [
+   "takes_int",
+   {
+    "x": "2.0"
+   },
+   [
+    false,
+    [
+     "2"
+    ],
+    {
+     "result": "2"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'2'"
+  ],
+  [
+   "takes_int",
+   {
+    "x": "+5"
+   },
+   [
+    false,
+    [
+     "5"
+    ],
+    {
+     "result": "5"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'5'"
+  ],
+  [
+   "takes_int",
+   {
+    "x": ""
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_int",
+   {
+    "x": "0x1"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_int",
+   {
+    "x": "\u0663"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_int",
+   {
+    "x": "1e2"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_int",
+   {
+    "x": "-3"
+   },
+   [
+    false,
+    [
+     "-3"
+    ],
+    {
+     "result": "-3"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'-3'"
+  ],
+  [
+   "takes_whole",
+   {
+    "x": 1.0
+   },
+   [
+    false,
+    [
+     "1"
+    ],
+    {
+     "result": "1"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'1'"
+  ],
+  [
+   "takes_whole",
+   {
+    "x": 1.5
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_whole",
+   {
+    "x": true
+   },
+   [
+    false,
+    [
+     "1"
+    ],
+    {
+     "result": "1"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'1'"
+  ],
+  [
+   "takes_whole",
+   {
+    "x": null
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be an integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_whole",
+   {
+    "x": []
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_whole",
+   {
+    "x": {}
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_whole",
+   {
+    "x": 9223372036854775808
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be an integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_whole",
+   {
+    "x": "9223372036854775808"
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be an integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_whole",
+   {
+    "x": -3
+   },
+   [
+    false,
+    [
+     "-3"
+    ],
+    {
+     "result": "-3"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'-3'"
+  ],
+  [
+   "takes_float",
+   {
+    "x": "2"
+   },
+   [
+    false,
+    [
+     "2.0"
+    ],
+    {
+     "result": "2.0"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'2.0'"
+  ],
+  [
+   "takes_float",
+   {
+    "x": " 2"
+   },
+   [
+    false,
+    [
+     "2.0"
+    ],
+    {
+     "result": "2.0"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'2.0'"
+  ],
+  [
+   "takes_float",
+   {
+    "x": "1e3"
+   },
+   [
+    false,
+    [
+     "1000.0"
+    ],
+    {
+     "result": "1000.0"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'1000.0'"
+  ],
+  [
+   "takes_float",
+   {
+    "x": "nan"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid number."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_float",
+   {
+    "x": "inf"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid number."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_float",
+   {
+    "x": ""
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid number."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_float",
+   {
+    "x": "x"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid number."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_float",
+   {
+    "x": "1_0"
+   },
+   [
+    false,
+    [
+     "10.0"
+    ],
+    {
+     "result": "10.0"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'10.0'"
+  ],
+  [
+   "takes_float",
+   {
+    "x": 1
+   },
+   [
+    false,
+    [
+     "1.0"
+    ],
+    {
+     "result": "1.0"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'1.0'"
+  ],
+  [
+   "takes_float",
+   {
+    "x": true
+   },
+   [
+    false,
+    [
+     "1.0"
+    ],
+    {
+     "result": "1.0"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'1.0'"
+  ],
+  [
+   "takes_float",
+   {
+    "x": null
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a number."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": "yes"
+   },
+   [
+    false,
+    [
+     "True"
+    ],
+    {
+     "result": "True"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'True'"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": "no"
+   },
+   [
+    false,
+    [
+     "False"
+    ],
+    {
+     "result": "False"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'False'"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": "on"
+   },
+   [
+    false,
+    [
+     "True"
+    ],
+    {
+     "result": "True"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'True'"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": "1"
+   },
+   [
+    false,
+    [
+     "True"
+    ],
+    {
+     "result": "True"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'True'"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": "t"
+   },
+   [
+    false,
+    [
+     "True"
+    ],
+    {
+     "result": "True"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'True'"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": "TRUE"
+   },
+   [
+    false,
+    [
+     "True"
+    ],
+    {
+     "result": "True"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'True'"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": " true"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid boolean."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": ""
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid boolean."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": "2"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid boolean."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": 1
+   },
+   [
+    false,
+    [
+     "True"
+    ],
+    {
+     "result": "True"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'True'"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": 0
+   },
+   [
+    false,
+    [
+     "False"
+    ],
+    {
+     "result": "False"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'False'"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": 2
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid boolean."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": 1.0
+   },
+   [
+    false,
+    [
+     "True"
+    ],
+    {
+     "result": "True"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'True'"
+  ],
+  [
+   "takes_bool",
+   {
+    "x": null
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be true or false."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_str",
+   {
+    "x": 1
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be text."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_str",
+   {
+    "x": null
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be text."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_str",
+   {
+    "x": true
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be text."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_str",
+   {
+    "x": ""
+   },
+   [
+    false,
+    [
+     "''"
+    ],
+    {
+     "result": "''"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "\"''\""
+  ],
+  [
+   "takes_maybe",
+   {
+    "x": "2"
+   },
+   [
+    false,
+    [
+     "2"
+    ],
+    {
+     "result": "2"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'2'"
+  ],
+  [
+   "takes_maybe",
+   {
+    "x": null
+   },
+   [
+    false,
+    [
+     "None"
+    ],
+    {
+     "result": "None"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'None'"
+  ],
+  [
+   "takes_maybe",
+   {
+    "x": "x"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_maybe",
+   {
+    "x": "null"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid integer."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_ints",
+   {
+    "x": [
+     "1",
+     2
+    ]
+   },
+   [
+    false,
+    [
+     "[1, 2]"
+    ],
+    {
+     "result": "[1, 2]"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'[1, 2]'"
+  ],
+  [
+   "takes_ints",
+   {
+    "x": "1"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid list."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_ints",
+   {
+    "x": [
+     1.5
+    ]
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid list."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_ints",
+   {
+    "x": []
+   },
+   [
+    false,
+    [
+     "[]"
+    ],
+    {
+     "result": "[]"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'[]'"
+  ],
+  [
+   "takes_ints",
+   {
+    "x": null
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a list of up to 128 values."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_ints",
+   {
+    "x": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a list of up to 128 values."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_strs",
+   {
+    "x": []
+   },
+   [
+    false,
+    [
+     "[]"
+    ],
+    {
+     "result": "[]"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'[]'"
+  ],
+  [
+   "takes_strs",
+   {
+    "x": [
+     "a"
+    ]
+   },
+   [
+    false,
+    [
+     "['a']"
+    ],
+    {
+     "result": "['a']"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "\"['a']\""
+  ],
+  [
+   "takes_strs",
+   {
+    "x": [
+     1
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a list of up to 128 strings."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_strs",
+   {
+    "x": null
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a list of up to 128 strings."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_strs",
+   {
+    "x": [
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a",
+     "a"
+    ]
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a list of up to 128 strings."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_date",
+   {
+    "x": "2027-01-02"
+   },
+   [
+    false,
+    [
+     "datetime.date(2027, 1, 2)"
+    ],
+    {
+     "result": "datetime.date(2027, 1, 2)"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'datetime.date(2027, 1, 2)'"
+  ],
+  [
+   "takes_date",
+   {
+    "x": "2027-1-2"
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a date such as 2026-12-31."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_date",
+   {
+    "x": 5
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a date such as 2026-12-31."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_date",
+   {
+    "x": "x"
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a date such as 2026-12-31."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_date",
+   {
+    "x": null
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a date such as 2026-12-31."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_moment",
+   {
+    "x": "2027-01-02T03:04"
+   },
+   [
+    false,
+    [
+     "datetime.datetime(2027, 1, 2, 3, 4)"
+    ],
+    {
+     "result": "datetime.datetime(2027, 1, 2, 3, 4)"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'datetime.datetime(2027, 1, 2, 3, 4)'"
+  ],
+  [
+   "takes_moment",
+   {
+    "x": "2027-01-02T03:04:05Z"
+   },
+   [
+    false,
+    [
+     "datetime.datetime(2027, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)"
+    ],
+    {
+     "result": "datetime.datetime(2027, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'datetime.datetime(2027, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)'"
+  ],
+  [
+   "takes_moment",
+   {
+    "x": "x"
+   },
+   [
+    true,
+    [
+     "Invalid x: Input should be a valid datetime in ISO format."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_moment",
+   {
+    "x": 1
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be text."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_time",
+   {
+    "x": "03:04"
+   },
+   [
+    false,
+    [
+     "datetime.time(3, 4)"
+    ],
+    {
+     "result": "datetime.time(3, 4)"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'datetime.time(3, 4)'"
+  ],
+  [
+   "takes_time",
+   {
+    "x": "24:00"
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a local time such as 14:30."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_time",
+   {
+    "x": "x"
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be a local time such as 14:30."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_time",
+   {
+    "x": "03:04:05"
+   },
+   [
+    false,
+    [
+     "datetime.time(3, 4, 5)"
+    ],
+    {
+     "result": "datetime.time(3, 4, 5)"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'datetime.time(3, 4, 5)'"
+  ],
+  [
+   "takes_one",
+   {
+    "x": "a"
+   },
+   [
+    false,
+    [
+     "'a'"
+    ],
+    {
+     "result": "'a'"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "\"'a'\""
+  ],
+  [
+   "takes_one",
+   {
+    "x": "b"
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be one of a."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_one",
+   {
+    "x": 1
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be one of a."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_open",
+   {
+    "x": 1
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be greater than 1 and less than 5."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_open",
+   {
+    "x": 5
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be greater than 1 and less than 5."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_open",
+   {
+    "x": 2
+   },
+   [
+    false,
+    [
+     "2"
+    ],
+    {
+     "result": "2"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'2'"
+  ],
+  [
+   "takes_open",
+   {
+    "x": "9"
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be greater than 1 and less than 5."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_half",
+   {
+    "x": 1
+   },
+   [
+    true,
+    [
+     "Input validation failed. x: Input should be greater than or equal to 1.5."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_half",
+   {
+    "x": 2
+   },
+   [
+    false,
+    [
+     "2.0"
+    ],
+    {
+     "result": "2.0"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'2.0'"
+  ],
+  [
+   "takes_half",
+   {
+    "x": "1"
+   },
+   [
+    true,
+    [
+     "Input validation failed. x: Input should be greater than or equal to 1.5."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_email",
+   {
+    "x": "x"
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be an email address such as name@example.org."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_email",
+   {
+    "x": "a@b.co"
+   },
+   [
+    false,
+    [
+     "'a@b.co'"
+    ],
+    {
+     "result": "'a@b.co'"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "\"'a@b.co'\""
+  ],
+  [
+   "takes_filled",
+   {
+    "x": " "
+   },
+   [
+    true,
+    [
+     "Input validation failed. x must be more than whitespace."
+    ],
+    null,
+    {
+     "hug/error": "invalid_arguments"
+    }
+   ],
+   "None"
+  ],
+  [
+   "takes_filled",
+   {
+    "x": "a"
+   },
+   [
+    false,
+    [
+     "'a'"
+    ],
+    {
+     "result": "'a'"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "\"'a'\""
+  ],
+  [
+   "gives_record",
+   {},
+   [
+    false,
+    [
+     "{\"count\":1,\"sku\":\"a\"}"
+    ],
+    {
+     "count": 1,
+     "sku": "a"
+    },
+    null
+   ],
+   "MCPRecord(sku='a', count=1)"
+  ],
+  [
+   "gives_records",
+   {},
+   [
+    false,
+    [
+     "[{\"count\":1,\"sku\":\"a\"}]"
+    ],
+    {
+     "result": [
+      {
+       "count": 1,
+       "sku": "a"
+      }
+     ]
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "[MCPRecord(sku='a', count=1)]"
+  ],
+  [
+   "gives_day",
+   {},
+   [
+    false,
+    [
+     "{\"item\":null,\"on\":\"2027-01-02\"}"
+    ],
+    {
+     "item": null,
+     "on": "2027-01-02"
+    },
+    null
+   ],
+   "MCPRecord(on=datetime.date(2027, 1, 2), item=None)"
+  ],
+  [
+   "gives_no_day",
+   {},
+   [
+    false,
+    [
+     "null"
+    ],
+    {
+     "result": null
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "None"
+  ],
+  [
+   "gives_some_day",
+   {},
+   [
+    false,
+    [
+     "{\"item\":{\"count\":1,\"sku\":\"a\"},\"on\":\"2027-01-02\"}"
+    ],
+    {
+     "result": {
+      "item": {
+       "count": 1,
+       "sku": "a"
+      },
+      "on": "2027-01-02"
+     }
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "MCPRecord(on=datetime.date(2027, 1, 2), item=MCPRecord(sku='a', count=1))"
+  ],
+  [
+   "gives_nothing",
+   {},
+   [
+    false,
+    [],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_no_text",
+   {},
+   [
+    false,
+    [
+     "null"
+    ],
+    {
+     "result": null
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "None"
+  ],
+  [
+   "gives_text",
+   {},
+   [
+    false,
+    [
+     "\u00e9"
+    ],
+    {
+     "result": "\u00e9"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'\u00e9'"
+  ],
+  [
+   "gives_whole",
+   {},
+   [
+    false,
+    [
+     "3.0"
+    ],
+    {
+     "result": 3.0
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "3.0"
+  ],
+  [
+   "gives_date",
+   {},
+   [
+    false,
+    [
+     "2027-01-02"
+    ],
+    {
+     "result": "2027-01-02"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "datetime.date(2027, 1, 2)"
+  ],
+  [
+   "gives_moment",
+   {},
+   [
+    false,
+    [
+     "2027-01-02T03:00:00"
+    ],
+    {
+     "result": "2027-01-02T03:00:00"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "datetime.datetime(2027, 1, 2, 3, 0)"
+  ],
+  [
+   "gives_time",
+   {},
+   [
+    false,
+    [
+     "03:00:00"
+    ],
+    {
+     "result": "03:00:00"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "datetime.time(3, 0)"
+  ],
+  [
+   "gives_names",
+   {},
+   [
+    false,
+    [
+     "{\"a\":2,\"z\":1}"
+    ],
+    {
+     "a": 2,
+     "z": 1
+    },
+    null
+   ],
+   "{'a': 2, 'z': 1}"
+  ],
+  [
+   "gives_dates",
+   {},
+   [
+    false,
+    [
+     "{\"a\":\"2027-01-02\"}"
+    ],
+    {
+     "a": "2027-01-02"
+    },
+    null
+   ],
+   "{'a': datetime.date(2027, 1, 2)}"
+  ],
+  [
+   "gives_pair",
+   {},
+   [
+    false,
+    [
+     "[1,\"a\"]"
+    ],
+    {
+     "result": [
+      1,
+      "a"
+     ]
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "(1, 'a')"
+  ],
+  [
+   "gives_either",
+   {},
+   [
+    false,
+    [
+     "q"
+    ],
+    {
+     "result": "q"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'q'"
+  ],
+  [
+   "gives_choice",
+   {},
+   [
+    false,
+    [
+     "a"
+    ],
+    {
+     "result": "a"
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "'a'"
+  ],
+  [
+   "gives_switch",
+   {},
+   [
+    false,
+    [
+     "true"
+    ],
+    {
+     "result": true
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "True"
+  ],
+  [
+   "gives_set",
+   {},
+   [
+    false,
+    [
+     "[1]"
+    ],
+    {
+     "result": [
+      1
+     ]
+    },
+    {
+     "fastmcp": {
+      "wrap_result": true
+     }
+    }
+   ],
+   "[1]"
+  ],
+  [
+   "gives_any_number",
+   {},
+   [
+    false,
+    [
+     "5"
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_any_list",
+   {},
+   [
+    false,
+    [
+     "[1]"
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_any_text",
+   {},
+   [
+    false,
+    [
+     "x"
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_any_none",
+   {},
+   [
+    false,
+    [],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_any_names",
+   {},
+   [
+    false,
+    [
+     "{\"a\":1}"
+    ],
+    {
+     "a": 1
+    },
+    null
+   ],
+   "{'a': 1}"
+  ],
+  [
+   "gives_plain_dict",
+   {},
+   [
+    false,
+    [
+     "{\"a\":1}"
+    ],
+    {
+     "a": 1
+    },
+    null
+   ],
+   "{'a': 1}"
+  ],
+  [
+   "gives_plain_list",
+   {},
+   [
+    false,
+    [
+     "[1]"
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_wrong",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_large",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_error",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_refusal",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_busy",
+   {},
+   [
+    true,
+    [
+     "The tool is busy and declined this call."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_public",
+   {},
+   [
+    true,
+    [
+     "Public."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ],
+  [
+   "gives_unknown_field",
+   {},
+   [
+    true,
+    [
+     "Tool failed. Check the outcome before trying again."
+    ],
+    null,
+    null
+   ],
+   "None"
+  ]
+ ],
+ "tools": [
+  {
+   "description": "Add two numbers.\n\nMore about it.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "a": {
+      "type": "integer"
+     },
+     "b": {
+      "default": 2,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "a"
+    ],
+    "type": "object"
+   },
+   "name": "add",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Add"
+  },
+  {
+   "annotations": {
+    "readOnlyHint": true
+   },
+   "description": "D",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "day": {
+      "default": "2027-01-02",
+      "format": "date",
+      "type": "string"
+     },
+     "loud": {
+      "default": false,
+      "type": "boolean"
+     },
+     "mode": {
+      "default": "a",
+      "enum": [
+       "a",
+       "b"
+      ],
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "ratio": {
+      "default": 1.0,
+      "type": "number"
+     },
+     "short": {
+      "default": "a",
+      "maxLength": 3,
+      "type": "string"
+     },
+     "size": {
+      "default": 1,
+      "maximum": 5,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "tag": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 128,
+      "type": "array"
+     }
+    },
+    "required": [
+     "tag"
+    ],
+    "type": "object"
+   },
+   "name": "other-name",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "T"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "a": {
+      "type": "integer"
+     },
+     "b": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "a",
+     "b"
+    ],
+    "type": "object"
+   },
+   "name": "rule",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Rule"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_int",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Int"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_whole",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Whole"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_float",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Float"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_bool",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Bool"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_str",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Str"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_maybe",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Maybe"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "items": {
+       "type": "integer"
+      },
+      "maxItems": 128,
+      "type": "array"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_ints",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Ints"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 128,
+      "type": "array"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_strs",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Strs"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_date",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Date"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-9]{2}(:[0-9]{2}([.][0-9]{1,6})?)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?$",
+      "type": "string"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_moment",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Moment"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\\.[0-9]{1,3})?)?$",
+      "type": "string"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_time",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Time"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "enum": [
+       "a"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_one",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes One"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "exclusiveMaximum": 5,
+      "exclusiveMinimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_open",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Open"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "minimum": 1.5,
+      "type": "number"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_half",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Half"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "format": "email",
+      "type": "string"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_email",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Email"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "pattern": "\\S",
+      "type": "string"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "type": "object"
+   },
+   "name": "takes_filled",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Takes Filled"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_record",
+   "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "count": {
+      "type": "integer"
+     },
+     "sku": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sku",
+     "count"
+    ],
+    "type": "object"
+   },
+   "title": "Gives Record"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_records",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "count": {
+         "type": "integer"
+        },
+        "sku": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "sku",
+        "count"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Records"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_day",
+   "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "item": {
+      "anyOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "count": {
+          "type": "integer"
+         },
+         "sku": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "sku",
+         "count"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "on": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    "required": [
+     "on",
+     "item"
+    ],
+    "type": "object"
+   },
+   "title": "Gives Day"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_no_day",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "anyOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "item": {
+          "anyOf": [
+           {
+            "additionalProperties": false,
+            "properties": {
+             "count": {
+              "type": "integer"
+             },
+             "sku": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "sku",
+             "count"
+            ],
+            "type": "object"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "on": {
+          "format": "date",
+          "type": "string"
+         }
+        },
+        "required": [
+         "on",
+         "item"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives No Day"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_some_day",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "anyOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "item": {
+          "anyOf": [
+           {
+            "additionalProperties": false,
+            "properties": {
+             "count": {
+              "type": "integer"
+             },
+             "sku": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "sku",
+             "count"
+            ],
+            "type": "object"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "on": {
+          "format": "date",
+          "type": "string"
+         }
+        },
+        "required": [
+         "on",
+         "item"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Some Day"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_nothing",
+   "title": "Gives Nothing"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_no_text",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives No Text"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_text",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Text"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_whole",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Whole"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_date",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Date"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_moment",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "description": "ISO datetime with optional UTC offset",
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Moment"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_time",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "description": "Local wall time without an offset",
+      "format": "time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Time"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_names",
+   "outputSchema": {
+    "additionalProperties": {
+     "type": "integer"
+    },
+    "propertyNames": {
+     "not": {
+      "pattern": "^_"
+     }
+    },
+    "type": "object"
+   },
+   "title": "Gives Names"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_dates",
+   "outputSchema": {
+    "additionalProperties": {
+     "format": "date",
+     "type": "string"
+    },
+    "propertyNames": {
+     "not": {
+      "pattern": "^_"
+     }
+    },
+    "type": "object"
+   },
+   "title": "Gives Dates"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_pair",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "type": "array"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Pair"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_either",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Either"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_choice",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "enum": [
+       "a"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Choice"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_switch",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Switch"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_set",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array",
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Set"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_any_number",
+   "title": "Gives Any Number"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_any_list",
+   "title": "Gives Any List"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_any_text",
+   "title": "Gives Any Text"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_any_none",
+   "title": "Gives Any None"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_any_names",
+   "title": "Gives Any Names"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_plain_dict",
+   "outputSchema": {
+    "type": "object"
+   },
+   "title": "Gives Plain Dict"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_plain_list",
+   "title": "Gives Plain List"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_wrong",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Wrong"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_large",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Large"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_error",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Error"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_refusal",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Refusal"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_busy",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Busy"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_public",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Public"
+  },
+  {
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "gives_unknown_field",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Gives Unknown Field"
+  }
+ ]
+}

@@ -1,0 +1,210 @@
+"""What MCP answers, recorded once. hug-dev and hug-mcp alone must both agree.
+
+`python mcp_contract.py` writes mcp_answers.json again with the installed
+implementation. Do that with hug-dev, and only for a change that is meant.
+"""
+
+import asyncio
+import io
+import json
+import sys
+from contextlib import redirect_stderr
+from dataclasses import dataclass
+from datetime import date, datetime, time
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import hug
+
+ANSWERS = Path(__file__).with_name("mcp_answers.json")
+app = hug.MCP("shop", instructions="Be kind.", version="3")
+
+
+@dataclass
+class Item:
+    sku: str
+    count: int
+    _revision: int = 1
+
+
+@dataclass
+class Day:
+    on: date
+    item: Item | None = None
+
+
+@app.tool()
+def add(a: int, b: int = 2) -> int:
+    """Add two numbers.
+
+    More about it.
+    """
+    return a + b
+
+
+@app.tool(
+    name="other-name", title="T", description="D", annotations={"readOnlyHint": True}
+)
+def more(
+    tag: list[str],
+    day: date = date(2027, 1, 2),
+    mode: Literal["a", "b"] = "a",
+    loud: bool = False,
+    ratio: float = 1.0,
+    note: str | None = None,
+    size: Annotated[int, hug.Range(ge=1, le=5)] = 1,
+    short: Annotated[str, hug.Length(max=3)] = "a",
+) -> str:
+    return repr((tag, day, mode, loud, ratio, note, size, short))
+
+
+@app.tool()
+@hug.require(lambda a, b: a < b, field="b", message="Use a larger b.")
+@hug.ensure(lambda result: result < 10)
+def rule(a: int, b: int) -> int:
+    return a + b
+
+
+def kind(name, hint, *values):
+    """One tool with one input, called with each value."""
+
+    def give(x):
+        return repr(x)
+
+    give.__annotations__ |= {"x": hint, "return": str}
+    give.__name__ = give.__qualname__ = f"takes_{name}"
+    app.tool()(give)
+    return [(give.__name__, {"x": value}) for value in values]
+
+
+def result(name, hint, value):
+    def give():
+        if isinstance(value, BaseException):
+            raise value
+        return value
+
+    give.__annotations__["return"] = hint
+    give.__name__ = give.__qualname__ = f"gives_{name}"
+    app.tool()(give)
+    return [(give.__name__, {})]
+
+
+LARGE = 2**63
+CALLS = [
+    *(("add", given) for given in ({"a": 1}, {"a": 1, "b": 3}, {}, None)),
+    *(("add", {"a": a}) for a in ("x", "2", True, 2.0, 2.5, None, LARGE)),
+    ("add", {"a": 1, "z": 1}),
+    ("add", {"a": 1, "z": 1, "y": 2}),
+    ("add", {"a": "x", "b": "y", "z": 1}),
+    ("add", {"b": None}),
+    ("nope", {}),
+    ("other-name", {}),
+    *(
+        ("other-name", {"tag": ["a"]} | given)
+        for given in (
+            {},
+            {"tag": "a"},
+            {"tag": [1]},
+            {"day": "2027-02-30"},
+            {"day": "2027-02-03", "mode": "b", "loud": "yes", "ratio": 2, "note": None},
+            {"mode": "c"},
+            {"size": 9},
+            {"size": 0},
+            {"size": "9"},
+            {"short": "abcd"},
+            {"note": 5},
+        )
+    ),
+    ("rule", {"a": 1, "b": 2}),
+    ("rule", {"a": 2, "b": 1}),
+    ("rule", {"a": 2, "b": 30}),
+    *kind("int", int, *["2", " 2 ", "1_0", "2.0", "+5", "", "0x1", "٣", "1e2", "-3"]),
+    *kind("whole", int, 1.0, 1.5, True, None, [], {}, LARGE, str(LARGE), -3),
+    *kind(
+        "float", float, *["2", " 2", "1e3", "nan", "inf", "", "x", "1_0"], 1, True, None
+    ),
+    *kind(
+        "bool",
+        bool,
+        *["yes", "no", "on", "1", "t", "TRUE", " true", "", "2"],
+        1,
+        0,
+        2,
+        1.0,
+        None,
+    ),
+    *kind("str", str, 1, None, True, ""),
+    *kind("maybe", int | None, "2", None, "x", "null"),
+    *kind("ints", list[int], ["1", 2], "1", [1.5], [], None, [1] * 129),
+    *kind("strs", list[str], [], ["a"], [1], None, ["a"] * 129),
+    *kind("date", date, "2027-01-02", "2027-1-2", 5, "x", None),
+    *kind("moment", datetime, "2027-01-02T03:04", "2027-01-02T03:04:05Z", "x", 1),
+    *kind("time", time, "03:04", "24:00", "x", "03:04:05"),
+    *kind("one", Literal["a"], "a", "b", 1),
+    *kind("open", Annotated[int, hug.Range(gt=1, lt=5)], 1, 5, 2, "9"),
+    *kind("half", Annotated[float, hug.Range(ge=1.5)], 1, 2, "1"),
+    *kind("email", Annotated[str, hug.Email()], "x", "a@b.co"),
+    *kind("filled", Annotated[str, hug.NonEmpty()], " ", "a"),
+    *result("record", Item, Item("a", 1)),
+    *result("records", list[Item], [Item("a", 1)]),
+    *result("day", Day, Day(date(2027, 1, 2))),
+    *result("no_day", Day | None, None),
+    *result("some_day", Day | None, Day(date(2027, 1, 2), Item("a", 1))),
+    *result("nothing", None, None),
+    *result("no_text", str | None, None),
+    *result("text", str, "\u00e9"),
+    *result("whole", float, 3),
+    *result("date", date, date(2027, 1, 2)),
+    *result("moment", datetime, datetime(2027, 1, 2, 3)),
+    *result("time", time, time(3)),
+    *result("names", dict[str, int], {"z": 1, "a": 2, "_b": 3}),
+    *result("dates", dict[str, date], {"a": date(2027, 1, 2)}),
+    *result("pair", tuple[int, str], (1, "a")),
+    *result("either", int | str, "q"),
+    *result("choice", Literal["a"], "a"),
+    *result("switch", bool, True),
+    *result("set", set[int], {1}),
+    *result("any_number", Any, 5),
+    *result("any_list", Any, [1]),
+    *result("any_text", Any, "x"),
+    *result("any_none", Any, None),
+    *result("any_names", Any, {"a": 1, "_b": 2}),
+    *result("plain_dict", dict, {"a": 1}),
+    *result("plain_list", list, [1]),
+    *result("wrong", int, "x"),
+    *result("large", int, 2**70),
+    *result("error", str, RuntimeError("private")),
+    *result("refusal", str, PermissionError("private")),
+    *result("busy", str, hug.Busy()),
+    *result("public", str, hug.MCP.Error("Public.")),
+    *result("unknown_field", str, hug.InputError("zz", "Bad.")),
+]
+
+
+def public(tool):
+    """A tool as any client reads it, without what has no value."""
+    names = ("name", "title", "description", "inputSchema", "outputSchema")
+    found = {name: getattr(tool, name) for name in names}
+    notes = tool.annotations
+    if notes is not None and not isinstance(notes, dict):
+        notes = notes.model_dump(exclude_none=True)
+    return {k: v for k, v in (found | {"annotations": notes}).items() if v is not None}
+
+
+async def record():
+    calls = []
+    async with hug.MCPClient(app) as client:
+        tools = [public(tool) for tool in await client.list_tools()]
+        for name, given in CALLS:
+            with redirect_stderr(io.StringIO()):
+                got = await client.call_tool(name, given, raise_on_error=False)
+            text = [part.text for part in got.content]
+            reply = [got.is_error, text, got.structured_content, got.meta]
+            calls.append([name, given, reply, repr(got.data)])
+    return {"tools": tools, "calls": calls}
+
+
+if __name__ == "__main__":
+    sys.stderr.write("Recording.\n")
+    text = json.dumps(asyncio.run(record()), indent=1, sort_keys=True)
+    ANSWERS.write_text(text + "\n", "utf-8")

@@ -87,7 +87,7 @@ def show(fixture, named, selected, presentation, revision):
                 ("tui", "curses"),
                 ("flutter", "hug[app]"),
                 ("flutter_web", "hug[app] and loopback"),
-                ("mcp", "hug[mcp]"),
+                ("mcp", "hug[mcp-sdk]"),
                 ("browser", "hug[browser]"),
             )
             if key in selected

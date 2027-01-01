@@ -842,7 +842,7 @@ def unavailable(adapter):
     if adapter == "browser":
         message = f"Cannot start {engine}. Install hug[browser] and run python -m playwright install {engine}."
     elif adapter == "mcp":
-        message = "MCP fixtures need hug[mcp] in the selected interpreter."
+        message = "MCP fixtures need hug[mcp-sdk] in the selected interpreter."
     elif adapter == "flutter_web":
         message = "Flutter web needs hug[app] with web assets and permission to listen on loopback."
     elif adapter == "tui":

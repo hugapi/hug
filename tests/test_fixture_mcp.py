@@ -114,12 +114,12 @@ class MCPFixture(unittest.TestCase):
     def test_missing_sdk_blocks_whole_suite_but_not_reviewed_python(self):
         selection = self.review()
         for args in ((), selection):
-            self.assertIn("hug[mcp]", self.invoke(*args, status=2).stderr)
+            self.assertIn("hug[mcp-sdk]", self.invoke(*args, status=2).stderr)
             self.assertFalse(self.events.exists())
         python = tuple("python" if arg == "mcp" else arg for arg in selection)
         self.assertTrue(json.loads(self.invoke(*python).stdout)["passed"])
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_named_cases_use_separate_servers_and_omit_defaults(self):
         self.configure(
             {"example": "International", "adapters": ["mcp"]},
@@ -133,7 +133,7 @@ class MCPFixture(unittest.TestCase):
         self.assertEqual(len({e[2] for e in events}), 2)
         self.assertFalse(any(Path(e[2]).exists() for e in events))
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_rate_regression_and_reviewed_replay(self):
         original = self.source.read_text()
         self.source.write_text(original.replace("4.50", "5.00"))
@@ -146,7 +146,7 @@ class MCPFixture(unittest.TestCase):
         self.source.write_text(original)
         self.assertIn("case 1 mcp: PASS", self.invoke().stdout)
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_server_startup_failure_does_not_fall_back_to_a_direct_call(self):
         self.configure({"example": "International", "adapters": ["mcp"]})
         self.source.write_text(
@@ -155,7 +155,7 @@ class MCPFixture(unittest.TestCase):
         self.assertIn("check MCP tool selection", self.invoke(status=1).stderr)
         self.assertEqual(len(self.events.read_text().splitlines()), 1)
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_explicit_null_is_distinct_from_omission(self):
         self.configure({"example": "Empty", "adapters": ["mcp"]})
         self.source.write_text(
@@ -167,7 +167,7 @@ async def quote(weight: float | None = 10):
         )
         self.assertIn("case 1 mcp: PASS", self.invoke().stdout)
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_tool_error_is_never_retried_or_disclosed(self):
         self.configure({"example": "International", "adapters": ["mcp"]})
         self.source.write_text(
@@ -186,7 +186,7 @@ async def quote(weight: float | None = 10):
         self.assertIn("changed", self.invoke(*selection, status=2).stderr)
         self.assertFalse(self.events.exists())
 
-    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    @unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
     def test_disposable_adapters_keep_the_adjacent_contract(self):
         self.source.write_text("""import hug
 @hug.example(weight=2).named("Domestic").returns(4)

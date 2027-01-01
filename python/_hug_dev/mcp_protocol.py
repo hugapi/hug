@@ -1,4 +1,4 @@
-"""Reply types for explicit MCP applications. Requires hug[mcp].
+"""Reply types for explicit MCP applications. Requires hug[mcp-sdk].
 
 Protocol types such as Icon and TextContent come from mcp.types.
 """

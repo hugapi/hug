@@ -224,7 +224,7 @@ def quote(weight: int = 7):
         self.assertEqual(result["counts"], {"missing_dependency": 2, "not_executed": 2})
         self.assertFalse(self.events.exists())
 
-    @unittest.skipUnless(ALL, "requires curses, hug[app] and hug[mcp]")
+    @unittest.skipUnless(ALL, "requires curses, hug[app] and hug[mcp-sdk]")
     def test_shipping_and_installed_idna_regression_and_recovery(self):
         for source, before, after, size in (
             (SHIPPING, "weight *", "1 + weight *", 2),

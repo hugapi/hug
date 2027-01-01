@@ -176,6 +176,44 @@ These answer exactly as they do with `hug[dev]`. Whatever needs hug-dev says so,
 such as `provide=`, `response_model=`, streams, uploads, async functions, records
 as input, `hug.auth`, the HTML page at `/docs` and the native server.
 
+## Offer functions as tools to AI clients
+
+`hug[mcp]` is enough for a local server of tools. It is pure Python and does not
+install the SDK of MCP.
+
+```python
+import hug
+
+app = hug.MCP("shop", instructions="Look things up before you answer.")
+
+
+@app.tool(annotations={"readOnlyHint": True})
+def find(words: str, limit: int = 10) -> list[Item]:
+    """Find items by name."""
+    ...
+
+
+if __name__ == "__main__":
+    app.run()
+```
+
+Give an AI client the command `python shop.py`. What the application prints goes
+to stderr and never into the conversation. Models often send `"2"` for a number,
+so numbers and switches are read from text. `strict_input_validation=True` refuses
+that. An input with a name such as `token` is refused, because a model would read
+it. A refusal says whether the function ran:
+
+```python
+async with hug.MCPClient(app) as client:
+    assert (await client.call_tool("find", {"words": "tea"})).data == [...]
+    with pytest.raises(hug.MCP.InvalidArguments):  # It did not run.
+        await client.call_tool("find", {"limit": "many"})
+```
+
+These answer as they do with `hug[mcp-sdk]`, which adds resources, prompts, HTTP,
+progress and async functions. Without it each of them says what to install. A
+server has no permission of its own here. Whoever can start it can use it.
+
 ## Say what you ship
 
 List the interface in your dependencies, and nothing you do not use:
@@ -186,7 +224,8 @@ List the interface in your dependencies, and nothing you do not use:
 | `hug.Command`, `group.cli`, `group.main` | `hug[cli]` |
 | `group.get` and the like, `group.openapi`, `hug.TestClient`, `hug.asgi` | `hug[http]` |
 | Anything else, such as `hug.get`, `hug.store` or `hug.ui` | `hug[dev]` |
-| `hug.mcp`, `hug.MCP` | `hug[mcp]` |
+| Tools with `hug.MCP`, and `hug.MCPClient` in tests | `hug[mcp]` |
+| `hug.mcp`, and resources, prompts, HTTP or sessions of MCP | `hug[mcp-sdk]` |
 
 Your own environment has everything, so a missing entry shows only at a user.
 `hug check app.py` finds it. It compares the names a file uses with its script

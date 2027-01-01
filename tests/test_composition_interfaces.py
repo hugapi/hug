@@ -133,7 +133,7 @@ class Interfaces(unittest.TestCase):
         self.app.write_text(self.app.read_text() + "\njourney.__hug_inject__ = {}\n")
         self.assertIn("inject", self.cli(*args, ok=False))
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_mcp(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client

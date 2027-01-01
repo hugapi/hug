@@ -113,7 +113,7 @@ class LibraryService(unittest.TestCase):
             self.assertEqual(api_request(host, "/fail", "{}"), (500, b""))
 
     @unittest.skipUnless(importlib.util.find_spec("attrs"), "needs attrs")
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
     def test_opaque_validator_has_the_same_error_over_http_and_mcp(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
@@ -148,7 +148,7 @@ class LibraryService(unittest.TestCase):
         asyncio.run(exercise())
 
     @unittest.skipUnless(importlib.util.find_spec("pint"), "needs pint")
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
     def test_quantity_refusal_and_correction(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
@@ -324,7 +324,7 @@ class LibraryService(unittest.TestCase):
                 (200, b"\"b'example.org'\""),
             )
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
     def test_mcp(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client

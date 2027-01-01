@@ -205,7 +205,7 @@ def batch(ticket: list[Ticket]): pass
                 (200, b'{"count":1}'),
             )
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
     def test_mcp_object_schema(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client

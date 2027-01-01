@@ -8,6 +8,7 @@ from urllib.parse import parse_qsl, unquote_to_bytes
 
 import hug
 from hug._errors import public_correction
+from hug._wire import examine, issue_of
 
 from ._routes import BODY, EMPTY, UNSAFE, operations
 
@@ -22,23 +23,10 @@ GUARDED = (
     ),
 )
 JSON = ("content-type", "application/json")
-ITEMS = 128
 SHAPE = (
     "Expected one JSON object with unique field names. Use nested objects instead "
     "of dotted keys."
 )
-# For each kind: the code, and what is asked for. Both are part of the contract.
-KINDS = {
-    "str": ("invalid_text", "text"),
-    "int": ("invalid_integer", "an integer"),
-    "float": ("invalid_float", "a number"),
-    "bool": ("invalid_boolean", "true or false"),
-    "path": ("invalid_text", "text"),
-    "date": ("invalid_date", "a date such as 2026-12-31"),
-    "time": ("invalid_time", "a local time such as 14:30"),
-    "datetime": ("invalid_text", "text"),
-}
-MOMENT = "Expected an ISO date and time with optional UTC offset."
 
 
 class Request:
@@ -60,13 +48,9 @@ class _Refused(Exception):
         self.status, self.errors = status, errors
 
 
-def _issue(source, field, code, message):
-    return {"source": source, "field": field, "code": code, "message": message}
-
-
 def _malformed():
     return _Refused(
-        400, [_issue("request", "", "invalid_request", "Invalid request arguments.")]
+        400, [issue_of("request", "", "invalid_request", "Invalid request arguments.")]
     )
 
 
@@ -103,10 +87,10 @@ def _document(body):
             raise ValueError("Expected an object.")
         json.dumps(found, ensure_ascii=False).encode("utf-8")
     except (ValueError, RecursionError):
-        raise _Refused(400, [_issue("body", "", "invalid_json", SHAPE)]) from None
+        raise _Refused(400, [issue_of("body", "", "invalid_json", SHAPE)]) from None
     if not _holds(found):
         message = "JSON number is outside the supported range."
-        raise _Refused(400, [_issue("body", "", "invalid_json", message)])
+        raise _Refused(400, [issue_of("body", "", "invalid_json", message)])
     return found
 
 
@@ -219,7 +203,7 @@ class App:
             if correction is None or correction[0] not in operation.inputs:
                 raise RuntimeError("A correction must name an input.") from error
             place = places.get(correction[0]) or self._place(operation, correction[0])
-            issue = _issue(place, correction[0], "input_error", correction[1])
+            issue = issue_of(place, correction[0], "input_error", correction[1])
             raise _Refused(400, [issue]) from None
         shown = operation.publish(result)
         if operation.status in EMPTY:
@@ -296,7 +280,7 @@ class App:
             many = operation.inputs.get(name, {}).get("many")
             if takes_body and name not in operation.inputs:
                 message = "Use a declared request parameter."
-                issue = _issue("query", name, "unexpected_source", message)
+                issue = issue_of("query", name, "unexpected_source", message)
                 raise _Refused(400, [issue])
             if name in given or takes_body and len(texts) > 1 and not many:
                 message = "Supply this value in only one location."
@@ -317,77 +301,25 @@ class App:
 
     @staticmethod
     def _twice(place, name, message):
-        return _Refused(400, [_issue(place, name, "duplicate_source", message)])
+        return _Refused(400, [issue_of(place, name, "duplicate_source", message)])
 
     def _check(self, operation, values, places):
         """Report everything that is wrong at once, in the order of the function."""
-        errors = [
-            _issue(_shown(places[name]), name, "unexpected", "Unexpected argument.")
-            for name in sorted(values)
-            if name not in operation.inputs
-        ]
-        prepared, checked = operation.prepared, {}
-        texts = {n: v for n, v in values.items() if places[n] != "body"}
-        data = {n: v for n, v in values.items() if places[n] == "body"}
-        # Dates have one spelling on the wire, also in a query.
-        wire = {
-            name: texts.pop(name)
-            for name in list(texts)
-            if operation.inputs.get(name, {}).get("kind") in _WIRE
-        }
-        problems = {}
-        for part, source in ((texts, "text"), (data | wire, "json")):
-            right, wrong = prepared.examine(part, source)
-            checked |= right
-            problems |= wrong
-        late = []
-        for name, item in operation.inputs.items():
-            place = _shown(places.get(name) or self._place(operation, name))
-            if name not in values:
-                if item["required"]:
-                    message = f"{name} is required."
-                    errors.append(_issue(place, name, "required", message))
-                continue
-            if item["kind"] == "datetime" and name in problems:
-                given = values[name]
-                if type(given) is str:  # Right so far, and read after the rest.
-                    late.append(_issue(place, name, "input_error", MOMENT))
-                    continue
-            code = self._code(item, values[name], checked.get(name), name in problems)
-            if code:
-                text = _sentence(item, code, problems.get(name, ""))
-                errors.append(_issue(place, name, code, f"{name} {text}"))
-        if errors or late:
+        shown = {name: _shown(place) for name, place in places.items()}
+        for name in operation.inputs:
+            shown.setdefault(name, self._place(operation, name))
+        text = {name for name, place in places.items() if place != "body"}
+        checked, errors = examine(
+            operation.prepared, operation.inputs, values, text, shown
+        )
+        if errors:
             path = [issue for issue in errors if issue["source"] == "path"]
             if operation.method in BODY and path:
                 errors = path  # The body says nothing without its address.
-            raise _Refused(400, errors or late)
+            raise _Refused(400, errors)
         return checked
 
-    @staticmethod
-    def _code(item, given, value, wrong):
-        kind = KINDS[item["kind"]][0]
-        if (
-            item.get("many")
-            and given is not None
-            and (type(given) is not list or len(given) > ITEMS)
-        ):
-            return "invalid_list"
-        if not wrong:
-            # The wire has 64 bits for an integer, as the description says.
-            numbers = value if type(value) is list else [value]
-            wide = any(type(n) is int and not -(2**63) <= n < 2**63 for n in numbers)
-            return kind if wide and item["kind"] == "int" else None
-        parts = given if type(given) is list else [given]
-        if item.get("choices"):
-            return "invalid_choice"
-        if item.get("requirement") and _fits(item, parts):
-            formats = {"email": "invalid_email", "nonempty": "empty"}
-            return formats.get(item.get("format"), "outside_bounds")
-        return kind
 
-
-_WIRE = ("path", "date", "time", "datetime")
 _SUPPLY = {"request": lambda r: r, "context": lambda r: r.context}
 
 
@@ -397,29 +329,6 @@ class _Form(dict):
 
 def _shown(place):
     return "body" if place == "form" else place
-
-
-def _fits(item, values):
-    """Whether the type is right, so that only the rule can be wrong."""
-    from hug._check import _reader
-
-    plain = {"kind": item["kind"], "nullable": item.get("nullable")}
-    return any(
-        _reader(plain, source)(value)[1] is None
-        for source in ("json", "text")
-        for value in values
-        if type(value) is str or source == "json"
-    )
-
-
-def _sentence(item, code, problem):
-    """The words of the core after the name of the input."""
-    if code == "invalid_list":
-        return f"must be a list of up to {ITEMS} values."
-    wrong, wanted = KINDS[item["kind"]]
-    if code == wrong:
-        return f"must be {wanted}."
-    return problem[0].lower() + problem[1:]
 
 
 def _length(data):

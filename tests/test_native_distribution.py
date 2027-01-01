@@ -58,7 +58,8 @@ class NativeDistribution(unittest.TestCase):
             "app": [dev, "hug-flutter==0.1.0a2"],
             "ui": [dev, "hug-flutter==0.1.0a2"],
             "aws": [dev, "boto3[crt]<2,>=1.41"],
-            "mcp": [
+            "mcp": ["hug-mcp==3.0.0a3"],
+            "mcp-sdk": [
                 dev,
                 "mcp<2,>=1.30",
                 "packaging>=24.2",

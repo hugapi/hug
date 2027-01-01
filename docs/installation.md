@@ -71,7 +71,7 @@ Run the install command again with the corresponding package selection.
 | Feature | Package selection | What else to prepare |
 | --- | --- | --- |
 | Terminal apps | `hug[dev]==3.0.0a3` | Standard Linux Python with curses and an interactive terminal. |
-| Local MCP tools | `hug[mcp]==3.0.0a3` | Prepare the MCP SDK and its dependencies. See [client setup](mcp.md). |
+| Local MCP tools | `hug[mcp-sdk]==3.0.0a3` | Prepare the MCP SDK and its dependencies. See [client setup](mcp.md). |
 | Flutter apps | `hug[app]==3.0.0a3` | Use the matching hug-flutter wheel for `hug ui` and `hug web`. |
 | Visual authoring | `hug[studio]==3.0.0a3` | Use the matching hug-studio wheel. Include `app` to run apps from either editor. |
 | Script requirement checks | `hug[scripts]==3.0.0a3` | The extra supplies packaging. Install the script's own dependencies separately, such as Pillow for the image example. |

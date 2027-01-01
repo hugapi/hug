@@ -1793,6 +1793,179 @@
    },
    ""
   ],
+  "POST /lists application/json b'{\"a\":\"x\"}'": [
+   400,
+   {
+    "cache-control": "no-store",
+    "content-length": "122",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   {
+    "errors": [
+     {
+      "code": "invalid_string_list",
+      "field": "a",
+      "message": "a must be a list of up to 128 strings.",
+      "source": "body"
+     }
+    ]
+   }
+  ],
+  "POST /lists application/json b'{\"a\":[\"a\", \"a\", \"a\", \"a\", \"a\", \"a\", \"a\", \"a\", \"a\", \"a\", \"a\",'": [
+   400,
+   {
+    "cache-control": "no-store",
+    "content-length": "122",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   {
+    "errors": [
+     {
+      "code": "invalid_string_list",
+      "field": "a",
+      "message": "a must be a list of up to 128 strings.",
+      "source": "body"
+     }
+    ]
+   }
+  ],
+  "POST /lists application/json b'{\"a\":[\"x\"],\"b\":5}'": [
+   400,
+   {
+    "cache-control": "no-store",
+    "content-length": "114",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   {
+    "errors": [
+     {
+      "code": "invalid_list",
+      "field": "b",
+      "message": "b must be a list of up to 128 values.",
+      "source": "body"
+     }
+    ]
+   }
+  ],
+  "POST /lists application/json b'{\"a\":[\"x\"],\"b\":[]}'": [
+   200,
+   {
+    "cache-control": "no-store",
+    "content-length": "18",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   "(['x'], [], 'x')"
+  ],
+  "POST /lists application/json b'{\"a\":[\"x\"]}'": [
+   200,
+   {
+    "cache-control": "no-store",
+    "content-length": "20",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   "(['x'], None, 'x')"
+  ],
+  "POST /lists application/json b'{\"a\":[1]}'": [
+   400,
+   {
+    "cache-control": "no-store",
+    "content-length": "122",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   {
+    "errors": [
+     {
+      "code": "invalid_string_list",
+      "field": "a",
+      "message": "a must be a list of up to 128 strings.",
+      "source": "body"
+     }
+    ]
+   }
+  ],
+  "POST /lists application/json b'{\"a\":[],\"c\":\"y\"}'": [
+   200,
+   {
+    "cache-control": "no-store",
+    "content-length": "17",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   "([], None, 'y')"
+  ],
+  "POST /lists application/json b'{\"a\":[],\"c\":\"z\"}'": [
+   400,
+   {
+    "cache-control": "no-store",
+    "content-length": "101",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   {
+    "errors": [
+     {
+      "code": "invalid_choice",
+      "field": "c",
+      "message": "c must be one of x, y.",
+      "source": "body"
+     }
+    ]
+   }
+  ],
+  "POST /lists application/json b'{\"a\":[],\"c\":1}'": [
+   400,
+   {
+    "cache-control": "no-store",
+    "content-length": "101",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   {
+    "errors": [
+     {
+      "code": "invalid_choice",
+      "field": "c",
+      "message": "c must be one of x, y.",
+      "source": "body"
+     }
+    ]
+   }
+  ],
+  "POST /lists application/json b'{\"a\":[]}'": [
+   200,
+   {
+    "cache-control": "no-store",
+    "content-length": "17",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   "([], None, 'x')"
+  ],
+  "POST /lists application/json b'{\"a\":null}'": [
+   400,
+   {
+    "cache-control": "no-store",
+    "content-length": "122",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-type": "application/json"
+   },
+   {
+    "errors": [
+     {
+      "code": "invalid_string_list",
+      "field": "a",
+      "message": "a must be a list of up to 128 strings.",
+      "source": "body"
+     }
+    ]
+   }
+  ],
   "POST /no  b'x'": [
    415,
    {
@@ -4015,6 +4188,123 @@
       },
       "413": {
        "description": "Request body too large"
+      },
+      "500": {
+       "description": "Operation failed"
+      },
+      "503": {
+       "description": "Capacity exhausted or operation explicitly declined before effects"
+      }
+     }
+    }
+   },
+   "/lists": {
+    "post": {
+     "description": "",
+     "operationId": "post_lists",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": false,
+         "properties": {
+          "a": {
+           "items": {
+            "type": "string"
+           },
+           "maxItems": 128,
+           "type": "array"
+          },
+          "b": {
+           "default": null,
+           "items": {
+            "format": "int64",
+            "type": "integer"
+           },
+           "maxItems": 128,
+           "type": [
+            "array",
+            "null"
+           ]
+          },
+          "c": {
+           "default": "x",
+           "enum": [
+            "x",
+            "y"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "a"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "type": "string"
+         }
+        }
+       },
+       "description": "Function result"
+      },
+      "400": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "properties": {
+           "errors": {
+            "items": {
+             "properties": {
+              "code": {
+               "type": "string"
+              },
+              "field": {
+               "type": "string"
+              },
+              "message": {
+               "type": "string"
+              },
+              "source": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "source",
+              "field",
+              "code",
+              "message"
+             ],
+             "type": "object"
+            },
+            "type": "array"
+           }
+          },
+          "required": [
+           "errors"
+          ],
+          "type": "object"
+         }
+        }
+       },
+       "description": "Invalid JSON object or arguments"
+      },
+      "403": {
+       "description": "Access denied"
+      },
+      "413": {
+       "description": "Request body too large"
+      },
+      "415": {
+       "description": "Expected application/json"
       },
       "500": {
        "description": "Operation failed"

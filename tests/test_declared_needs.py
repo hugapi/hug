@@ -62,9 +62,9 @@ class DeclaredNeeds(unittest.TestCase):
         route = "import hug\n\n@hug.get('/a')\ndef a() -> str:\n    return ''\n"
         tool = "import hug\n\napp = hug.MCP('a')\n"
         for source, line, allowed, refused in (
-            (command, 3, ("cli", "dev", "app", "mcp", "all"), (None,)),
-            (route, 3, ("dev", "templates", "mcp", "everything"), (None, "cli")),
-            (tool, 3, ("mcp", "all"), (None, "cli", "dev")),
+            (command, 3, ("cli", "dev", "app", "mcp-sdk", "all"), (None,)),
+            (route, 3, ("dev", "templates", "mcp-sdk", "everything"), (None, "cli")),
+            (tool, 3, ("mcp", "mcp-sdk", "all"), (None, "cli", "dev")),
         ):
             for extra in (*allowed, *refused):
                 with self.subTest(source=source, extra=extra):
@@ -222,6 +222,9 @@ class DeclaredNeeds(unittest.TestCase):
         tool = "import hug\nhug.MCP('a')\n"
         self.assertEqual(self.needs(tool, "hug", "mcp"), [("mcp", 2)])
         self.assertEqual(self.needs(tool, "mcp", "hug[dev]"), [])
+        more = "import hug\nhug.MCP('a', lifespan=x)\n"
+        self.assertEqual(self.needs(more, "hug[mcp]"), [("mcp-sdk", 2)])
+        self.assertEqual(self.needs(more, "hug[mcp-sdk]"), [])
 
     def test_scripts(self):
         def script(*names):
@@ -242,8 +245,8 @@ class DeclaredNeeds(unittest.TestCase):
                 if name in core
                 else [hug._INTERFACES[name].removeprefix("_hug_")]
                 if name in hug._INTERFACES
-                else ["mcp"]
-                if name in ("MCP", "MCPClient", "mcp")
+                else ["mcp-sdk"]
+                if name == "mcp"
                 else ["dev"]
             )
             self.assertEqual([extra for extra, _ in found], expected, name)
@@ -302,18 +305,27 @@ class DeclaredNeeds(unittest.TestCase):
                 found.add(package)
             return found
 
-        uses = {"cli": "Command", "http": "TestClient", "dev": "get", "mcp": "MCP"}
+        uses = {
+            "cli": "Command",
+            "http": "TestClient",
+            "dev": "get",
+            "mcp": "MCP",
+            "mcp-sdk": "mcp",
+        }
         packages = {
             "cli": "hug-cli",
             "http": "hug-http",
             "dev": "hug-dev",
-            "mcp": "mcp",
+            "mcp": "hug-mcp",
+            "mcp-sdk": "mcp",
         }
         for extra in extras:
             inside = brings(extra)
             if "hug-dev" in inside:
                 # A dependency of hug-dev, and what it has itself.
                 inside |= {"hug-cli", "hug-http"}
+            if {"hug-dev", "mcp"} <= inside:
+                inside.add("hug-mcp")  # The fuller form has the same names.
             for need, name in uses.items():
                 with self.subTest(extra=extra, need=need):
                     found = self.needs(f"from hug import {name}\n", f"hug[{extra}]")

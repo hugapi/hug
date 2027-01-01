@@ -61,7 +61,7 @@ def connect(app, **options):
     return MCPClient(app, **options)
 
 
-@unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+@unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
 class TaggedRequests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         import httpx
@@ -159,7 +159,7 @@ class TaggedRequests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sent, [])
 
 
-@unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+@unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
 class SuccessSchemas(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         import httpx

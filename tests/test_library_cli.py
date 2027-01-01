@@ -234,7 +234,7 @@ class LibraryCommand(unittest.TestCase):
             self.assertNotIn(b"private", result)
             self.assertNotIn(str(source).encode(), result)
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp-sdk]")
     def test_mcp_presence_and_changed_declaration(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client

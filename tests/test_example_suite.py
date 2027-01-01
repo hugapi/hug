@@ -127,7 +127,7 @@ class ExampleSuite(unittest.TestCase):
         )
         self.assertNotIn("Example name", self.author("", 2))
 
-    @unittest.skipUnless(ALL, "needs curses, hug[app] and hug[mcp]")
+    @unittest.skipUnless(ALL, "needs curses, hug[app] and hug[mcp-sdk]")
     def test_seven_interface_regression_and_restoration(self):
         self.author(DRAFT + "ALL\n\n" + SAVE)
         original = self.script.read_text()

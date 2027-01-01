@@ -46,7 +46,7 @@ jobs:
           target/small-corpus/bin/python -I tests/corpus/run.py --rounds 150
       - name: Test the shared core and hug-cli on it
         run: |
-          for name in core cli http; do
+          for name in core cli http mcp; do
             python -m build --no-isolation -o target/shared packages/$name
           done
           python -m venv target/core-env
@@ -57,11 +57,12 @@ jobs:
           target/shared-env/bin/python -I packages/tests/test_core.py
           target/shared-env/bin/python -I packages/tests/test_cli.py
           python -m venv target/http-env
-          target/http-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-http
+          target/http-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-http hug-mcp
           target/http-env/bin/python -I packages/tests/test_core.py
           target/http-env/bin/python -I packages/tests/test_http.py
+          target/http-env/bin/python -I packages/tests/test_mcp.py
           target/http-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-cli
-          target/http-env/bin/python -I tests/corpus/run.py http-alone --rounds 150
+          target/http-env/bin/python -I tests/corpus/run.py http-alone mcp-alone --rounds 150
           target/shared-env/bin/python -I tests/corpus/run.py --rounds 150
           python -m pip install mypy
           python -m mypy --strict --python-executable target/shared-env/bin/python packages/tests/typed_app.py
@@ -81,6 +82,6 @@ jobs:
         if: matrix.python == '3.12'
         run: |
           python -m venv target/full-corpus
-          target/full-corpus/bin/python -m pip install --only-binary=:all: --find-links target/platform --pre "hug[mcp]"
+          target/full-corpus/bin/python -m pip install --only-binary=:all: --find-links target/platform --pre "hug[mcp-sdk]"
           target/full-corpus/bin/python -m pip install --no-index --find-links target/runtimes --pre hug-http hug-mcp
           target/full-corpus/bin/python -I tests/corpus/run.py --rounds 150

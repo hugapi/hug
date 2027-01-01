@@ -63,12 +63,12 @@ class OptionalDependency(unittest.TestCase):
     def test_missing_sdk(self):
         with (
             patch.dict(sys.modules, {"mcp.server.streamable_http_manager": None}),
-            self.assertRaisesRegex(ValueError, r"hug\[mcp\]"),
+            self.assertRaisesRegex(ValueError, r"hug\[mcp-sdk\]"),
         ):
             Application(None, host="example", tools=["quote"], authorize=bool)
 
 
-@unittest.skipUnless(SDK, "requires hug[mcp]")
+@unittest.skipUnless(SDK, "requires hug[mcp-sdk]")
 class MCPHTTP(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

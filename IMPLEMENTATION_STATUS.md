@@ -30,8 +30,9 @@ stay until Stage 3 replaces them.
 
 **Shared core, Stage 3.** hug-http is complete on the core: several routes,
 permission, OpenAPI, a test client and ASGI in a 54 KB install. It gives the same
-answers as hug-dev on 199 recorded requests. The [evidence](research/shared-core-stage-3.md)
-lists the few differences. hug-mcp, hug-tui and hug[storage] are not started, and
+answers as hug-dev on 210 recorded requests. The [evidence](research/shared-core-stage-3.md)
+lists the few differences. hug-mcp offers several tools without the SDK of MCP, and
+its official client works with it. hug-tui and hug[storage] are not started, and
 nobody has reviewed this part.
 
 **Standalone runtimes (HOPE 306, 309, 321, 336).** The [local runtime

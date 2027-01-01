@@ -151,7 +151,7 @@ jobs:
           hug extensions check
           mkdir "$RUNNER_TEMP/task-source"
           tar -xzf "$RUNNER_TEMP"/task-dist/hug_tasks-*.tar.gz --strip-components=1 -C "$RUNNER_TEMP/task-source"
-          python -m pip install --only-binary=:all: --find-links dist --pre "hug[mcp]"
+          python -m pip install --only-binary=:all: --find-links dist --pre "hug[mcp-sdk]"
           tasks=("$RUNNER_TEMP"/task-dist/*.whl)
           python -m pip install --only-binary=:all: "${tasks[0]}[sqs]"
           python -I -c 'import mcp, boto3'

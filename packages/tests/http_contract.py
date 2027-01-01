@@ -125,6 +125,11 @@ def types(
     return repr((a, f, s, b, l, o, d, t))
 
 
+@app.post("/lists")
+def lists(a: list[str], b: list[int] | None = None, c: Literal["x", "y"] = "x") -> str:
+    return repr((a, b, c))
+
+
 @app.get("/no", requires=no)
 def denied(a: int = 1) -> str:
     return "x"
@@ -329,6 +334,12 @@ REQUESTS = [
     *posts("/types", JSON, b'{"a":1,"s":"' + b"a" * 2000 + b'"}'),
     *posts("/types", FORM, b"a=1&b=on&f=inf&l=1&l=2", b"a=1&a=2", b"a=", b"a=1&o="),
     *posts("/types", FORM, b"a=1&zz=", b"a=%ff", b""),
+    *posts("/lists", JSON, b'{"a":["x"]}', b'{"a":"x"}', b'{"a":[1]}', b'{"a":null}'),
+    *posts("/lists", JSON, b'{"a":[]}', b'{"a":["x"],"b":5}', b'{"a":["x"],"b":[]}'),
+    *posts("/lists", JSON, b'{"a":[],"c":1}', b'{"a":[],"c":"z"}', b'{"a":[],"c":"y"}'),
+    *posts(
+        "/lists", JSON, b'{"a":' + str(["a"] * 129).replace("'", '"').encode() + b"}"
+    ),
     *gets("/no", "", "?bad=1", "?a=1&a=2"),
     ("GET", "/no", {}, b"z"),
     *posts("/no", {}, b"x"),

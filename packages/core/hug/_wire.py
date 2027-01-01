@@ -1,0 +1,112 @@
+"""Check what came over the wire, and name everything that is wrong at once.
+
+HTTP and MCP share this. The codes and the words are part of both contracts.
+"""
+
+from ._check import _reader
+
+ITEMS = 128  # The most values that one list may have.
+# For each kind: the code, and what is asked for.
+KINDS = {
+    "str": ("invalid_text", "text"),
+    "int": ("invalid_integer", "an integer"),
+    "float": ("invalid_float", "a number"),
+    "bool": ("invalid_boolean", "true or false"),
+    "path": ("invalid_text", "text"),
+    "date": ("invalid_date", "a date such as 2026-12-31"),
+    "time": ("invalid_time", "a local time such as 14:30"),
+    "datetime": ("invalid_text", "text"),
+}
+MOMENT = "Expected an ISO date and time with optional UTC offset."
+_SPELLED = ("path", "date", "time", "datetime")
+
+
+def issue_of(source, field, code, message):
+    return {"source": source, "field": field, "code": code, "message": message}
+
+
+def examine(prepared, inputs, values, text, places):
+    """Return the inputs that are right, and an issue for each other one.
+
+    text names the values that arrived as words, as in a query. The others are
+    decoded JSON. places says where each value stood, or should have.
+    """
+    errors = [
+        issue_of(places[name], name, "unexpected", "Unexpected argument.")
+        for name in sorted(values)
+        if name not in inputs
+    ]
+    # Dates have one spelling on the wire, also in a query.
+    words = {
+        name: values[name]
+        for name in text
+        if inputs.get(name, {}).get("kind") not in _SPELLED
+    }
+    data = {name: value for name, value in values.items() if name not in words}
+    checked, problems = prepared.examine(words, "text")
+    right, wrong = prepared.examine(data, "json")
+    checked |= right
+    problems |= wrong
+    late = []
+    for name, item in inputs.items():
+        place = places[name]
+        if name not in values:
+            if item["required"]:
+                errors.append(issue_of(place, name, "required", f"{name} is required."))
+            continue
+        given = values[name]
+        if item["kind"] == "datetime" and name in problems and type(given) is str:
+            # It is text, so it is read after everything else.
+            late.append(issue_of(place, name, "input_error", MOMENT))
+            continue
+        code = _code(item, given, checked.get(name), name in problems)
+        if code:
+            words = _sentence(item, code, problems.get(name, ""))
+            errors.append(issue_of(place, name, code, f"{name} {words}"))
+    return checked, errors or late
+
+
+def _code(item, given, value, wrong):
+    kind = KINDS[item["kind"]][0]
+    if item.get("many") and given is not None:
+        long = type(given) is not list or len(given) > ITEMS
+        if item["kind"] == "str" and (long or wrong):
+            return "invalid_string_list"
+        if long:
+            return "invalid_list"
+    if not wrong:
+        # The wire has 64 bits for an integer, as the description says.
+        numbers = value if type(value) is list else [value]
+        wide = any(type(n) is int and not -(2**63) <= n < 2**63 for n in numbers)
+        return kind if wide and item["kind"] == "int" else None
+    if item.get("many"):
+        if given is None:
+            return "invalid_string_list" if item["kind"] == "str" else "invalid_list"
+        return kind
+    if item.get("choices"):
+        return "invalid_choice"
+    if item.get("requirement") and _fits(item, given):
+        formats = {"email": "invalid_email", "nonempty": "empty"}
+        return formats.get(item.get("format"), "outside_bounds")
+    return kind
+
+
+def _fits(item, value):
+    """Whether the type is right, so that only the rule can be wrong."""
+    plain = {"kind": item["kind"], "nullable": item.get("nullable")}
+    sources = ("json", "text") if type(value) is str else ("json",)
+    return any(_reader(plain, source)(value)[1] is None for source in sources)
+
+
+def _sentence(item, code, problem):
+    """The words after the name of the input."""
+    if code == "invalid_list":
+        return f"must be a list of up to {ITEMS} values."
+    if code == "invalid_string_list":
+        return f"must be a list of up to {ITEMS} strings."
+    if code == "invalid_choice":
+        return f"must be one of {', '.join(map(str, item['choices']))}."
+    wrong, wanted = KINDS[item["kind"]]
+    if code == wrong:
+        return f"must be {wanted}."
+    return problem[0].lower() + problem[1:]

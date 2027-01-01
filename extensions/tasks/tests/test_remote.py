@@ -457,7 +457,7 @@ class NamedService(unittest.TestCase):
                 if reader.poll() is None:
                     reader.kill()
 
-    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp-sdk]")
     def test_mcp_can_stop_following_without_cancelling_work(self):
         from mcp import ClientSession, McpError, StdioServerParameters, types
         from mcp.client.stdio import stdio_client

@@ -35,6 +35,8 @@ _CORE = {
     "requires_positive": "_rules",
 }
 _INTERFACES = {
+    "MCP": "_hug_mcp",
+    "MCPClient": "_hug_mcp",
     "TestClient": "_hug_http",
     "Argument": "_hug_cli",
     "Command": "_hug_cli",
@@ -46,7 +48,7 @@ _INTERFACES = {
 # the names only, to say what to install. They include names of Hug 2.
 _DEV = """
 Abort BackgroundTasks BinaryInput BinaryOutput CLI CliRunner CommandError
-EffectError Exit File FileResponse MCP MCPClient MissingParameter Page
+EffectError Exit File FileResponse MissingParameter Page
 ParameterConflict Post PydanticDatetime Reference Response ServerSentEvent
 TextAppend TextArea TextExclusive TextInput TextOutput UNSET Unique
 UnknownOption UploadFile UsageError add_middleware argument assets auth
@@ -142,11 +144,23 @@ def _from_dev(name):
     return __import__("hug._names", fromlist=["load"]).load(name)
 
 
+# hug-dev has a fuller form of these.
+_FULLER = ("_hug_http", "_hug_mcp")
+
+
+def _light(name):
+    """The fuller MCP needs its SDK. Without that the small package answers."""
+    from importlib.util import find_spec
+
+    small = _INTERFACES[name] == "_hug_mcp" and find_spec("_hug_mcp")
+    return small and not find_spec("mcp")
+
+
 def _load(name):
     if name in _CORE:
         module = __import__(f"{__name__}.{_CORE[name]}", fromlist=[name])
         value = getattr(module, name)
-    elif _dev and _INTERFACES.get(name) == "_hug_http":
+    elif _dev and _INTERFACES.get(name) in _FULLER and not _light(name):
         return _from_dev(name)  # The same names, with everything that it adds.
     elif name in _INTERFACES:
         value = _owned(_INTERFACES[name], name, name)
@@ -159,8 +173,10 @@ def _load(name):
     elif _dev and not name.startswith("_"):
         return _from_dev(name)
     elif name in _DEV.split():
-        owner = "_hug_mcp" if name in ("MCP", "MCPClient", "mcp") else "_hug_dev"
-        raise ImportError(_missing(owner, name), name="_hug_dev")
+        text = _missing("_hug_dev", name)
+        if name == "mcp":  # The one name that needs the SDK of MCP as well.
+            text = text.replace("[dev]", "[mcp-sdk]")
+        raise ImportError(text, name="_hug_dev")
     else:
         raise AttributeError(f"module 'hug' has no attribute {name!r}")
     globals()[name] = value
