@@ -28,6 +28,12 @@ fixed since, and the eighth signed the stage off. A check belongs to the group
 and not to the function. The older hug-core, hug-http, hug-mcp and hug-tui builds
 stay until Stage 3 replaces them.
 
+**Shared core, Stage 3.** hug-http is complete on the core: several routes,
+permission, OpenAPI, a test client and ASGI in a 54 KB install. It gives the same
+answers as hug-dev on 192 recorded requests. The [evidence](research/shared-core-stage-3.md)
+lists the few differences. hug-mcp, hug-tui and hug[storage] are not started, and
+nobody has reviewed this part.
+
 **Standalone runtimes (HOPE 306, 309, 321, 336).** The [local runtime
 guide](docs/standalone-runtimes.md) describes five Python distributions
 with disjoint imports and an exact core pin. The [installed comparison](research/standalone-runtimes.md)

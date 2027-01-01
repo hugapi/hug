@@ -1,0 +1,62 @@
+# Shared core: evidence from Stage 3
+
+Stage 3 completes hug-http, hug-mcp and hug-tui on the core, and then hug[storage].
+**hug-http is done. The other three are not started.** All numbers are from Linux
+x86-64 and CPython 3.12 unless it says otherwise.
+
+## hug-http
+
+`hug[http]` offers several routes with permission, OpenAPI, a test client and an
+ASGI application. It uses the public names that exist already.
+
+| Gate | Result |
+| --- | --- |
+| API-only install at most 500 KB | 54 KB: hug 34,225 bytes and hug-http 19,475 |
+| No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
+| No change to the public HTTP contract | 192 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
+| Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
+| Python versions | Package tests pass on 3.11, 3.12 and 3.14 |
+| A real server | Three requests through uvicorn with httptools. No load test |
+
+Hug's own work is 17.5 µs for a POST with three inputs and 13 µs for a GET. The
+server comes on top. Importing hug, building a group with one route and starting a
+test client takes 51 ms, where bare Python takes 10.
+
+### How the contract is held
+
+`packages/tests/http_contract.py` has the application and the requests. The answers
+in `http_answers.json` were recorded from hug-dev, with status, headers and body.
+`test_http.py` compares them with whatever is installed, so the same file guards
+hug-dev and hug-http alone.
+
+### Where hug-http alone differs
+
+- `/docs` and `/redoc` answer 404. The page is part of hug-dev.
+- An optional datetime in a body is described as text or null. hug-dev accepts
+  null too, and its description leaves that out.
+- A Literal of integers works. hug-dev refuses it, which the corpus lists as open.
+- A default beyond 64 bits works. hug-dev refuses to start.
+- Mistakes in a declaration name the route and the function, and use ValueError or
+  TypeError.
+- bytes results, TypedDict results, several paths for one route, async functions
+  and everything else of hug-dev are refused with what to install or use.
+
+### Found on the way
+
+- A route and a command can share a function. Its `hug.Option` says nothing to
+  HTTP, so hug-http ignores it and refuses only what it does not know.
+- HTTP refuses a float result that is the integer 3, after the function ran.
+  `hug.local` allows it. hug-http follows the contract. This is a question for the
+  maintainer.
+
+## Still open
+
+- Records as input, and `hug.auth` without hug-dev.
+- A type checker sees the methods of hug-dev. With hug-http alone they are Any.
+- hug-dev keeps its own copy of the ASGI rules and of the public form of results.
+- The older hug-core, hug-http, hug-mcp and hug-tui builds are still there.
+
+## Not tested
+
+Windows, macOS, ARM, Python 3.13, the changed CI workflows, and hug-http under load
+or behind a proxy. Nobody has reviewed this stage.

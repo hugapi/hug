@@ -29,6 +29,7 @@ NEEDS = {
     "core-json": "hug._describe",
     "command": "_hug_cli",
     "command-saved": "_hug_cli",
+    "http-alone": "_hug_http",
 }
 
 
@@ -39,6 +40,8 @@ def installed():
         module = NEEDS.get(name, "hug._native")
         if "hug." in module and not find_spec("hug"):
             continue
+        if name == "http-alone" and find_spec("_hug_dev"):
+            continue  # hug-dev answers then, and "http" covers it.
         if find_spec(module) and (name != "mcp" or find_spec("mcp")):
             found.append(name)
     return found

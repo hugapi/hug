@@ -35,6 +35,7 @@ _CORE = {
     "requires_positive": "_rules",
 }
 _INTERFACES = {
+    "TestClient": "_hug_http",
     "Argument": "_hug_cli",
     "Command": "_hug_cli",
     "Option": "_hug_cli",
@@ -47,7 +48,7 @@ _DEV = """
 Abort BackgroundTasks BinaryInput BinaryOutput CLI CliRunner CommandError
 EffectError Exit File FileResponse MCP MCPClient MissingParameter Page
 ParameterConflict Post PydanticDatetime Reference Response ServerSentEvent
-TestClient TextAppend TextArea TextExclusive TextInput TextOutput UNSET Unique
+TextAppend TextArea TextExclusive TextInput TextOutput UNSET Unique
 UnknownOption UploadFile UsageError add_middleware argument assets auth
 authentication bind bounds call cli collection column commands component config_dir
 confirm console context_factory count debug default_input_format
@@ -110,6 +111,16 @@ else:
     _match(_dev.__version__)
     __path__.append(_dev.FOLDER)
 
+if _dev is None:
+    # hug-http has one module of its own too, hug.asgi. hug-dev has the same.
+    try:
+        import _hug_http as _http
+    except ModuleNotFoundError as error:
+        if error.name != "_hug_http":
+            raise
+    else:
+        __path__.append(_http.FOLDER)
+
 
 def _missing(owner, shown):
     extra = owner.removeprefix("_hug_")
@@ -135,6 +146,8 @@ def _load(name):
     if name in _CORE:
         module = __import__(f"{__name__}.{_CORE[name]}", fromlist=[name])
         value = getattr(module, name)
+    elif _dev and _INTERFACES.get(name) == "_hug_http":
+        return _from_dev(name)  # The same names, with everything that it adds.
     elif name in _INTERFACES:
         value = _owned(_INTERFACES[name], name, name)
     elif name == "__all__":

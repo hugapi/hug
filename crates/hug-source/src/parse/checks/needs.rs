@@ -19,10 +19,11 @@ const CORE: &str = "Busy Duration Email Entry Group GuaranteeError InputError Le
 Prepared Range RuleError describe ensure example local not_before prepare require required_if \
 requires_positive";
 const CLI: &str = "Argument Command Option run_saved";
+const HTTP: &str = "TestClient asgi";
 const MCP: &str = "MCP MCPClient mcp";
 const DEV: &str = "Abort BackgroundTasks BinaryInput BinaryOutput CLI CliRunner CommandError \
 EffectError Exit File FileResponse MissingParameter Page ParameterConflict Post \
-PydanticDatetime Reference Response ServerSentEvent TestClient TextAppend TextArea \
+PydanticDatetime Reference Response ServerSentEvent TextAppend TextArea \
 TextExclusive TextInput TextOutput UNSET Unique UnknownOption UploadFile UsageError \
 add_middleware argument assets auth authentication bind bounds call cli collection column \
 commands component config_dir confirm console context_factory count debug \
@@ -35,12 +36,16 @@ progress progressbar prompt prompts provider put pwa redirect refresh reqresp_mi
 request_middleware response_middleware route row run schedule sink site startup static \
 store stream style surface table test text tui type types ui use version_diff web";
 const GROUP_CLI: &str = "cli complete main";
-const GROUP_DEV: &str = "delete get head lifespan openapi options patch post put route stream";
+const GROUP_HTTP: &str = "delete get head openapi options patch post put route";
+const GROUP_DEV: &str = "lifespan stream";
 const GROUP_SETTINGS: &str =
     "auto_head callback cli_help cli_result cli_stdout completion docs docs_url epilog \
-finish markup max_body_size not_found openapi_extra openapi_url prefix provide \
-redoc_url reflow require_command root schemas suggest_commands title \
-validation_status webhooks";
+finish markup not_found openapi_extra openapi_url provide \
+redoc_url reflow require_command root schemas suggest_commands webhooks";
+const GROUP_HTTP_SETTINGS: &str = "max_body_size prefix title validation_status";
+/// What a route takes from hug-http. Any other setting is one of hug-dev.
+const ROUTE_SETTINGS: &str = "deprecated description max_body_size method operation_id path \
+requires status summary tags";
 
 const COMMAND_SETTINGS: &str =
     "defaults panel help_option short_help options_metavar epilog markup \
@@ -64,6 +69,8 @@ fn extra(name: &str) -> Option<&'static str> {
         None
     } else if has(CLI, name) {
         Some("cli")
+    } else if has(HTTP, name) {
+        Some("http")
     } else if has(MCP, name) {
         Some("mcp")
     } else if has(DEV, name) {
@@ -171,7 +178,17 @@ impl Uses {
             .map(|attribute| attribute.attr.as_str());
         let (shown, tables): (&str, &[&str]) = match (method, self.constructs(call)) {
             (Some("cli"), _) => ("Group.cli", &[COMMAND_SETTINGS]),
-            (Some("include"), _) => ("Group.include", &["prefix"]),
+            (Some("include"), _) => ("Group.include", &[]),
+            (Some(route), _) if has(GROUP_HTTP, route) && route != "openapi" => {
+                for keyword in &call.arguments.keywords {
+                    let name = keyword.arg.as_deref().unwrap_or_default();
+                    if !name.is_empty() && !has(ROUTE_SETTINGS, name) {
+                        let shown = format!("Group.{route}({name}=)");
+                        self.need(Some("dev"), shown, keyword.range());
+                    }
+                }
+                return;
+            }
             (_, Some("Group")) => ("hug.Group", &[GROUP_SETTINGS]),
             (_, Some("Option")) => ("hug.Option", &[MARKER_SETTINGS, OPTION_SETTINGS]),
             (_, Some("Argument")) => ("hug.Argument", &[MARKER_SETTINGS, ARGUMENT_SETTINGS]),
@@ -186,6 +203,14 @@ impl Uses {
                     .value
                     .as_string_literal_expr()
                     .is_some_and(|text| matches!(text.value.to_str(), "data" | "stdout"));
+            let http = match shown {
+                "hug.Group" => has(GROUP_HTTP_SETTINGS, name),
+                "Group.include" => name == "prefix",
+                _ => false,
+            };
+            if http {
+                self.need(Some("http"), format!("{shown}({name}=)"), keyword.range());
+            }
             if encoded || tables.iter().any(|table| has(table, name)) {
                 self.need(Some("dev"), format!("{shown}({name}=)"), keyword.range());
             }
@@ -434,6 +459,8 @@ impl<'a> Visitor<'a> for Uses {
                 let method = attribute.attr.as_str();
                 let extra = if has(GROUP_CLI, method) {
                     Some("cli")
+                } else if has(GROUP_HTTP, method) {
+                    Some("http")
                 } else {
                     has(GROUP_DEV, method).then_some("dev")
                 };
@@ -471,9 +498,12 @@ impl Declared {
                     for extra in &requirement.extras {
                         match extra.to_string().as_str() {
                             "cli" => drop(extras.insert("cli")),
-                            "mcp" | "everything" | "all" => extras.extend(["cli", "dev", "mcp"]),
+                            "http" => drop(extras.insert("http")),
+                            "mcp" | "everything" | "all" => {
+                                extras.extend(["cli", "http", "dev", "mcp"]);
+                            }
                             // Every other extra adds one part to the full toolkit.
-                            _ => extras.extend(["cli", "dev"]),
+                            _ => extras.extend(["cli", "http", "dev"]),
                         }
                     }
                 }
@@ -481,9 +511,13 @@ impl Declared {
                     found = true;
                     extras.insert("cli");
                 }
+                "hug-http" => {
+                    found = true;
+                    extras.insert("http");
+                }
                 "hug-dev" => {
                     found = true;
-                    extras.extend(["cli", "dev"]);
+                    extras.extend(["cli", "http", "dev"]);
                 }
                 "mcp" => protocol = true,
                 _ => {}
@@ -559,9 +593,10 @@ impl Declared {
         let mut seen = BTreeSet::new();
         let mut needs = uses.needs;
         needs.retain(|need| !self.extras.contains(need.extra) && seen.insert(need.extra));
-        // hug[mcp] brings hug[dev], which brings hug[cli].
-        let widest = ["mcp", "dev", "cli"].into_iter().find(|e| seen.contains(e));
-        needs.retain(|need| Some(need.extra) == widest);
+        // hug[mcp] brings hug[dev], which has what hug[cli] and hug[http] have.
+        if let Some(widest) = ["mcp", "dev"].into_iter().find(|e| seen.contains(e)) {
+            needs.retain(|need| need.extra == widest);
+        }
         needs
     }
 }

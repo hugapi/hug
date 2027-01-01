@@ -1,4 +1,4 @@
-"""An application for hug-cli alone behaves the same once hug-dev is installed."""
+"""An application for one small package behaves the same with hug-dev installed."""
 
 import subprocess
 import sys
@@ -24,6 +24,9 @@ class SmallPackages(unittest.TestCase):
 
     def test_cli(self):
         self.check("test_cli.py")
+
+    def test_http(self):
+        self.check("test_http.py")
 
 
 if __name__ == "__main__":

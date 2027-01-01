@@ -13,6 +13,7 @@ license-files = ["LICENSE"]
 
 [project.optional-dependencies]
 cli = ["hug-cli==3.0.0a3"]
+http = ["hug-http==3.0.0a3"]
 # The full toolkit. Each extra below it adds one more part.
 dev = ["hug-dev==3.0.0a3"]
 graphql = ["hug[dev]", "hug-graphql==0.1.0a2"]
@@ -33,7 +34,7 @@ sites = [
 ]
 browser = ["hug[dev]", "playwright>=1.49"]
 mcp = ["hug[dev]", "mcp>=1.30,<2", "packaging>=24.2", "docstring-parser>=0.17,<1"]
-everything = ["hug[cli,graphql,tasks,app,aws,studio,scripts,sites,browser,mcp]"]
+everything = ["hug[cli,http,graphql,tasks,app,aws,studio,scripts,sites,browser,mcp]"]
 all = ["hug[everything]"]
 
 [tool.hatch.build.targets.wheel]

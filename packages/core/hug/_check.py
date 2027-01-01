@@ -546,12 +546,7 @@ class Prepared:
         source says what the values are. Use python for values that already have
         their type, json for decoded JSON and text for typed words.
         """
-        readers = self._readers.get(source)
-        if readers is None:
-            if source not in ("python", "json", "text"):
-                raise ValueError("Use python, json or text as the source.")
-            readers = {item["name"]: _reader(item, source) for item in self._items}
-            self._readers[source] = readers
+        readers = self._compiled(source)
         checked = {}
         for name, value in values.items():
             reader = readers.get(name)
@@ -562,12 +557,43 @@ class Prepared:
             if problem is not None:
                 raise InputError(name, problem)
             checked[name] = value
+        self._complete(checked)
+        return checked
+
+    def _complete(self, checked):
         for name in self._needed:
             if name not in checked:
                 raise InputError(name, "Required.")
         if self._require:
             evaluate(self._require, self._effective(checked))
-        return checked
+
+    def examine(
+        self, values: "dict[str, Any]", source: "_Source"
+    ) -> "tuple[dict[str, Any], dict[str, str]]":
+        """Return the inputs that are right, and what is wrong with each other one.
+
+        For an interface that reports every mistake at once, or whose inputs come
+        from several places. It names unknown and missing inputs itself, and then
+        gives what is right to run().
+        """
+        checked, problems = {}, {}
+        for name, reader in self._compiled(source).items():
+            if name in values:
+                value, problem = reader(values[name])
+                if problem is None:
+                    checked[name] = value
+                else:
+                    problems[name] = problem
+        return checked, problems
+
+    def _compiled(self, source):
+        readers = self._readers.get(source)
+        if readers is None:
+            if source not in ("python", "json", "text"):
+                raise ValueError("Use python, json or text as the source.")
+            readers = {item["name"]: _reader(item, source) for item in self._items}
+            self._readers[source] = readers
+        return readers
 
     def _effective(self, checked):
         defaults = self._defaults
@@ -575,6 +601,16 @@ class Prepared:
 
     def call(self, values: "dict[str, Any]", source: "_Source" = "python") -> "Any":
         """Check the inputs, call the function and check its result."""
+        self._current()
+        return self._finish(self.read(values, source))
+
+    def run(self, checked: "dict[str, Any]") -> "Any":
+        """The same for inputs from examine(). Only the rules are still to ask."""
+        self._current()
+        self._complete(checked)
+        return self._finish(checked)
+
+    def _current(self):
         function = self.function
         own = function.__dict__
         if self._given is not function or not _KNOWN.issuperset(own):
@@ -584,8 +620,9 @@ class Prepared:
             or own.get("__hug_ensure__", ()) != self._ensure
         ):
             raise RuleError("The rules changed after the function was prepared.")
-        checked = self.read(values, source)
-        result = function(**checked)
+
+    def _finish(self, checked):
+        result = self.function(**checked)
         if self._result is not None:
             _, problem = self._result(result)
             if problem is not None:

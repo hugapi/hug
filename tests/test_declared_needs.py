@@ -1,5 +1,6 @@
 """hug check names an interface that an application uses and does not declare."""
 
+import ast
 import json
 import subprocess
 import sys
@@ -87,9 +88,12 @@ class DeclaredNeeds(unittest.TestCase):
         for source, missing in (
             ("import hug\ng = hug.Group()\ng.cli(print)\n", [("cli", 3)]),
             ("from hug import Group as G\ng = G('a')\nmain = g.main\n", [("cli", 3)]),
-            ("import hug\ng: hug.Group = hug.Group()\ng.get('/a')\n", [("dev", 3)]),
-            ("import hug\ng = hug.Group(prefix='/a')\ng.cli(print)\n", [("dev", 2)]),
-            ("import hug\nhug.Group().post('/a')(print)\n", [("dev", 2)]),
+            ("import hug\ng: hug.Group = hug.Group()\ng.get('/a')\n", [("http", 3)]),
+            (
+                "import hug\ng = hug.Group(prefix='/a')\ng.cli(print)\n",
+                [("http", 2), ("cli", 3)],
+            ),
+            ("import hug\nhug.Group().post('/a')(print)\n", [("http", 2)]),
             ("import hug\ng = hug.Group()\ng.include(hug.Group('a'))\n", []),
             # A name means what its own function says.
             (
@@ -103,18 +107,18 @@ class DeclaredNeeds(unittest.TestCase):
             ("import hug\ng = hug.Group()\ng = {}\ng.get('k')\n", []),
             (
                 "import hug\ng = hug.Group()\ndef a():\n    g.get('/a')\n",
-                [("dev", 4)],
+                [("http", 4)],
             ),
             # Decorators, defaults and annotations belong to the code around.
             (
                 "import hug\ng = hug.Group()\n@g.get('/a')\ndef a(g: str):\n    g.get(1)\n",
-                [("dev", 3)],
+                [("http", 3)],
             ),
             ("import hug\n@hug.get('/a')\ndef a(hug): ...\n", [("dev", 2)]),
             ("import hug\ndef a(hug=hug.Option()): ...\n", [("cli", 2)]),
             ("import hug\nf = lambda hug=hug.Option(): hug.get\n", [("cli", 2)]),
             # A value is read before its name changes.
-            ("import hug\ng = hug.Group()\ng = g.get('/a')\n", [("dev", 3)]),
+            ("import hug\ng = hug.Group()\ng = g.get('/a')\n", [("http", 3)]),
             ("import hug\nhug = hug.Command(print)\nhug.get\n", [("cli", 2)]),
             ("import hug\ndef f[T: hug.Response](x: T) -> T: ...\n", [("dev", 2)]),
             ("import hug\nclass C[T: hug.Response]: ...\n", [("dev", 2)]),
@@ -141,9 +145,12 @@ class DeclaredNeeds(unittest.TestCase):
                     "import hug\nmatch {}:\n    case 1: g = hug.Group()\n"
                     "    case _: pass\ng.get('/a')\n"
                 ),
-                [("dev", 5)],
+                [("http", 5)],
             ),
-            ("import hug\n(g := hug.Group()).get('/a')\ng.cli\n", [("dev", 2)]),
+            (
+                "import hug\n(g := hug.Group()).get('/a')\ng.cli\n",
+                [("http", 2), ("cli", 3)],
+            ),
             # Something else took the name.
             ("import hug\nimport other as hug\nhug.Command(print)\n", []),
             ("import hug\nfrom other import hug\nhug.Command(print)\n", []),
@@ -155,7 +162,7 @@ class DeclaredNeeds(unittest.TestCase):
             ("import hug\ng = hug.Group()\ndef g(): ...\ng.get('k')\n", []),
             (
                 "import hug\ng = hug.Group()\n[g for g in []]\ng.get('/a')\n",
-                [("dev", 4)],
+                [("http", 4)],
             ),
             # Another object may have a method of the same name.
             ("import hug\ng = dict()\ng.get('a')\n", []),
@@ -233,7 +240,7 @@ class DeclaredNeeds(unittest.TestCase):
             expected = (
                 []
                 if name in core
-                else ["cli"]
+                else [hug._INTERFACES[name].removeprefix("_hug_")]
                 if name in hug._INTERFACES
                 else ["mcp"]
                 if name in ("MCP", "MCPClient", "mcp")
@@ -245,12 +252,13 @@ class DeclaredNeeds(unittest.TestCase):
             self.assertEqual(
                 [extra for extra, _ in found], [owner.removeprefix("_hug_")], name
             )
+
         from _hug_cli import _options
         from hug import _registry
 
         for call, names in (
             ("hug.Group().cli", _registry._COMMAND),
-            ("hug.Group().include", ["prefix"]),
+            ("hug.Group().get", ["provide", "include", "response_model"]),
             ("hug.Option", _options._MORE["Option"].split()),
             ("hug.Argument", _options._MORE["Argument"].split()),
         ):
@@ -263,7 +271,22 @@ class DeclaredNeeds(unittest.TestCase):
             self.assertEqual([extra for extra, _ in found], missing, result)
         for name in sorted(_group._SETTINGS):
             found = self.needs(f"import hug\nhug.Group({name}=1)\n", "hug")
-            self.assertEqual([extra for extra, _ in found], ["dev"], name)
+            wanted = "http" if name in _group._HTTP else "dev"
+            self.assertEqual([extra for extra, _ in found], [wanted], name)
+        source = (ROOT / "packages/http/_hug_http/_routes.py").read_text("utf-8")
+        taken = next(
+            {part.target.id for part in node.body if isinstance(part, ast.AnnAssign)}
+            for node in ast.parse(source).body
+            if isinstance(node, ast.ClassDef) and node.name == "Options"
+        )
+        for name in ("path", "method", *sorted(taken)):
+            found = self.needs(f"import hug\nhug.Group().get({name}=1)\n", "hug[http]")
+            self.assertEqual(found, [], name)
+        both = "import hug\nhug.Group().include(a, prefix='/a')\nhug.Command(print)\n"
+        self.assertEqual(self.needs(both, "hug"), [("http", 2), ("cli", 3)])
+        self.assertEqual(self.needs(both, "hug[cli,http]"), [])
+        served = "from hug.asgi import Application\n"
+        self.assertEqual(self.needs(served, "hug"), [("http", 1)])
 
     def test_the_extras_follow_the_core_package(self):
         text = (ROOT / "packages/core/pyproject.toml").read_text("utf-8")
@@ -279,12 +302,18 @@ class DeclaredNeeds(unittest.TestCase):
                 found.add(package)
             return found
 
-        uses = {"cli": "Command", "dev": "get", "mcp": "MCP"}
-        packages = {"cli": "hug-cli", "dev": "hug-dev", "mcp": "mcp"}
+        uses = {"cli": "Command", "http": "TestClient", "dev": "get", "mcp": "MCP"}
+        packages = {
+            "cli": "hug-cli",
+            "http": "hug-http",
+            "dev": "hug-dev",
+            "mcp": "mcp",
+        }
         for extra in extras:
             inside = brings(extra)
             if "hug-dev" in inside:
-                inside.add("hug-cli")  # A dependency of hug-dev.
+                # A dependency of hug-dev, and what it has itself.
+                inside |= {"hug-cli", "hug-http"}
             for need, name in uses.items():
                 with self.subTest(extra=extra, need=need):
                     found = self.needs(f"from hug import {name}\n", f"hug[{extra}]")

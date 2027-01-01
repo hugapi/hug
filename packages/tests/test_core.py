@@ -762,13 +762,21 @@ print(*(set({heavy}) & (set(sys.modules) - before)))
             with self.assertRaisesRegex(ImportError, r"hug\[mcp\]"):
                 hug.MCP  # noqa: B018
         for use, said in (
-            (lambda: hug.Group(prefix="/a"), r"Group\(prefix=\) needs hug-dev"),
-            (lambda: hug.Group().get, r"Group\.get needs hug-dev"),
-            (lambda: hug.Group().include(hug.Group(), prefix="/a"), "needs hug-dev"),
+            (lambda: hug.Group(provide={}), r"Group\(provide=\) needs hug-dev"),
+            (lambda: hug.Group().stream, r"Group\.stream needs hug-dev"),
             (lambda: hug.Group().include(print, print), "needs hug-dev"),
         ):
             with self.assertRaisesRegex(ImportError, said + r".*hug\[dev\]"):
                 use()
+        for use, said in (
+            (lambda: hug.Group(prefix="/a"), r"Group\(prefix=\) needs hug-http"),
+            (lambda: hug.Group().get, r"Group\.get needs hug-http"),
+            (lambda: hug.Group().include(hug.Group(), prefix="/a"), "needs hug-http"),
+            (lambda: hug.TestClient, r"hug\.TestClient needs hug-http"),
+        ):
+            if not find_spec("_hug_http"):
+                with self.assertRaisesRegex(ImportError, said + r".*hug\[http\]"):
+                    use()
         result = subprocess.run(
             [sys.executable, "-I", "-m", "hug", "save", "a:b", "c.py"],
             capture_output=True,
@@ -791,7 +799,7 @@ print(*(set({heavy}) & (set(sys.modules) - before)))
         if find_spec("_hug_dev"):
             self.assertTrue(callable(hug.post))
         else:
-            for name in ("post", "store", "TestClient"):
+            for name in ("post", "store"):
                 with self.assertRaisesRegex(ImportError, r'"hug\[dev\]"'):
                     getattr(hug, name)
 

@@ -51,6 +51,7 @@ class NativeDistribution(unittest.TestCase):
         dev = "hug-dev==3.0.0a3"
         expected = {
             "cli": ["hug-cli==3.0.0a3"],
+            "http": ["hug-http==3.0.0a3"],
             "dev": [dev],
             "graphql": [dev, "hug-graphql==0.1.0a2"],
             "tasks": [dev, "hug-tasks==0.1.0a2"],

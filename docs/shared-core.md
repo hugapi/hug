@@ -130,6 +130,51 @@ and `lifespan`, and settings such as `prefix=`. An application that needs only
 hug-cli starts the same way with hug-dev installed. One that uses what only
 hug-dev has, such as `callback=`, gets the runner of hug-dev.
 
+## Offer functions over HTTP
+
+`hug[http]` is enough for an API. It is pure Python and runs on any ASGI server.
+
+```python
+import hug
+from hug.asgi import Application
+
+api = hug.Group(version="1.0", prefix="/api", requires=is_operator)
+
+
+@api.get("/orders/{number}", tags=["orders"])
+def order(number: int, full: bool = False) -> Order: ...
+
+
+app = Application(api, host="shop.example", scheme="https", concurrency=4)
+```
+
+Run it with `uvicorn orders:app`. `GET /openapi.json` describes every route, and
+so does `api.openapi()`. Path parameters stand in the path. GET and DELETE read
+the other inputs from the query. POST, PUT and PATCH take a JSON object or a form,
+and the query too. A caller gets every mistake at once:
+
+```json
+{"errors": [{"source": "query", "field": "full", "code": "invalid_boolean",
+             "message": "full must be true or false."}]}
+```
+
+A check in `requires=` may name `request`, to read `request.get_header("X-Key")`.
+It runs before the inputs are checked, and only True allows the call. A record
+shows its public fields, so `_cost` stays private. An error inside a function
+becomes an empty 500, and the details go to the log. An input with a name such as
+`password` is refused, because a URL or a log would keep it.
+
+Test without a server:
+
+```python
+with hug.TestClient(api) as client:
+    assert client.get("/api/orders/7").status_code == 403
+```
+
+These answer exactly as they do with `hug[dev]`. Whatever needs hug-dev says so,
+such as `provide=`, `response_model=`, streams, uploads, async functions, records
+as input, `hug.auth`, the HTML page at `/docs` and the native server.
+
 ## Say what you ship
 
 List the interface in your dependencies, and nothing you do not use:
@@ -138,6 +183,7 @@ List the interface in your dependencies, and nothing you do not use:
 | --- | --- |
 | Rules, examples, `hug.local` | `hug` |
 | `hug.Command`, `group.cli`, `group.main` | `hug[cli]` |
+| `group.get` and the like, `group.openapi`, `hug.TestClient`, `hug.asgi` | `hug[http]` |
 | Anything else, such as `hug.get`, `hug.store` or `hug.ui` | `hug[dev]` |
 | `hug.mcp`, `hug.MCP` | `hug[mcp]` |
 
@@ -220,7 +266,8 @@ a command needs has moved.
 | Sensitive names | All | In the core |
 | Groups: names, groups inside groups, description, version, tags | CLI, HTTP, MCP | In the core |
 | Permission for a group or one entry, without knowing the caller | CLI, HTTP, MCP, terminal | In the core. Only True allows |
-| Records, lists of records, files, streams | HTTP, MCP, terminal, storage | Stage 3. An input or result of its own kind, with the same rules on its fields |
+| Public form of a result: records without private fields, dates, enums | HTTP, MCP | In the core |
+| Records as input, lists of records, files, streams | HTTP, MCP, terminal, storage | Stage 3. An input or result of its own kind, with the same rules on its fields |
 | Headings, text, tables, images, links, pages of results | CLI, HTTP, MCP, terminal | Stage 3. Plain data with a fallback in text. No layout |
 | Whether a call reads, changes or deletes, and needs confirmation | CLI, HTTP, MCP, terminal | Stage 3. Stated once by the author and never guessed. Unstated stays unstated |
 | Permission that needs the request or the signed-in person | HTTP, MCP, terminal | Stage 3. hug-cli refuses a check that takes arguments |

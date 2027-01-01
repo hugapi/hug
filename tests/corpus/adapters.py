@@ -230,6 +230,12 @@ class Http(Adapter):
                 client.__exit__(None, None, None)
 
 
+class HttpAlone(Http):
+    """The same with hug-http and no hug-dev, in an environment of its own."""
+
+    name = "http-alone"
+
+
 class Mcp(Adapter):
     name = "mcp"
 
@@ -440,7 +446,7 @@ class SavedCommand(Command):
 
 FULL = (Native, Http, Mcp, Managed)
 SMALL = (SmallHttp, SmallMcp)
-SHARED = (Core, CoreJson, Command, SavedCommand)
+SHARED = (Core, CoreJson, Command, SavedCommand, HttpAlone)
 ADAPTERS = {item.name: item for item in (*FULL, *SMALL, *SHARED)}
 FIXED = ("hug-http", "hug-mcp")  # Closed scalar contracts, too narrow to fuzz.
 

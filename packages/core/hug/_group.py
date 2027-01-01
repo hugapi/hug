@@ -67,21 +67,11 @@ _METHODS = {
     "complete": "_hug_cli",
     "main": "_hug_cli",
     **dict.fromkeys(
-        [
-            "delete",
-            "get",
-            "head",
-            "lifespan",
-            "openapi",
-            "options",
-            "patch",
-            "post",
-            "put",
-            "route",
-            "stream",
-        ],
-        "_hug_dev",
+        ["delete", "get", "head", "openapi", "options", "patch", "post", "put"]
+        + ["route"],
+        "_hug_http",
     ),
+    **dict.fromkeys(["lifespan", "stream"], "_hug_dev"),
 }
 
 # What else Group(...) takes with hug-dev.
@@ -115,6 +105,17 @@ _SETTINGS = frozenset(
         "webhooks",
     ]
 )
+
+
+# The part of these that hug-http has. hug-dev has them all.
+_HTTP = frozenset(["max_body_size", "prefix", "title", "validation_status"])
+
+
+def _http(shown):
+    """What hug-http knows of groups. With hug-dev nobody asks."""
+    from . import _owned
+
+    return _owned("_hug_http", "settle", shown)
 
 
 def _dev(shown=""):
@@ -270,8 +271,11 @@ class Group:
         self._around: list[Group] = []
         self._closed = False
         self._settings = settings
-        if dev := _dev(f"Group({next(iter(settings))}=)" if settings else ""):
+        more = next((name for name in settings if name not in _HTTP), None)
+        if dev := _dev(f"Group({more}=)" if more else ""):
             dev.group_settle(self, settings)
+        elif settings:
+            _http(f"Group({next(iter(settings))}=)")(settings)
 
     @property
     def requires(self) -> "tuple[_Check, ...]":
@@ -356,9 +360,10 @@ class Group:
                 ):
                     raise ValueError(f"{name}: this group has that name already.")
         inclusion = Inclusion(group, name, hidden, prefix)
-        dev = _dev("Group.include(prefix=)" if prefix else "")
-        if dev:
+        if dev := _dev():
             dev.group_include(self, inclusion)
+        elif prefix:
+            _http("Group.include(prefix=)")({"prefix": prefix})
         self._items.append(inclusion)
         group._around.append(self)
 
@@ -420,7 +425,10 @@ class Group:
     def __dir__(self) -> "list[str]":
         from importlib.util import find_spec
 
-        owned = [name for name, owner in _METHODS.items() if find_spec(owner)]
+        here = {owner for owner in _METHODS.values() if find_spec(owner)}
+        if "_hug_dev" in here:
+            here.add("_hug_http")
+        owned = [name for name, owner in _METHODS.items() if owner in here]
         return sorted({*object.__dir__(self), *owned})
 
     # Assigned here and not inherited: a base class from a package that is not
@@ -448,7 +456,7 @@ class Group:
                 raise AttributeError(f"'Group' object has no attribute {name!r}")
             from . import _owned
 
-            if _METHODS[name] == "_hug_dev":
+            if _METHODS[name] == "_hug_dev" or _METHODS[name] == "_hug_http" and _dev():
                 found = getattr(_dev(f"Group.{name}"), f"group_{name}")
             else:
                 found = _owned(_METHODS[name], f"group_{name}", f"Group.{name}")

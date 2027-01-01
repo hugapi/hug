@@ -126,7 +126,7 @@ DIFFERENCES = [
         (("--no-secret",),),
     ),
     Difference(
-        ("http", "mcp", *SMALL),
+        ("http", "http-alone", "mcp", *SMALL),
         "plain",
         ("unlock",),
         REFUSED,
@@ -135,7 +135,7 @@ DIFFERENCES = [
     ),
     # Integers.
     Difference(
-        ("http", "mcp"),
+        ("http", "http-alone", "mcp"),
         "plain",
         ("echo", "scale"),
         rejected("count"),
@@ -144,7 +144,7 @@ DIFFERENCES = [
         ({"count": BIG},),
     ),
     Difference(
-        ("http", "mcp"),
+        ("http", "http-alone", "mcp"),
         "rules",
         ("floor",),
         rejected("count"),
@@ -153,7 +153,7 @@ DIFFERENCES = [
         ({"count": BIG},),
     ),
     Difference(
-        ("http",),
+        ("http", "http-alone"),
         "plain",
         ("weigh",),
         rejected("", "JSON number is outside the supported range."),

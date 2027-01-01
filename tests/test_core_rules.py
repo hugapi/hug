@@ -166,7 +166,7 @@ class Copies(unittest.TestCase):
     """What the separate distributions must agree on."""
 
     def test_shared_files_are_equal(self):
-        for name in ("core", "cli"):
+        for name in ("core", "cli", "http"):
             self.assertEqual(
                 (ROOT / "packages" / name / "LICENSE").read_bytes(),
                 (ROOT / "LICENSE").read_bytes(),
@@ -179,7 +179,11 @@ class Copies(unittest.TestCase):
         added = {*PUBLIC, *OWNERS, *MODULES}
         own = {*core._CORE, *core._INTERFACES}
         self.assertEqual(set(core._DEV.split()), added - own)
-        self.assertFalse(own & {*OWNERS, *MODULES}, "two owners")
+        # hug-dev has a fuller form of what hug-http offers, under the same name.
+        both = {
+            name for name, owner in core._INTERFACES.items() if owner == "_hug_http"
+        }
+        self.assertEqual(own & {*OWNERS, *MODULES}, both, "two owners")
         self.assertLessEqual(own | added, set(dir(hug)))
         for name in sorted(own | added):
             self.assertIsNotNone(getattr(hug, name), name)
