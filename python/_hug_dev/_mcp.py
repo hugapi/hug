@@ -11,7 +11,7 @@ from pathlib import Path
 from types import ModuleType
 
 from hug._examples import wire
-from hug._formats import text_overrides
+from hug._formats import declared_converter, formats, text_overrides
 
 from . import _native, _worker
 from ._async import AsyncBridge
@@ -350,13 +350,13 @@ def _describe(fn, bridge, *, inputs=None, resource=False, prompt=False, dispatch
             _, _, result = _shape(
                 output, None, choices=True, for_openapi=True, mcp=inputs is not None
             )
-    if output is dict:
-        result = mapping or {"type": "object"}
-    elif inputs is not None:
-        from typing import get_args, get_origin
+            if output is dict:
+                result = mapping or {"type": "object"}
+            elif inputs is not None:
+                from typing import get_args, get_origin
 
-        if get_origin(output) is list and get_args(output) == (dict,):
-            result = {"type": "array", "items": {"type": "object"}}
+                if get_origin(output) is list and get_args(output) == (dict,):
+                    result = {"type": "array", "items": {"type": "object"}}
     if any(_hide_default(field[0]) for field in plan[3]):
         raise ValueError(f"{name}: use a custom interface for sensitive fields.")
     operation = json.loads(_native.openapi_operation(plan, "post", "/", "{}", None))
@@ -587,6 +587,11 @@ def _server(
                     and not text_overrides(app._tools[name])
                 )
             )
+            if unconstrained and declared_converter(
+                annotation, formats(app._tools[name], "json", "mcp")
+            ):
+                # Even an array of Any is an explicit converter contract.
+                unconstrained = False
             output = app._outputs.get(name, ...)
             if output is None or output is False or (output is ... and unconstrained):
                 schemaless[name] = output is not None

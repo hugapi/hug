@@ -219,9 +219,14 @@ def dynamic_result(hint):
     return _unwrapped(hint) in (typing.Any, inspect.Signature.empty)
 
 
-def declared_text(hint, human, structured):
+def declared_converter(hint, choices):
+    """Return the converter for the whole declaration, excluding nested items."""
     kind = _unwrapped(hint)
-    return isinstance(kind, type) and human.get(kind) != structured.get(kind)
+    return choices.get(kind) if isinstance(kind, type) else None
+
+
+def declared_text(hint, human, structured):
+    return declared_converter(hint, human) != declared_converter(hint, structured)
 
 
 def runtime_text(value, human, structured):

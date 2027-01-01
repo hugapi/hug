@@ -492,6 +492,75 @@ class Formats(unittest.TestCase):
 
         asyncio.run(run())
 
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_converted_container_contracts(self):
+        from unittest.mock import patch
+
+        self.enterContext(patch.dict(globals()["__hug_formats__"], clear=True))
+        server = hug.MCP("containers")
+
+        def record() -> dict:
+            return {"name": "Ada", "_secret": "hidden"}
+
+        def records() -> list[dict]:
+            return [record()]
+
+        def numbers() -> list:
+            return [1, 2]
+
+        def pair() -> tuple:
+            return (1, 2)
+
+        def unique() -> set:
+            return {1, 2}
+
+        def values() -> tuple:
+            return (1, 2)
+
+        @hug.override(values, tuple, to="json")
+        def array(value) -> list:
+            return list(value)
+
+        server.tool()(values)
+
+        def name(value) -> str:
+            self.assertNotIn("_secret", value)
+            return value["name"]
+
+        def size(value) -> int:
+            return len(value)
+
+        for fn in (record, records):
+            hug.override(fn, dict, to="json")(name)
+            server.tool()(fn)
+        for fn, kind in ((numbers, list), (pair, tuple), (unique, set)):
+            hug.override(fn, kind, to="json")(size)
+            server.tool()(fn)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                tools = {tool.name: tool for tool in await client.list_tools()}
+                for key, expected, shape in (
+                    ("record", "Ada", {"type": "string"}),
+                    (
+                        "records",
+                        ["Ada"],
+                        {"type": "array", "items": {"type": "string"}},
+                    ),
+                    ("numbers", 2, {"type": "integer"}),
+                    ("pair", 2, {"type": "integer"}),
+                    ("unique", 2, {"type": "integer"}),
+                    ("values", [1, 2], {"type": "array", "items": {}}),
+                ):
+                    with self.subTest(tool=key):
+                        schema = tools[key].outputSchema
+                        self.assertIsNotNone(schema)
+                        self.assertEqual(schema["properties"]["result"], shape)
+                        reply = await client.call_tool(key, {})
+                        self.assertEqual(reply.structured_content, {"result": expected})
+
+        asyncio.run(run())
+
     def test_projection(self):
         self.assertIs(invoice(), bill)
         self.assertIs(hug.local(invoice)(), bill)
