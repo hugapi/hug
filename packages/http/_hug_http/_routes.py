@@ -7,7 +7,13 @@ from collections.abc import Callable, Mapping, Sequence
 
 import hug
 from hug._check import _own
-from hug._formats import declared_text, formats, projection, runtime_text
+from hug._formats import (
+    declared_text,
+    dynamic_result,
+    formats,
+    projection,
+    runtime_text,
+)
 from hug._group import _checks
 from hug._public import planning
 from hug._sensitive import _sensitive
@@ -243,10 +249,11 @@ class Operation:
         self.publish = projection(self.hint, self.converters, semantic=False)
         human = formats(self.function, "text", "http", self.groups)
         base = formats(self.function, "structured", "http", self.groups)
+        self.dynamic = dynamic_result(self.hint)
         self.runtime_text = lambda value: runtime_text(value, human, base)
         self.human = (
             projection(self.hint, human)
-            if self.hint is typing.Any or declared_text(self.hint, human, base)
+            if self.dynamic or declared_text(self.hint, human, base)
             else None
         )
         self.checks = [(check, _wanted(check)) for check in self.entry.requires]

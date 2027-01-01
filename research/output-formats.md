@@ -160,3 +160,12 @@ check now follows the public projection plan without calling converters.
 The 35 focused cases passed on both hosts with three split-host skips.
 A separate list[Base] probe returned the declared label and excluded the
 subclass field on both installations. Core measured 55,907 bytes.
+
+## Dynamic HTTP declarations
+
+Review of 9663fd91 found that HTTP still treated wrapped Any as a fixed
+representation. The same dynamic check now drives the native host, standalone
+route planning and MCP wrapping. The installed HTTP tests cover Annotated[Any],
+an alias of Any, both wrappers together and an image result in an isolated
+module without a JSON converter. Both hosts passed the 36 focused cases
+with three expected split-host skips. Core measured 55,950 bytes.

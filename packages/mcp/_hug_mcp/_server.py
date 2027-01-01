@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Mapping
 import hug
 from hug._check import GuaranteeError, _own, permit
 from hug._errors import _safe_message, public_correction
-from hug._formats import formats, human_projection, projection
+from hug._formats import dynamic_result, formats, human_projection, projection
 from hug._group import _checks
 from hug._json_schema import entries, result
 from hug._public import planning
@@ -320,8 +320,10 @@ class Tool:
     def _gives(self):
         """Structured content is an object, so anything else goes under result."""
         self.wrapped = False
-        if self.hint in (typing.Any, None, type(None)) or (
-            self.hint in (list, tuple, set) and not self.human
+        if (
+            dynamic_result(self.hint)
+            or self.hint in (None, type(None))
+            or (self.hint in (list, tuple, set) and not self.human)
         ):
             return None
         schema = _adapted(
