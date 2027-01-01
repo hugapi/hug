@@ -11,7 +11,7 @@ ASGI application. It uses the public names that exist already.
 
 | Gate | Result |
 | --- | --- |
-| API-only install at most 500 KB | 70,489 bytes including hug (49,816) and hug-http (20,673) |
+| API-only install at most 500 KB | 70,572 bytes including hug (49,861) and hug-http (20,711) |
 | No CLI, terminal, MCP or source analysis | A test lists the loaded modules. Only hug and `_hug_http` |
 | HTTP contract after the approved text fallback | 340 recorded requests and the whole OpenAPI document equal those of hug-dev, except as listed below |
 | Same rules as every interface | 88 corpus cases, and 7,200 random calls compared with the core |
@@ -126,9 +126,9 @@ resources, templates, prompts, completions and mounted applications too.
 
 ## The core
 
-49,816 bytes of at most 50,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
+49,861 bytes of at most 50,000. The earlier measurement of `import hug` was 0.6 ms on top of bare Python.
 
-The Stage 1 benchmark on the final declaration wheels, 30 samples per case on CPython 3.12,
+The Stage 1 benchmark on the declaration wheels at `6cc57df9`, 30 samples per case on CPython 3.12,
 gave median isort startup of 16.9 ms for help, 15.7 ms for version, 15.4 ms for an
 unknown option and 15.1 ms for a bad value. The gate is 18 ms median. Sorting stdin
 took 98.2 ms and checking a file took 98.2 ms.
@@ -278,6 +278,20 @@ The reviewer rechecked the earlier fixes and found four more blockers on
 
 The full form host requires a single File marker. The core keeps that same
 restriction, including for inline help strings.
+
+## Task and output recheck
+
+The review of `6cc57df9` found four further differences. The worker now
+uses the same core binding for `hug.local` tasks with or without hug-dev.
+Dates, times, paths and other command words stay strings in the queue until
+the worker reads them. The full host checks policy before this call.
+A record must arrive as an object. Both installations reject file inputs
+at submission and when invoking a saved job.
+
+Standalone HTTP, MCP and terminal forms project the result once before
+checking guarantees. Tests cover private dictionary keys, private record
+fields, a typed heading with a failing guarantee and the default text response.
+A direct Python call still returns the Python value.
 
 ## Still open
 

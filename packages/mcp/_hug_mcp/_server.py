@@ -362,8 +362,13 @@ class Tool:
             return refused(_said(issues, self.inputs, given))
         try:
             with execution(report):
-                result = self.prepared.run(checked, confirmed=True)
-            value = self.publish(plain(result) if self.hint is typing.Any else result)
+                value = self.prepared.run(
+                    checked,
+                    confirmed=True,
+                    publish=lambda result: self.publish(
+                        plain(result) if self.hint is typing.Any else result
+                    ),
+                )
         except hug.InputError as error:
             correction = public_correction(self.prepared.correct(error))
             if correction is None or correction[0] not in self.inputs:

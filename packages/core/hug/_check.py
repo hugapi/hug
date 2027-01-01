@@ -705,6 +705,7 @@ class Prepared:
         source: "_Source" = "python",
         *,
         confirmed: bool = False,
+        publish: "Callable[[Any], Any] | None" = None,
     ) -> "Any":
         """Check the inputs, call the function and check its result.
 
@@ -712,13 +713,19 @@ class Prepared:
         only after a person gave it, or when a program calls on its own account.
         """
         self._current()
-        return self._finish(self.read(values, source), confirmed)
+        return self._finish(self.read(values, source), confirmed, publish)
 
-    def run(self, checked: "dict[str, Any]", *, confirmed: bool = False) -> "Any":
+    def run(
+        self,
+        checked: "dict[str, Any]",
+        *,
+        confirmed: bool = False,
+        publish: "Callable[[Any], Any] | None" = None,
+    ) -> "Any":
         """The same for inputs from examine() or read(). The rules are asked again."""
         self._current()
         self._complete(checked)
-        return self._finish(checked, confirmed)
+        return self._finish(checked, confirmed, publish)
 
     def correct(self, error: InputError) -> InputError:
         """Name the input that an error of hug.store means, for an interface.
@@ -748,7 +755,7 @@ class Prepared:
             if record.changed():
                 raise RuleError("The rules changed after the function was prepared.")
 
-    def _finish(self, checked, confirmed):
+    def _finish(self, checked, confirmed, publish=None):
         if confirmed is not True and (text := self.confirm):
             raise NotConfirmed(text)
         arguments = self._built(checked) if self._records else checked
@@ -769,9 +776,11 @@ class Prepared:
                 )
             if self._whole:
                 result = value  # A whole number becomes the float it stands for.
+        if publish is not None:
+            result = publish(result)
         if self._ensure:
             public = result
-            if self._result is None:
+            if publish is None and self._result is None:
                 from ._meaning import plain
 
                 public = plain(result)

@@ -133,8 +133,14 @@ class Form:
     def answer(self):
         """The result, or what to correct. Nothing is tried a second time."""
         try:
-            result = self.prepared.call(self.values(), "text", confirmed=True)
-            shown = self.publish(plain(result) if self.dynamic else result)
+            shown = self.prepared.call(
+                self.values(),
+                "text",
+                confirmed=True,
+                publish=lambda result: self.publish(
+                    plain(result) if self.dynamic else result
+                ),
+            )
         except hug.InputError as error:
             error = self.prepared.correct(error)
             return f"{error.field}: {error.message}" if error.field else error.message

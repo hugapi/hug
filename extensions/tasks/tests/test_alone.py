@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from concurrent.futures import CancelledError
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Annotated
@@ -188,25 +188,70 @@ class Alone(unittest.TestCase):
             self.run_all(deliver, record, stamp).result(),
             "tea 1 2027-01-01T09:30:00+00:00",
         )
-        if ALONE:
+
+        @task()
+        @hug.local
+        def wrapped(order: Order, when: datetime) -> str:
+            return deliver(order, when)
+
+        self.assertEqual(
+            self.run_all(wrapped, record, stamp).result(),
+            "tea 1 2027-01-01T09:30:00+00:00",
+        )
+        for operation in (deliver, wrapped):
             for bad in (
+                "tea",
                 record | {"item.sku": "other"},
                 record | {"extra": 1},
                 {},
                 {"item": "tea"},
             ):
-                self.assertEqual(self.run_all(deliver, bad, stamp).status(), "failed")
+                self.assertEqual(self.run_all(operation, bad, stamp).status(), "failed")
+        if ALONE:
             with self.assertRaisesRegex(ValueError, "records"):
                 self.queue.submit_inputs(deliver, ["tea", stamp])
 
-    @unittest.skipUnless(ALONE, "core-only task planning")
+    def test_record_refused_before_handler(self):
+        calls = []
+
+        @dataclass
+        class Item:
+            sku: Annotated[str, hug.Length(min=1, max=5)]
+
+        @task()
+        def take(item: Item) -> str:
+            calls.append(item)
+            return item.sku
+
+        for bad in ("tea", "much too long", {"sku": "much too long"}):
+            self.assertEqual(self.run_all(take, bad).status(), "failed")
+        self.assertEqual(calls, [])
+
+    def test_local_words_survive_storage(self):
+        @task()
+        @hug.local
+        def collect(day: date, at: time, path: Path, number: float) -> str:
+            return f"{day.isoformat()} {at.isoformat()} {path.name} {number}"
+
+        words = ["2027-01-02", "10:25", "tea.txt", "inf"]
+        future = self.queue.submit_inputs(collect, words)
+        self.queue.drain()
+        self.assertEqual(future.result(), "2027-01-02 10:25:00 tea.txt inf")
+        self.assertEqual(self.run_all(collect, *words).result(), future.result())
+
     def test_file_is_refused_before_enqueue(self):
         @task()
         def upload(data: Annotated[bytes, hug.File(max_bytes=4)]) -> int:
             return len(data)
 
-        with self.assertRaisesRegex(ValueError, "JSON"):
-            self.queue.submit(upload, "file")
+        from hug_tasks._calls import invoke
+
+        for value in ("file", 10, [65] * 5):
+            with self.assertRaisesRegex(ValueError, "JSON"):
+                self.queue.submit(upload, value)
+            with self.assertRaisesRegex(TypeError, "JSON"):
+                invoke(upload, value)
+        self.assertEqual(self.queue.list(), [])
 
     def test_the_command_line(self):
         (self.root / "app.py").write_text(APP, "utf-8")

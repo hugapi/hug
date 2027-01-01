@@ -28,7 +28,7 @@ fixed since, and the eighth signed the stage off. A check belongs to the group
 and not to the function.
 
 **Shared core, Stage 3.** hug-http is complete on the core: several routes,
-permission, OpenAPI, a test client and ASGI or WSGI in a 70,489-byte install. It gives the same
+permission, OpenAPI, a test client and ASGI or WSGI in a 70,572-byte install. It gives the same
 answers as hug-dev on 340 recorded requests. The [evidence](research/shared-core-stage-3.md)
 lists the few differences. hug-mcp offers several tools without the SDK of MCP, and
 its official client works with it. hug[tui] shows a function or a page
@@ -39,11 +39,14 @@ and every interface can ask before it runs. `hug.MCP(requires=)` guards a server
 `hug.progress` is part of the core, a dataclass is an input of every small package, and `hug[tasks]` queues work with only the core. Headings,
 text, images and links belong to the core. Undeclared top-level component results
 default to plain text over HTTP. Explicit formats retain precedence.
-The 49,816-byte core also declares bounded files, private invocation providers
+The 49,861-byte core also declares bounded files, private invocation providers
 and stream item types. The full host handles resource lifetimes and transport. The
 review of `b627c6d63` found four more blockers. Follow-up fixes cover task
 confirmation, record and datetime inputs, stream descriptions and public
-content guarantees. Independent sign-off remains pending.
+content guarantees. A recheck of `6cc57df9` found additional differences in
+task inputs and public result checks. Both task installations now reject
+invalid records and file uploads, and the small HTTP, MCP and terminal hosts
+check guarantees on their public results. Independent sign-off remains pending.
 
 **31 December 2026 · [Terminal composition](docs/terminal-composition.md).**
 The curses host renders portable sessions with optional Textual embedding,

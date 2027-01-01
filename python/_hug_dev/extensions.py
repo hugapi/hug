@@ -562,7 +562,7 @@ def bind_inputs(
     return call.args, call.kwargs
 
 
-def _policy_target(function):
+def check_call_policy(function):
     """Check the operation that hug.call will actually dispatch."""
     from functools import partial
 
@@ -580,9 +580,9 @@ def invoke(function, /, *args, **kwargs):
     """Run a trusted local binding, refusing unsatisfied adapter policy."""
     import inspect
 
-    from ._local_calls import call, strict_invocation
+    from ._local_calls import call, json_parameters, strict_invocation
 
-    _policy_target(function)
+    json_parameters(check_call_policy(function))
     with strict_invocation():
         result = call(function, *args, **kwargs)
     if not inspect.isawaitable(result):
@@ -980,7 +980,7 @@ async def invocation(
     from ._local_calls import protocol_projection
     from ._providers import Request, plan
 
-    fn = _policy_target(function)
+    fn = check_call_policy(function)
     providers = provide or {}
     if any(not key.startswith("_") for key in providers) or any(
         k.startswith("_") for k in values

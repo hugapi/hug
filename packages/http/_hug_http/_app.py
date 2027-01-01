@@ -227,8 +227,21 @@ class App:
             raise _Refused(428, [issue])
         values, places = self._collect(operation, path, query, given)
         checked = self._check(operation, values, places)
+        text = False
+
+        def publish(result):
+            nonlocal text
+            if (
+                operation.hint is Any
+                and operation.status not in EMPTY
+                and isinstance(result, _Content)
+            ):
+                text = True
+                return str(result)
+            return operation.publish(result)
+
         try:
-            result = operation.prepared.run(checked, confirmed=True)
+            shown = operation.prepared.run(checked, confirmed=True, publish=publish)
         except hug.InputError as error:
             correction = public_correction(operation.prepared.correct(error))
             if correction is None or correction[0] not in operation.inputs:
@@ -236,17 +249,12 @@ class App:
             place = places.get(correction[0]) or self._place(operation, correction[0])
             issue = issue_of(place, correction[0], "input_error", correction[1])
             raise _Refused(400, [issue]) from None
-        if (
-            operation.hint is Any
-            and operation.status not in EMPTY
-            and isinstance(result, _Content)
-        ):
+        if text:
             return (
                 operation.status,
-                str(result).encode(),
+                shown.encode(),
                 ("content-type", "text/plain; charset=utf-8"),
             )
-        shown = operation.publish(result)
         if operation.status in EMPTY:
             if shown is not None:
                 raise TypeError(f"Return None with status {operation.status}.")

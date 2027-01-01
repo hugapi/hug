@@ -4,6 +4,7 @@ import asyncio
 import io
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import dataclass
 from importlib.util import find_spec
 
 import hug
@@ -12,6 +13,17 @@ import hug
 @hug.ensure(lambda result: result == "Orders")
 def read():
     return hug.heading("Orders")
+
+
+@dataclass
+class Account:
+    name: str
+    _token: str
+
+
+@hug.ensure(lambda result: result == {"name": "Ada"})
+def account() -> Account:
+    return Account("Ada", "private")
 
 
 class Content(unittest.TestCase):
@@ -40,14 +52,19 @@ class Content(unittest.TestCase):
         from hug._tui_form import Form
 
         self.assertEqual(Form(read).answer(), "Orders")
+        self.assertIn("Ada", Form(account).answer())
 
     @unittest.skipUnless(find_spec("_hug_mcp") or find_spec("mcp"), "needs MCP")
     def test_tool(self):
         app = hug.MCP("shop")
         app.tool()(read)
+        app.tool()(account)
 
         async def run():
             async with hug.MCPClient(app) as client:
+                reply = await client.call_tool("account", {})
+                self.assertIn("Ada", str(reply.content))
+                self.assertNotIn("private", str(reply.content))
                 return await client.call_tool("read", {})
 
         result = asyncio.run(run())
@@ -60,6 +77,18 @@ class Content(unittest.TestCase):
     def test_http(self):
         app = hug.Group()
         calls = []
+
+        app.get("/account")(account)
+
+        @app.get("/dictionary")
+        @hug.ensure(lambda result: result == {"ok": 1})
+        def dictionary():
+            return {"ok": 1, "_secret": "private"}
+
+        @app.get("/declared-heading")
+        @hug.ensure(lambda result: result == "Orders")
+        def declared_heading() -> type(hug.heading("Orders")):
+            return hug.heading("Orders")
 
         @app.get("/withheld")
         @hug.ensure(lambda result: result == hug.heading("Orders"))
@@ -106,7 +135,10 @@ class Content(unittest.TestCase):
         self.assertEqual(media("/content")["text/plain"]["schema"], {"type": "string"})
         self.assertEqual(set(media("/typed")), {"application/json"})
         with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/account").json(), {"name": "Ada"})
+            self.assertEqual(client.get("/dictionary").json(), {"ok": 1})
             with redirect_stderr(io.StringIO()):
+                self.assertEqual(client.get("/declared-heading").status_code, 500)
                 self.assertEqual(client.get("/withheld").status_code, 500)
             refused = client.get("/denied")
             self.assertEqual(refused.status_code, 403)

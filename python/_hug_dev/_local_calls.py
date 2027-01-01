@@ -187,6 +187,21 @@ def _bind(sig, args, kwargs, map_params):
     return sig.bind_partial(*args, **named)
 
 
+def json_parameters(fn):
+    """Queued calls cannot receive uploaded files, even from a saved job."""
+    from typing import get_args
+
+    from hug._meaning import File
+
+    def upload(hint):
+        return isinstance(hint, File) or any(upload(arg) for arg in get_args(hint))
+
+    sig = signature(fn)
+    if any(upload(p.annotation) for p in sig.parameters.values()):
+        raise TypeError("A queued task needs inputs that can travel as JSON.")
+    return sig
+
+
 def validate_call(function: Callable, /, *args, **kwargs) -> None:
     """Check a trusted Python call's shape without running its handler or loaders.
 
@@ -194,7 +209,7 @@ def validate_call(function: Callable, /, *args, **kwargs) -> None:
     invocation. Static inspection must never call this runtime helper.
     """
     fn = raw(function)
-    sig = signature(fn)
+    sig = json_parameters(fn)
     mapping, directives = (
         getattr(function, "__hug_local_binding__", ({}, False))
         if fn is not function
@@ -223,10 +238,12 @@ def _convert_argument(
 
     def convert(item, issues, key):
         try:
-            if _strict.get() and type(item) is dict:
+            if _strict.get():
                 from hug._inputs import record_type
 
                 if record_type(hint):
+                    if type(item) is not dict:
+                        raise TypeError("Expected a record object.")
                     from hug import prepare
 
                     def take(record: hint):  # type: ignore[valid-type]

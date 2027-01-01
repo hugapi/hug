@@ -157,6 +157,10 @@ the same argument aliases, directives and composed inputs as local calls.
 For ordered adapter fields, first use `hug.extensions.bind_inputs(fn, values)`.
 Perform runtime inspection only after selecting trusted code. The worker
 still calls `hug.extensions.invoke` for conversion, policy and execution.
+Both helpers reject file upload markers on queued inputs. For a core
+`hug.local` task, hug-tasks calls `hug.extensions.check_call_policy(fn)`
+before the core binds the stored JSON and runs the function. The policy
+check alone does not validate arguments or run the function.
 
 ## Inspect, disable and remove
 
