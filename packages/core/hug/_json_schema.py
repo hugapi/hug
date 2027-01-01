@@ -143,6 +143,18 @@ def _result(hint, around, converters, semantic, moment_formats):
             if not applies(inner, converters, semantic):
                 item, _ = _read_type("result", hint)
                 return entry(item)
+            # Converting only None leaves the scalar's constraints intact.
+            if typing.get_origin(inner) in (typing.Union, types.UnionType):
+                parts = typing.get_args(inner)
+                if len(parts) == 2 and type(None) in parts:
+                    scalar = next(part for part in parts if part is not type(None))
+                    if not applies(scalar, converters, semantic):
+                        item, _ = _read_type("result", hint)
+                        branch = entry({**item, "nullable": False})
+                        schema = {"anyOf": [branch, child(type(None))]}
+                        if "description" in branch:
+                            schema["description"] = branch.pop("description")
+                        return schema
         from ._prose import help_text
 
         schema = child(inner)

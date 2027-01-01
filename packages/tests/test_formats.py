@@ -214,6 +214,38 @@ class Formats(unittest.TestCase):
 
             asyncio.run(run())
 
+    def test_only_null_converted(self):
+        from hug._formats import formats
+        from hug._json_schema import result
+
+        hint = Annotated[int | None, hug.Range(gt=0), "Count"]
+
+        def count() -> hint:
+            return 3
+
+        @hug.override(count, type(None), to="json")
+        def missing(value) -> str:
+            return "missing"
+
+        expected = {
+            "description": "Count",
+            "anyOf": [
+                {"type": "integer", "format": "int64", "exclusiveMinimum": 0},
+                {"type": "string"},
+            ],
+        }
+        self.assertEqual(result(hint, converters=formats(count, "json")), expected)
+        self.assertEqual(hug.present(count, None), "missing")
+        with self.assertRaises(hug.GuaranteeError):
+            hug.present(count, 0)
+        if find_spec("_hug_http"):
+            app = hug.Group()
+            app.get("/count")(count)
+            media = app.openapi()["paths"]["/count"]["get"]["responses"]["200"][
+                "content"
+            ]
+            self.assertEqual(media["application/json"]["schema"], expected)
+
     def test_bare_page_items(self):
         def gallery() -> hug.Page:
             return hug.Page([photo(), bill.total])
