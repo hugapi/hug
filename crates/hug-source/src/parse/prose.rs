@@ -45,14 +45,14 @@ pub(super) fn description(expr: &Expr, aliases: &Aliases<'_>) -> Option<String> 
             continue;
         }
         let Some((base, marks)) = parts(current, aliases) else {
-            return found;
+            return found.and_then(clean);
         };
         for mark in marks {
             if let Expr::StringLiteral(s) = mark {
                 if found.is_some() {
                     return None;
                 }
-                found = clean(s.value.to_str());
+                found = Some(s.value.to_str());
             }
         }
         current = base;

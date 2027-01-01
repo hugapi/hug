@@ -66,6 +66,9 @@ def echo(package: Package) -> Annotated[list[Package], "Parcels"]: pass
 fn never_guess_metadata() {
     for annotation in [
         "Annotated[str, 'a', 'b']",
+        "Annotated[int, '', 'Second']",
+        "Annotated[int, '  ', 'Second']",
+        "Annotated[Annotated[int, 'First'], '']",
         "Annotated[str, compute()]",
         "other.Annotated[str, 'a']",
         "'description'",

@@ -109,9 +109,19 @@ class Prose(unittest.TestCase):
 
         def bad_record(order: Annotated[Order, "first", "second"]): ...
 
-        for fn in (bad, ambiguous, bad_record):
+        def blank(n: Annotated[int, "", "Second"]): ...
+
+        def upload(key: Annotated[bytes, hug.File(max_bytes=3), "First", "Second"]): ...
+
+        for fn in (bad, ambiguous, bad_record, blank, upload):
             with self.assertRaisesRegex(TypeError, "declare help only once"):
                 hug.describe(fn)
+
+        def valid(key: Annotated[bytes, hug.File(max_bytes=3), "Private file."]): ...
+
+        (file_input,) = hug.describe(valid)["inputs"]
+        self.assertNotIn("help", file_input)
+        self.assertEqual(file_input["max_bytes"], 3)
 
         def private(pin: Annotated[int, "hidden"] = 1234):
             """One sentence.\fhidden text"""
