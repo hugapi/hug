@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hug-numpy"
+version = "0.1.0a1"
+description = "Scoped NumPy result formats for Hug"
+requires-python = ">=3.11"
+readme = "README.md"
+license = "MIT"
+dependencies = ["hug==3.0.0a3", "numpy>=1.26,<3"]
+
+[project.entry-points."hug.extensions"]
+hug-numpy = "hug_numpy"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hug_numpy"]

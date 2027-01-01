@@ -6,6 +6,12 @@ independent transports. The HOPE patch in `docs/output-formats.patch` targets
 the separate proposals checkout at 30f647b. Typed image results use alternate
 text in MCP and terminal forms. See [verification](research/output-formats.md).
 
+**Optional NumPy output.** The [greenhouse example](extensions/numpy/README.md)
+uses explicit group and handler formats. Installed tests on Linux CPython 3.12
+covered NumPy 1.26.4 and 2.6.0, CLI, HTTP schemas, MCP and UI projection.
+The terminal form also ran in a pseudo-terminal. Desktop and web checks
+cover the projected value only.
+
 **Shared core, Stage 0.** The [evidence](research/shared-core.md) for
 [one core shared by every interface](SHARED_CORE_GOAL.md) is complete on
 Linux x86-64. `tests/corpus` holds every interface to one set of declarations

@@ -1,0 +1,1 @@
+{"api":[1,1],"hooks":[{"kind":"decorator","name":"numpy_output","target":"hug_numpy:numpy_output"}]}
