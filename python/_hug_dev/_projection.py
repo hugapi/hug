@@ -332,10 +332,11 @@ def compile_result(
 
             return choice
         if origin is Annotated:
-            from hug._prose import without_help
+            from hug._prose import help_text, without_help
 
             from ._record_rules import bounds
 
+            help_text(hint, path)
             bare = without_help(hint)
             if bare is not hint:
                 return build(bare, path, records, selection)

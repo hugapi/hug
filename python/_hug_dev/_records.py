@@ -6,7 +6,7 @@ from typing import get_args, get_origin
 
 from hug._check import evaluate
 from hug._errors import InputError
-from hug._prose import help_text, without_help
+from hug._prose import help_text, is_text_list, without_help
 from hug._record import _plain_fields
 from hug._rules import Duration
 
@@ -129,7 +129,7 @@ def describe(
         bare = without_help(hint)
         item = row_type(bare)
         if row and (
-            _hide_default(name) or item or is_dataclass(bare) or bare == list[str]
+            _hide_default(name) or item or is_dataclass(bare) or is_text_list(bare)
         ):
             raise ValueError(f"{row}[].{name}: use a public nonsensitive scalar field")
         if item:
@@ -177,7 +177,7 @@ def describe(
                 descriptions=descriptions,
             )
             continue
-        empty_list = factory is list and bare == list[str]
+        empty_list = factory is list and is_text_list(bare)
         if factory is not MISSING and not empty_list:
             raise ValueError(
                 f"{key}: use a plain default, default_factory=list on list[str], "

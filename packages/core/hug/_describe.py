@@ -35,7 +35,7 @@ from ._check import (
 )
 from ._examples import wire
 from ._inputs import described, expand, record_type
-from ._meaning import File, ServerSentEvent, item_type
+from ._meaning import File, Page, ServerSentEvent, item_type
 from ._prose import clean, help_text, sections
 from ._rules import Dependency, Duration, Email, Length, Mark, NonEmpty, Range
 from ._sensitive import _hide_default
@@ -239,6 +239,40 @@ def _ruled(hint):
     ) or any(_ruled(part) for part in get_args(hint))
 
 
+def _check_result_help(hint, seen):
+    """Check declared public result text without resolving extra forward references."""
+    from dataclasses import fields, is_dataclass
+
+    if id(hint) in seen:
+        return
+    seen.add(id(hint))
+    origin = get_origin(hint)
+    if origin is Annotated:
+        help_text(hint)
+        _check_result_help(get_args(hint)[0], seen)
+    elif isinstance(hint, type) and is_dataclass(hint):
+        for field in fields(hint):
+            if not field.name.startswith("_"):
+                _check_result_help(field.type, seen)
+    elif is_typeddict(hint):
+        for name, part in hint.__annotations__.items():
+            if not name.startswith("_"):
+                _check_result_help(part, seen)
+    elif origin in (
+        list,
+        tuple,
+        set,
+        dict,
+        Page,
+        Union,
+        UnionType,
+        Required,
+        NotRequired,
+    ):
+        for part in get_args(hint):
+            _check_result_help(part, seen)
+
+
 def _result(hint):
     """Read the result type, or nothing for a record or a page.
 
@@ -248,6 +282,7 @@ def _result(hint):
         item, markers = _read_type("result", hint)
         _reader(item, "python")
     except _Unsupported:
+        _check_result_help(hint, set())
         if _ruled(hint):
             raise TypeError("result: the core cannot check this rule here.") from None
         return None, ()

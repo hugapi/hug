@@ -66,6 +66,14 @@ def without_help(hint):
     return hint
 
 
+def is_text_list(hint):
+    """Only prose may decorate the list or its string items."""
+    bare = without_help(hint)
+    if get_origin(bare) is not list or len(get_args(bare)) != 1:
+        return False
+    return without_help(get_args(bare)[0]) is str
+
+
 def cli_summary(doc, names=None):
     """Omit simple trailing sections whose values appear on the help lines."""
     lines = doc.splitlines()

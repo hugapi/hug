@@ -10,7 +10,7 @@ from inspect import signature
 from types import SimpleNamespace
 from typing import get_type_hints
 
-from ._prose import help_text, without_help
+from ._prose import help_text, is_text_list, without_help
 from ._record import _plain_fields
 from ._rules import Dependency
 
@@ -128,7 +128,7 @@ def expand(kind, where, records, around=()):
             if field.default is not dataclasses.MISSING:
                 defaults[field.name] = field.default
             yield name, hint, field.default
-        elif factory is list and without_help(hint) == list[str]:
+        elif factory is list and is_text_list(hint):
             yield name, hint, []
         else:
             raise TypeError(f"{name}: use a plain default, or init=False.")
