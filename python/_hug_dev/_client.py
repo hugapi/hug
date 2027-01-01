@@ -589,6 +589,13 @@ class TestClient:
                 return TestResponse(400, Message(), b"")
             if not formatter:
                 return TestResponse(406, Message(), b"")
+            # A negotiated suffix selects the representation before projection.
+            # Custom encoders still consume the public structured value.
+            from .output_format import text as plain_text
+
+            request.output_target = (
+                "text/plain" if formatter is plain_text else "application/json"
+            )
         invocation = None
         if middleware:
             from ._hooks import Invocation

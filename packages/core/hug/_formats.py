@@ -2,12 +2,15 @@
 
 import inspect
 import typing
+from collections.abc import Callable
 from dataclasses import is_dataclass
 from decimal import Decimal
 from types import SimpleNamespace
 
 from ._meaning import _Content
 from ._public import _any, _build, _wrong, dictionary_fields, fields
+
+_F = typing.TypeVar("_F", bound=Callable[..., typing.Any])
 
 
 def declare(group, kinds, to, interface, opaque=False):
@@ -90,8 +93,12 @@ def formats(function, to, interface="", groups=()):
 
 
 def override(
-    function, *kinds: type, to: str, interface: str = "", opaque: bool = False
-):
+    function: Callable[..., typing.Any],
+    *kinds: type,
+    to: str,
+    interface: str = "",
+    opaque: bool = False,
+) -> Callable[[_F], _F]:
     """Attach a presentation to this handler without wrapping it."""
     scope = SimpleNamespace(
         _formats=function.__dict__.setdefault("__hug_formats__", {}), _open=lambda: None
@@ -183,7 +190,14 @@ def projection(hint, converters, *, semantic=True, wire=True):
     return lambda value: show(value, "result", 0, wire)
 
 
-def present(function, value, *, to: str = "json", interface: str = "", group=None):
+def present(
+    function: Callable[..., typing.Any],
+    value: object,
+    *,
+    to: str = "json",
+    interface: str = "",
+    group: typing.Any = None,
+) -> typing.Any:
     """Project an existing result. Never invoke the handler."""
     hint = typing.get_type_hints(function, include_extras=True).get(
         "return", typing.Any

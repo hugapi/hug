@@ -462,7 +462,7 @@ def _printer(prepared, groups=(), target="text"):
     """Prepare public record output before a command can have effects."""
     result = prepared.description["result"]
     if (
-        not groups
+        not any(group._formats for group in groups)
         and target == "text"
         and not (
             getattr(prepared.function, "__hug_formats__", None)

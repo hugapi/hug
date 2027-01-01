@@ -1,4 +1,5 @@
 """One invoice, two serializers and several independent human views."""
+
 import csv
 import io
 import json
@@ -57,13 +58,13 @@ def _web(value: Money) -> str:
 
 def _csv(value):
     stream = io.StringIO()
-    csv.writer(stream).writerow(hug.present(invoice,value,to="csv").values())
+    csv.writer(stream).writerow(hug.present(invoice, value, to="csv").values())
     return stream.getvalue()
 
 
-if __name__=="__main__":
-    value=invoice()
-    assert isinstance(value.total.amount,Decimal)
-    print(json.dumps(hug.present(invoice,value)))
-    print(_csv(value),end="")
-    print(hug.present(total,value.total,to="text"))
+if __name__ == "__main__":
+    value = invoice()
+    assert isinstance(value.total.amount, Decimal)
+    print(json.dumps(hug.present(invoice, value)))
+    print(_csv(value), end="")
+    print(hug.present(total, value.total, to="text"))

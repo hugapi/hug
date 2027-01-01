@@ -465,3 +465,20 @@ class Formats(unittest.TestCase):
             hug.present(length, length())
         with self.assertRaises(TypeError):
             group.format(Invoice, to="structured", opaque=True)(units)
+
+    @unittest.skipUnless(find_spec("_hug_dev"), "full negotiation")
+    def test_suffix(self):
+        app = hug.Group()
+
+        @app.get("/price")
+        def price() -> Money:
+            return bill.total
+
+        fmt = hug.output_format
+        negotiation = fmt.Negotiation(
+            {"application/json": fmt.json, "text/plain": fmt.text},
+            suffixes={"txt": "text/plain"},
+        )
+        with hug.TestClient(app, negotiation=negotiation) as client:
+            reply = client.get("/price.txt")
+            self.assertEqual(reply.content, b"USD 19.90")

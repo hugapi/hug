@@ -22,4 +22,4 @@ class OutputFormat:
     content_type = staticmethod(content_type)
     Negotiation = Negotiation
 
-namespace: OutputFormat
+output_format: OutputFormat

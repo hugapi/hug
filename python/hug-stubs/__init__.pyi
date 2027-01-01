@@ -166,6 +166,7 @@ from hug._rules import not_before as not_before
 from hug._rules import require as require
 from hug._rules import required_if as required_if
 from hug._rules import requires_positive as requires_positive
+from hug.output_format import output_format as output_format
 
 __version__: str
 auth = authentication

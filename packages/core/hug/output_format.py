@@ -44,5 +44,5 @@ def __getattr__(name):
 
 
 sys.modules[__name__].__class__ = OutputFormat
-namespace = typing.cast(OutputFormat, sys.modules[__name__])
-json_convert = namespace.json_convert
+output_format = typing.cast(OutputFormat, sys.modules[__name__])
+json_convert = output_format.json_convert

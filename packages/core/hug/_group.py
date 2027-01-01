@@ -13,7 +13,7 @@ from ._rules import _DEFERRED, _FUNCTION
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
-    from typing import Any, Literal, TypedDict, Unpack
+    from typing import Any, Literal, TypedDict, TypeVar, Unpack
 
     from _hug_cli._command import group_cli, group_complete, group_main
     from _hug_dev._registry import (
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
         group_stream,
     )
 
+    _Converter = TypeVar("_Converter", bound=Callable[..., Any])
     _Check = Callable[[], bool]
 
     class _More(TypedDict, total=False):
@@ -287,7 +288,9 @@ class Group:
         """The checks of this group alone."""
         return self._requires
 
-    def format(self, *kinds: type, to: str, interface: str = "", opaque: bool = False):
+    def format(
+        self, *kinds: type, to: str, interface: str = "", opaque: bool = False
+    ) -> "Callable[[_Converter],_Converter]":
         from ._formats import declare
 
         return declare(self, kinds, to, interface, opaque)

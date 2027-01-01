@@ -1,5 +1,7 @@
 # Move an API and a command to Hug
 
+See [output formats](output-formats.md) for scoped type converters, public schemas and migration from Hug 2.
+
 See [HTTP inputs](http-inputs.md) for name-based request binding and validation.
 
 Start with one operation. Keep its Python function callable, choose which

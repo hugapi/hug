@@ -677,6 +677,7 @@ class Request:
         self.path = path
         self.context = source.context if source else {}
         self.env = source.env if source else {}
+        self.output_target = getattr(source, "output_target", None)
         self.headers = {key.lower(): value for key, value in headers}
 
     def get_header(self, name, default=None):
@@ -780,7 +781,14 @@ def guard(
             with authorized(request, ask=ask) as context:
                 if negotiate:
                     try:
-                        selected = negotiate.select(request.get_header("accept", "*/*"))
+                        if request.output_target:
+                            selected = negotiate.formats.get(
+                                request.output_target, dict
+                            )
+                        else:
+                            selected = negotiate.select(
+                                request.get_header("accept", "*/*")
+                            )
                     except ValueError:
                         return 400, [], "bytes", b""
                     if not selected:

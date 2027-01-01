@@ -131,7 +131,7 @@ if TYPE_CHECKING:
     from ._rules import require as require
     from ._rules import required_if as required_if
     from ._rules import requires_positive as requires_positive
-    from .output_format import namespace as output_format  # noqa: F401
+    from .output_format import output_format as output_format
     from .running import progress as progress
 
 
