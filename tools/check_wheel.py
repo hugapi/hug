@@ -441,6 +441,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "packages/*/README.md",
             "packages/**/py.typed",
             "docs/shared-core.patch",
+            "docs/contract-prose.patch",
             "examples/field_notes/site.toml",
             "examples/hybrid/site.toml",
             "website/app.py",
