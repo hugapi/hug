@@ -1212,6 +1212,7 @@ def test_cli_with_multiple_not_given(default):
 
     assert hug.test.cli(names) == {"names": []}
     assert hug.test.cli(numbers) == {"numbers": []}
+    assert hug.test.cli(numbers, numbers=["1", "2"]) == {"numbers": [1, 2]}
 
 
 def test_cli_with_required_boolean():
@@ -2040,3 +2041,4 @@ def test_cli_multiple_preserves_scalar_default(default):
         return {"items": items}
 
     assert hug.test.cli(values) == {"items": [default]}
+    assert hug.test.cli(values, items=["a", "b"]) == {"items": ["a", "b"]}

@@ -556,6 +556,10 @@ class CLI(Interface):
                 kwargs["help"] = _doc(transform)
                 if transform in (list, tuple) or isinstance(transform, types.Multiple):
                     kwargs["action"] = "append"
+                    # argparse appends to a copy of the default. Only lists support
+                    # that operation. Restore scalar defaults when omitted below.
+                    if "default" in kwargs and not isinstance(kwargs["default"], list):
+                        kwargs["default"] = None
                     kwargs["type"] = Text()
                     self.reaffirm_types[option] = transform
                 elif transform == bool or isinstance(transform, type(types.boolean)):
@@ -646,6 +650,8 @@ class CLI(Interface):
         for field, type_handler in self.reaffirm_types.items():
             if field in pass_to_function:
                 value = pass_to_function[field]
+                if value is None and field in self.defaults:
+                    value = self.defaults[field]
                 if type_handler in (list, tuple) and not value:
                     value = []
                 elif isinstance(type_handler, types.Multiple) and (
