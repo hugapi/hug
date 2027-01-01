@@ -113,6 +113,9 @@ def _result(hint, around, converters, semantic, moment_formats):
     """The public shape of a result, which is what the caller gets to see."""
     from ._meaning import _Content, _Image
 
+    if hint is None:
+        hint = type(None)
+
     def child(part, parents=around):
         return _result(part, parents, converters, semantic, moment_formats)
 

@@ -507,6 +507,7 @@ def content_fallback(annotation, binding):
     """Only an undeclared representation may choose text at runtime."""
     return (
         dynamic_result(annotation)
+        and getattr(binding, "status", None) not in (204, 205, 304)
         and not getattr(binding, "output", None)
         and not getattr(binding, "media_type", None)
         and getattr(binding, "response_model", None) is None
@@ -609,6 +610,12 @@ def compile_response(
     def finish(value, args, named):
         allowed, accept = http_choice.get() or ((dict, str), None)
         preferred = allowed[0] if allowed else None
+        vary = (
+            host == "http"
+            and human is not None
+            and not fallback
+            and type(value) not in (Response, FileResponse)
+        )
         if (
             fallback
             and host == "http"
@@ -617,7 +624,8 @@ def compile_response(
             semantic = isinstance(value, _Content)
             if semantic and str not in allowed:
                 return 406, [], "bytes", b""
-            if semantic or not runtime_text(value, labels, base):
+            vary = semantic or runtime_text(value, labels, base)
+            if semantic or not vary:
                 preferred = dict
                 if not semantic and dict not in allowed:
                     return 406, [], "bytes", b""
@@ -698,6 +706,7 @@ def compile_response(
                     or (dynamic and include is None and binding.response_model is None)
                 )
             )
+            or vary
             or default != 200
             or declared_media is not None
         ):
@@ -709,6 +718,8 @@ def compile_response(
             return ensure(public, args, named) if ensure else public
 
         status, headers = _metadata(response, default)
+        if vary:
+            headers["vary"] = "Accept"
         if status in alternatives:
             public = alternatives[status](response.body)
         elif binary or (dynamic and type(response.body) is bytes):
@@ -772,4 +783,12 @@ def compile_response(
         formatted_finish = compile_response(
             Any, None, None, replace(binding, output=None, response_model=None), bridge
         )
+    if mcp and human:
+        from hug._formats import paired_views
+
+        def both(value, args, named):
+            with paired_views():
+                return finish(value, args, named)
+
+        return both
     return finish

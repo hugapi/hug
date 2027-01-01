@@ -682,6 +682,175 @@ class Formats(unittest.TestCase):
 
         asyncio.run(run())
 
+    @unittest.skipUnless(find_spec("_hug_http"), "needs HTTP")
+    def test_empty_and_negotiated_headers(self):
+        app = hug.Group()
+        events = []
+
+        @app.format(type(None), to="json")
+        def done(value) -> str:
+            events.append("converted")
+            return "done"
+
+        @app.post("/empty", status=204)
+        def empty() -> type(None):
+            events.append("empty")
+
+        @app.get("/price")
+        def price() -> Money:
+            return bill.total
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.post("/empty").status_code, 204)
+            self.assertEqual(events, ["empty"])
+            for accept in ("text/plain", "application/json"):
+                reply = client.get("/price", headers={"Accept": accept})
+                self.assertEqual(reply.status_code, 200)
+                self.assertEqual(reply.headers.get("vary"), "Accept")
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_dynamic_inheritance_and_null(self):
+        @dataclass
+        class Special(Money):
+            pass
+
+        def price():
+            return Special(bill.total.amount, "USD")
+
+        @hug.override(price, Special, to="json")
+        def special(value) -> str:
+            return "special"
+
+        def empty() -> None:
+            return None
+
+        @hug.override(empty, type(None), to="json")
+        def done(value) -> str:
+            return "done"
+
+        server = hug.MCP("views")
+        server.tool()(price)
+        server.tool()(empty)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                for name, result, text in (
+                    ("price", "special", "USD 19.90"),
+                    ("empty", "done", "done"),
+                ):
+                    with self.subTest(name=name):
+                        reply = await client.call_tool(name, {})
+                        self.assertEqual(reply.structured_content, {"result": result})
+                        self.assertIn(text, str(reply.content))
+
+        asyncio.run(run())
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_wrapped_text_only(self):
+        from typing import Annotated, TypedDict
+
+        @dataclass
+        class Item:
+            number: int
+
+        class Row(TypedDict):
+            item: Item
+
+        for hint in (list[Row], Annotated[Row, "public"], Row | None):
+            with self.subTest(hint=hint):
+
+                def read() -> hint:
+                    row = {"item": Item(1)}
+                    return [row] if hint == list[Row] else row  # noqa: B023 - invoked inside the loop
+
+                @hug.override(read, Item, to="text")
+                def show(value) -> str:
+                    return "one"
+
+                server = hug.MCP("rows")
+                server.tool()(read)
+
+                async def run(server=server):
+                    async with hug.MCPClient(server) as client:
+                        reply = await client.call_tool("read", {})
+                        self.assertIn("one", str(reply.content))
+                        self.assertIn("number", str(reply.structured_content))
+
+                asyncio.run(run())
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_bare_sequence(self):
+        import typing
+        from collections.abc import Sequence
+
+        for hint in (Sequence, typing.Sequence):
+
+            def prices() -> hint:
+                return [bill.total]
+
+            server = hug.MCP("prices")
+            server.tool()(prices)
+
+            async def run(server=server):
+                async with hug.MCPClient(server) as client:
+                    reply = await client.call_tool("prices", {})
+                    self.assertEqual(
+                        reply.structured_content, {"result": ["19.90 USD"]}
+                    )
+                    self.assertIn("USD 19.90", str(reply.content))
+
+            asyncio.run(run())
+
+    @unittest.skipUnless(find_spec("_hug_mcp"), "needs MCP")
+    def test_mcp_shared_sibling(self):
+        seen = []
+
+        @dataclass
+        class Item:
+            number: int
+
+        @dataclass
+        class Pair:
+            item: Item
+            price: Money
+
+        def read() -> Pair:
+            return Pair(Item(7), bill.total)
+
+        @hug.override(read, Item, to="json")
+        def number(value) -> str:
+            seen.append(value.number)
+            return "seven"
+
+        server = hug.MCP("shared")
+        server.tool()(read)
+
+        async def run():
+            async with hug.MCPClient(server) as client:
+                for _ in range(2):
+                    reply = await client.call_tool("read", {})
+                    self.assertIn("seven", str(reply.content))
+                    self.assertIn("USD 19.90", str(reply.content))
+                    self.assertEqual(reply.structured_content["item"], "seven")
+                self.assertEqual(seen, [7, 7])
+
+        asyncio.run(run())
+
+    @unittest.skipUnless(find_spec("typing_extensions"), "needs typing_extensions")
+    def test_read_only_field(self):
+        import typing_extensions as ext
+
+        if not hasattr(ext, "ReadOnly"):
+            self.skipTest("needs ReadOnly")
+
+        class Row(ext.TypedDict):
+            total: ext.ReadOnly[Money]
+
+        def read() -> Row:
+            return {"total": bill.total}
+
+        self.assertEqual(hug.present(read, read()), {"total": "19.90 USD"})
+
     def test_projection(self):
         self.assertIs(invoice(), bill)
         self.assertIs(hug.local(invoice)(), bill)

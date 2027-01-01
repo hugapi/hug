@@ -190,3 +190,19 @@ within the same planning context for schema and projection. An isolated
 core plus MCP install with typing_extensions passed the eight MCP probes.
 The full host passed 41 focused cases with three expected skips on split.
 Core measured 56,338 bytes. No new package dependency was added.
+
+## Paired views and HTTP negotiation
+
+The recheck of 5afaa6689 found missing inherited labels, bare Sequence
+dispatch, wrapped text-only mappings, None conversion, bodyless HTTP
+responses and missing Vary headers. Both hosts now resolve labels separately
+and share converter results within a single MCP reply. The mapping tests
+also cover backported ReadOnly when installed. Separate probes confirmed
+both spellings of bare Sequence over HTTP, ordinary None converted to JSON
+and an empty 204 with the same converter in scope.
+
+The full host passed 47 focused cases. Four were skipped on split. Each
+package run completed 225 cases including expected skips across split
+3.11, 3.12 and 3.14 and full 3.12. The 150 full MCP cases, 852 Rust tests,
+25,200 randomized corpus calls, both MCP stdio probes and offline wheel
+checks passed. The core wheel measured 56,799 bytes.

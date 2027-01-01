@@ -245,7 +245,11 @@ class Operation:
             if self.status in EMPTY:
                 raise ValueError("A bodyless response cannot have a formatter.")
             inspect.signature(self.output).bind(object())
-        self.converters = formats(self.function, "json", "http", self.groups)
+        self.converters = (
+            {}
+            if self.status in EMPTY
+            else formats(self.function, "json", "http", self.groups)
+        )
         self.publish = projection(self.hint, self.converters, semantic=False)
         human = formats(self.function, "text", "http", self.groups)
         base = formats(self.function, "structured", "http", self.groups)
@@ -253,7 +257,8 @@ class Operation:
         self.runtime_text = lambda value: runtime_text(value, human, base)
         self.human = (
             projection(self.hint, human)
-            if self.dynamic or declared_text(self.hint, human, base)
+            if self.status not in EMPTY
+            and (self.dynamic or declared_text(self.hint, human, base))
             else None
         )
         self.checks = [(check, _wanted(check)) for check in self.entry.requires]

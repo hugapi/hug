@@ -2,7 +2,9 @@
 
 import inspect
 import typing
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import is_dataclass
 from decimal import Decimal
 from types import SimpleNamespace
@@ -114,6 +116,19 @@ def override(
     return declare(scope, kinds, to, interface, opaque)
 
 
+_paired = ContextVar("paired_views", default=None)
+
+
+@contextmanager
+def paired_views():
+    """Share converter results only while building two views of one result."""
+    token = _paired.set({})
+    try:
+        yield
+    finally:
+        _paired.reset(token)
+
+
 class _HasLabel(Exception):
     """Stop the projection probe at the first applicable text converter."""
 
@@ -121,11 +136,14 @@ class _HasLabel(Exception):
 class Plan(dict):
     """Record recursion cache for one projection and its immutable choices."""
 
-    def __init__(self, converters, semantic, source=False, active=(), *, probe=None):
+    def __init__(
+        self, converters, semantic, source=False, active=(), *, probe=None, labels=()
+    ):
         super().__init__()
         self.converters, self.semantic = converters, semantic
         self.source, self.active = source, active
         self.probe = probe
+        self.labels = labels
 
     def select(self, hint, wire):
         if hint is typing.Any:
@@ -172,13 +190,26 @@ class Plan(dict):
             return check
 
         target = _build(
-            output, Plan(self.converters, True, active=(*self.active, hint)), wire
+            output,
+            Plan(
+                self.converters, True, active=(*self.active, hint), labels=self.labels
+            ),
+            wire,
         )
 
         def convert(value, where, depth, wire):
             public = source(value, where, depth, wire)
             try:
-                shown = fn(public)
+                cache = _paired.get()
+                if cache is None:
+                    shown = fn(public)
+                else:
+                    # Hold the original so its identity cannot be recycled.
+                    # Each view still checks and projects the converted result.
+                    key = (where, id(value), hint, id(fn))
+                    if key not in cache:
+                        cache[key] = (value, fn(public))
+                    shown = cache[key][1]
                 return target(shown, where, depth + 1, wire)
             except Exception:  # noqa: BLE001 - withhold application details
                 raise ConversionError(
@@ -190,6 +221,11 @@ class Plan(dict):
     def dynamic(self, value, where, depth, wire):
         if depth > 64:
             raise _wrong(where, "the result is nested too deeply")
+        # Resolve human labels independently. A more specific JSON view
+        # must not shadow an inherited label in the MCP text channel.
+        for kind in type(value).__mro__ if self.labels else ():
+            if kind in self.labels:
+                return self.select(kind, wire)(value, where, depth, wire)
         for kind in type(value).__mro__:
             if kind in self.converters:
                 return self.select(kind, wire)(value, where, depth, wire)
@@ -218,7 +254,7 @@ def _unwrapped(hint):
         elif typing.get_origin(hint) is typing.Annotated:
             hint = typing.get_args(hint)[0]
         else:
-            return hint
+            return type(None) if hint is None else hint
     return hint
 
 
@@ -245,10 +281,10 @@ def runtime_text(value, human, structured):
     return False
 
 
-def projection(hint, converters, *, semantic=True, wire=True):
+def projection(hint, converters, *, semantic=True, wire=True, labels=()):
     if hint is inspect.Signature.empty:
         hint = typing.Any
-    show = _build(hint, Plan(converters, semantic), wire)
+    show = _build(hint, Plan(converters, semantic, labels=labels), wire)
     return lambda value: show(value, "result", 0, wire)
 
 
@@ -283,10 +319,10 @@ def human_projection(function, hint, groups=()):
     structured = formats(function, "json", "mcp", groups)
     # Keep the structured projection for siblings without a human view.
     choices = structured | labels
-    show = projection(hint, choices)
+    show = projection(hint, choices, labels=labels)
     if hint is inspect.Signature.empty:
         hint = typing.Any
-    probe = _build(hint, Plan(choices, True, probe=labels), True)
+    probe = _build(hint, Plan(choices, True, probe=labels, labels=labels), True)
 
     def human(value):
         try:
@@ -299,6 +335,10 @@ def human_projection(function, hint, groups=()):
 
 
 def applies(hint, choices, semantic, parents=()):
+    if hint is None:
+        hint = type(None)
+    if (typing.get_origin(hint) or hint) is Sequence and not typing.get_args(hint):
+        return bool(choices)
     if type(hint).__name__ == "TypeAliasType":
         if hint in parents:
             return False

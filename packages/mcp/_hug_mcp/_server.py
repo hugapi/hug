@@ -10,7 +10,13 @@ from collections.abc import Callable, Iterable, Mapping
 import hug
 from hug._check import GuaranteeError, _own, permit
 from hug._errors import _safe_message, public_correction
-from hug._formats import dynamic_result, formats, human_projection, projection
+from hug._formats import (
+    dynamic_result,
+    formats,
+    human_projection,
+    paired_views,
+    projection,
+)
 from hug._group import _checks
 from hug._json_schema import entries, result
 from hug._public import planning
@@ -322,7 +328,7 @@ class Tool:
         self.wrapped = False
         if (
             dynamic_result(self.hint)
-            or self.hint in (None, type(None))
+            or (self.hint in (None, type(None)) and type(None) not in self.converters)
             or (
                 self.hint in (list, tuple, set)
                 and self.hint not in self.converters
@@ -386,10 +392,12 @@ class Tool:
 
         def publish(raw):
             nonlocal human
-            public = self.publish(raw)
-            if self.human:
+            if not self.human:
+                return self.publish(raw)
+            with paired_views():
+                public = self.publish(raw)
                 human = self.human(raw)
-            return public
+                return public
 
         try:
             with execution(report):

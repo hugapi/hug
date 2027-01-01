@@ -122,6 +122,8 @@ def publisher(
 
 
 def _build(hint, records, wire):
+    if hint is None:
+        hint = type(None)
     if hasattr(records, "select") and (selected := records.select(hint, wire)):
         return selected
     if typing.get_origin(hint) is typing.Annotated:
@@ -421,6 +423,7 @@ def dictionary_fields(kind):
             typing.NotRequired,
             typing.Annotated,
             getattr(typing, "ReadOnly", False),
+            getattr(sys.modules.get("typing_extensions"), "ReadOnly", False),
         ):
             if origin is typing.Required:
                 required.add(name)
