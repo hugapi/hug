@@ -35,7 +35,7 @@ pub fn validate_web_form(plan: &Plan) -> Result<(), String> {
 }
 
 /// Presentation changes never mutate the binding plan or Python signature.
-#[derive(Default, serde::Deserialize)]
+#[derive(Clone, Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Presentation {
     #[serde(skip)]
@@ -50,14 +50,14 @@ pub struct Presentation {
     examples: Vec<ExampleDraft>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ExampleDraft {
     name: Option<String>,
     inputs: hug_core::Inputs,
 }
 
-#[derive(Default, serde::Deserialize)]
+#[derive(Clone, Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Caption {
     label: Option<String>,

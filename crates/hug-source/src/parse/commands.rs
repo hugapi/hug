@@ -372,6 +372,20 @@ impl Reader<'_> {
             } else if let Some((Input::Marker(kind, call), _)) = decorator {
                 let annotation = annotation?;
                 let body = &self.files[path];
+                let (annotation, shared) = match annotation {
+                    Expr::Subscript(sub)
+                        if name(&sub.value) == Some("Annotated")
+                            && imported(body, "typing", "Annotated") =>
+                    {
+                        match sub.slice.as_tuple_expr().map(|t| t.elts.as_slice()) {
+                            Some([base, Expr::StringLiteral(s)]) => {
+                                (base, super::prose::clean(s.value.to_str()))
+                            }
+                            _ => (annotation, None),
+                        }
+                    }
+                    _ => (annotation, None),
+                };
                 // Do not silently replace an Annotated alias with decorator metadata.
                 if name(annotation).is_some_and(|label| {
                     !direct_type(label, body) && stream_field(annotation, body).is_none()
@@ -379,7 +393,7 @@ impl Reader<'_> {
                 {
                     return Err(format!("{key}: use one command marker on a direct type."));
                 }
-                let (field, bounds) = if kind == "count" {
+                let (mut field, bounds) = if kind == "count" {
                     if name(annotation) != Some("int")
                         || !Names::module_bindings(body).unbound("int")
                     {
@@ -421,6 +435,9 @@ impl Reader<'_> {
                 } else {
                     marked_field(annotation, body, call, kind != "option", true)?
                 };
+                if let Some(text) = shared.filter(|_| field.get("help").is_none()) {
+                    field["shared_help"] = json!(text);
+                }
                 rule = bounds;
                 field
             } else if let Some((Input::Parser, _)) = decorator {
@@ -479,6 +496,14 @@ impl Reader<'_> {
                     return Err(format!("{key}: specify show_in_errors only once."));
                 }
                 field["show_in_errors"] = json!(true);
+            }
+            if let Some(text) = field.as_object_mut().unwrap().remove("shared_help") {
+                if !super::hide_default(key)
+                    && field["hidden"] != true
+                    && field["hide_input"] != true
+                {
+                    field["help"] = text;
+                }
             }
             field["name"] = json!(key);
             if let Some(v) = defaults.remove(key) {
@@ -721,6 +746,7 @@ impl Reader<'_> {
             report["help_option"] = json!(false);
         }
         if let Some(mut prose) = prose {
+            result_prose(&self.files[path], function, &mut report);
             if let Some(markup) = script_markup {
                 prose.script_markup(markup)?;
             }
@@ -1136,6 +1162,18 @@ fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<
     Ok(inputs)
 }
 
+fn result_prose(body: &[Stmt], function: &StmtFunctionDef, report: &mut Value) {
+    let Some(ret) = function.returns.as_deref() else {
+        return;
+    };
+    if let Ok(exports) = super::exports::read(body) {
+        let aliases = super::aliases::collect(body, &exports, &mut None);
+        if let Some(text) = super::prose::description(ret, &aliases) {
+            report["return_description"] = json!(text);
+        }
+    }
+}
+
 fn option(annotation: &Expr, body: &[Stmt]) -> Result<(Value, Option<Bounds>)> {
     let Expr::Subscript(sub) = annotation else {
         return Err("Expected an Annotated command field.".into());
@@ -1148,15 +1186,40 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<(Value, Option<Bounds>)> {
             && surfaces::hug_import(body, &mut None, false).is_some())
             || (name(&call.func) == Some("Range") && imported(body, "hug", "Range"))
     };
-    let (base, call, range) = match items.elts.as_slice() {
-        [base, Expr::Call(call)] => (base, call, None),
-        [base, Expr::Call(a), Expr::Call(b)] if is_range(a) => (base, b, Some(a)),
-        [base, Expr::Call(a), Expr::Call(b)] if is_range(b) => (base, a, Some(b)),
-        _ => return Err("Expected one Option or Argument.".into()),
-    };
     if name(&sub.value) != Some("Annotated") || !imported(body, "typing", "Annotated") {
         return Err("Expected Annotated metadata.".into());
     }
+    let (base, marks) = items
+        .elts
+        .split_first()
+        .ok_or("Expected command metadata.")?;
+    let mut shared = None;
+    let mut calls = Vec::new();
+    for mark in marks {
+        match mark {
+            Expr::StringLiteral(s) if shared.is_none() => shared = Some(s.value.to_str()),
+            Expr::Call(call) => calls.push(call),
+            _ => return Err("Expected one Option or Argument.".into()),
+        }
+    }
+    let shared = shared.and_then(super::prose::clean);
+    let (call, range) = match calls.as_slice() {
+        [] if marks.len() == 1 => {
+            let (base, nullable) = optional_base(base);
+            let ty = name(base)
+                .filter(|t| direct_type(t, body))
+                .ok_or("Expected a direct command type.")?;
+            let mut field = json!({"type":ty,"nullable":nullable});
+            if let Some(text) = shared {
+                field["shared_help"] = json!(text);
+            }
+            return Ok((field, None));
+        }
+        [call] => (*call, None),
+        [a, b] if is_range(a) => (*b, Some(*a)),
+        [a, b] if is_range(b) => (*a, Some(*b)),
+        _ => return Err("Expected one Option or Argument.".into()),
+    };
     let qualified = || surfaces::hug_import(body, &mut None, false).is_some();
     let positional = match name(&call.func) {
         Some("Option") if imported(body, "hug", "Option") => false,
@@ -1165,7 +1228,10 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<(Value, Option<Bounds>)> {
         _ if member(call, "Argument") == Some("hug") && qualified() => true,
         _ => return Err("Unknown command metadata.".into()),
     };
-    let (field, mut rule) = marked_field(base, body, Some(call), positional, false)?;
+    let (mut field, mut rule) = marked_field(base, body, Some(call), positional, false)?;
+    if let Some(text) = shared.filter(|_| field.get("help").is_none()) {
+        field["shared_help"] = json!(text);
+    }
     if let Some(range) = range {
         let scalar = bound_scalar(base, body)?;
         if !range.arguments.args.is_empty() || field.get("clamp").is_some() || rule.is_some() {

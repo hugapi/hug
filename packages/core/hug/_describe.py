@@ -36,6 +36,7 @@ from ._check import (
 from ._examples import wire
 from ._inputs import described, expand, record_type
 from ._meaning import File, ServerSentEvent, item_type
+from ._prose import clean, help_text, sections
 from ._rules import Dependency, Duration, Email, Length, Mark, NonEmpty, Range
 from ._sensitive import _hide_default
 
@@ -124,7 +125,7 @@ def _rule(name, item, marks):
     """Add what Hug understands to the item. Return the markers it does not."""
     limits, rest, rules = {}, [], []
     for mark in marks:
-        if isinstance(mark, str):
+        if type(mark) is str:
             if "help" in item:
                 raise TypeError(f"{name}: declare help only once.")
             item["help"] = mark
@@ -178,7 +179,15 @@ def _read_type(name, hint):
     item, marks = {"name": name}, []
     while True:
         origin = get_origin(hint)
-        if origin is Annotated and not item.get("many"):
+        if (
+            origin is Annotated
+            and item.get("many")
+            and all(type(m) is str for m in get_args(hint)[1:])
+        ):
+            if text := help_text(hint, name):
+                item["item_help"] = text
+            hint = get_args(hint)[0]
+        elif origin is Annotated and not item.get("many"):
             hint, *more = get_args(hint)
             marks = [*more, *marks]
         elif origin in (Union, UnionType) and not item.get("many"):
@@ -210,7 +219,10 @@ def _read_type(name, hint):
     if hint not in KINDS:
         raise _Unsupported(f"{name}: expected {ACCEPTED}.")
     item["kind"] = KINDS[hint]
-    return item, _rule(name, item, marks)
+    rest = _rule(name, item, marks)
+    if "help" in item and (text := clean(item.pop("help"))):
+        item["help"] = text
+    return item, rest
 
 
 def _ruled(hint):
@@ -376,7 +388,7 @@ def _plan(function, provide, stream=False):
         if hint is None:
             raise TypeError(f"{name}: add a type. Expected {ACCEPTED}.")
         if get_origin(hint) is Annotated and get_args(hint)[0] is bytes:
-            _, *marks = get_args(hint)
+            marks = [m for m in get_args(hint)[1:] if type(m) is not str]
             if len(marks) != 1 or type(mark := marks[0]) is not File or not required:
                 raise TypeError(f"{name}: use a required file.")
             items[name] = {
@@ -386,6 +398,8 @@ def _plan(function, provide, stream=False):
                 "max_bytes": mark.max_bytes,
                 "accept": mark.accept,
             }
+            if not _hide_default(name) and (text := help_text(hint, name)):
+                items[name]["help"] = text
             markers[name] = (mark,)
             continue
         if kind := record_type(hint):
@@ -471,16 +485,28 @@ def _plan(function, provide, stream=False):
     for case in examples:
         if not items.keys() >= {*case.inputs, *([case.field] if case.field else ())}:
             raise ValueError("Use the function's own parameter names in hug.example.")
+    doc = inspect.cleandoc((function.__doc__ or "").partition("\f")[0])
+    fallback = sections(doc)
+    for name, item in items.items():
+        if item.get("sensitive"):
+            item.pop("help", None)
+            item.pop("item_help", None)
+        elif name in fallback:
+            item.setdefault("help", fallback[name])
     description = {
         "hug": FORMAT,
         "function": f"{function.__module__}:{function.__qualname__}",
-        "text": inspect.getdoc(function) or "",
+        "text": doc,
         "inputs": list(items.values()),
         "rules": rules,
         "guarantees": guarantees,
         "examples": [case.describe() for case in examples],
         "result": result,
     }
+    if text := help_text(hints.get("return")) or fallback.get("return"):
+        description["return_description"] = text
+        if result is not None:
+            result["help"] = text
     if said := function.__dict__.get("__hug_action__"):
         # Unstated stays unstated, so a reader never takes a guess for a fact.
         description["action"] = {"kind": said[0]}

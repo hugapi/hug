@@ -235,7 +235,9 @@ def _adapted(schema):
         if (key, value) not in (("format", "int64"), ("format", "double"))
     }
     if isinstance(found.get("type"), list):
-        kept = {key: found.pop(key) for key in ("default",) if key in found}
+        kept = {
+            key: found.pop(key) for key in ("default", "description") if key in found
+        }
         found["type"] = found["type"][0]
         found.get("enum", [None]).pop()
         if "enum" in found and None in found["enum"]:
@@ -324,9 +326,16 @@ class Tool:
         self.wrapped = False
         if self.hint in (typing.Any, None, type(None), list, tuple, set):
             return None
-        schema = _moments(
-            _adapted(result(self.hint, converters=self.converters, semantic=True))
+        schema = _adapted(
+            result(
+                self.hint,
+                converters=self.converters,
+                semantic=True,
+                moment_formats=True,
+            )
         )
+        if text := self.prepared.description.get("return_description"):
+            schema["description"] = text
         if schema.get("type") == "object":
             return schema
         self.wrapped = True
@@ -455,22 +464,6 @@ def _dotted(value):
     if isinstance(value, dict):
         return any("." in name or _dotted(part) for name, part in value.items())
     return isinstance(value, list) and any(map(_dotted, value))
-
-
-def _moments(schema):
-    """Say that a result is a time. Its text is Python's, as the words explain."""
-    if isinstance(schema, list):
-        return [_moments(part) for part in schema]
-    if not isinstance(schema, dict):
-        return schema
-    formats = {
-        "Local wall time without an offset": "time",
-        "ISO datetime with optional UTC offset": "date-time",
-    }
-    found = {key: _moments(value) for key, value in schema.items()}
-    if type(schema.get("description")) is str and schema["description"] in formats:
-        found["format"] = formats[schema["description"]]
-    return found
 
 
 def _said(issues, inputs, given):

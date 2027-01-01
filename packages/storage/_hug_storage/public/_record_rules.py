@@ -123,6 +123,7 @@ def _external_bounds(metadata, name, patterns=None):
 
 def bounds(base, metadata, name, *, patterns=None):
     """Return a compiled scalar rule plus the immutable plan's wire description."""
+    metadata = [hint for hint in metadata if type(hint) is not str]
     unique = [hint for hint in metadata if isinstance(hint, Unique)]
     if unique:
         if base is not str or len(unique) != 1:

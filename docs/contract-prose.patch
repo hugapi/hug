@@ -1,0 +1,57 @@
+--- a/all/HOPE-304--Function-Description.md
++++ b/all/HOPE-304--Function-Description.md
+@@ -57,6 +57,10 @@
+ transport library symbols through the core.
+
+ ## What the plan knows
++
++Keep public parameter and return descriptions with the prepared plan.
++A result can have a description even when a scalar reader cannot represent
++its shape. A description never selects an interface or grants access.
+
+ For `greeting(name)`, record an absent annotation on the function and raw
+ text on the selected local form. Adding `name: str` changes the evidence
+--- a/all/HOPE-305--Python-Type-Mapping.md
++++ b/all/HOPE-305--Python-Type-Mapping.md
+@@ -159,6 +159,13 @@
+
+ ## Validation and presentation metadata
+
++Use a single plain string in `typing.Annotated` for shared public help,
++including on aliases, dataclass members and return types. Preserve the
++underlying type and all checks. Reject competing strings in a live plan.
++Prefer explicit local help on that interface. Use simple `Args:` and
++`Returns:` prose only as a fallback. Never infer help from choices,
++forward references or arbitrary objects.
++
+ A `float` permits negative values. After the author adds the
+ [shipping invariant](HOPE-332--First-Class-Invariants.md), require finite
+ weight greater than or equal to zero. Accept zero. Reject a negative
+--- a/all/HOPE-314--Project-Documentation.md
++++ b/all/HOPE-314--Project-Documentation.md
+@@ -81,6 +81,12 @@
+
+ ## Explain the limits of the evidence
+
++Render escaped parameter and result descriptions in each public reference
++and include them in search. Source inspection may read literal metadata
++without evaluating expressions. In explicit adjacent-stub inspection, use
++a compatible stub description only for a missing type it supplies and
++only when source prose is absent.
++
+ Keep a worked example distinct from a public
+ [invariant](HOPE-332--First-Class-Invariants.md). A quote for ten units
+ does not imply a minimum weight. Show the minimum only when the author
+--- a/all/HOPE-317--Public-Data-Contracts.md
++++ b/all/HOPE-317--Public-Data-Contracts.md
+@@ -70,6 +70,10 @@
+ An authored registration is its own deliberate publication decision.
+
+ ## Field selection
++
++Apply the same selection to field documentation as to field names.
++An excluded field contributes no description to nested schemas, previews
++or search. Shared prose cannot request disclosure of a default.
+
+ 1. Use the declared return shape where available. For a plain dataclass
+    use its declared instance fields, including inherited fields. Exclude

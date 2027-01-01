@@ -39,8 +39,11 @@ pub(super) fn metadata(expr: &Expr, aliases: &Aliases<'_>) -> Option<FileMetadat
     let Expr::Tuple(tuple) = sub.slice.as_ref() else {
         return None;
     };
-    let [Expr::Name(base), Expr::Call(call)] = tuple.elts.as_slice() else {
-        return None;
+    let (base, call) = match tuple.elts.as_slice() {
+        [Expr::Name(base), Expr::Call(call)]
+        | [Expr::Name(base), Expr::Call(call), Expr::StringLiteral(_)]
+        | [Expr::Name(base), Expr::StringLiteral(_), Expr::Call(call)] => (base, call),
+        _ => return None,
     };
     if base.id != "bytes" || member(call)? != "File" || !call.arguments.args.is_empty() {
         return None;

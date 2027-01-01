@@ -1,5 +1,14 @@
 # Implementation status
 
+**Public descriptions.** The [shipping edit](docs/contract-prose.md) exercises
+shared parameter, field and result text in installed Python 3.12 wheels.
+[The interface test](packages/tests/test_prose.py) compares two sets of
+words, checks invalid weight and protects selected results. The
+[source tests](crates/hug-source/tests/prose.rs) also exercise compatible
+stubs and ambiguous metadata without imports. Linux qualification covered
+858 workspace Rust tests and seven Studio preview tests. Standalone core
+measured 56,814 bytes with typed outputs. Physical clients and other platforms remain untested.
+
 **Typed outputs, proposed.** The [guide and migration notes](docs/output-formats.md)
 cover module and group converters, handler overrides, public contracts and
 independent transports. The HOPE patch in `docs/output-formats.patch` targets

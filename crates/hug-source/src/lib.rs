@@ -81,6 +81,8 @@ pub const PRIVATE_INPUT_GUIDANCE: &str = "This function needs private inputs fro
 /// Public fields of one declared result record, before adapter selection.
 #[derive(Clone, Debug, Serialize)]
 pub struct OutputField {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     pub name: String,
     #[serde(rename = "type")]
     pub kind: String,
@@ -164,6 +166,9 @@ pub struct Symbol {
     pub public: bool,
     pub return_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub return_description: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub output_fields: Option<Vec<OutputField>>,
     /// Scalar display kinds from a verified local dataclass. This omits
     /// constraints and choice domains, so keep it out of API snapshots.
@@ -212,6 +217,8 @@ pub struct Requirement {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct StaticField {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub type_source: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -3,6 +3,7 @@ use super::*;
 
 struct Imports<'a> {
     module: bool,
+    annotated: bool,
     direct: BTreeSet<&'a str>,
 }
 
@@ -20,6 +21,7 @@ impl<'a> Imports<'a> {
             }
         }
         Self {
+            annotated: imported(body, "typing", "Annotated"),
             module: surfaces::hug_import(body, &mut None, false).is_some(),
             direct,
         }
@@ -105,10 +107,13 @@ fn parameter(annotation: &Expr, imports: &Imports, marker: Option<&Expr>) -> Res
     let mut help = None;
     if let Expr::Subscript(s) = base {
         if name(&s.value) == Some("Annotated") {
+            if !imports.annotated {
+                return Err("Use an unambiguous typing.Annotated import.".into());
+            }
             let Expr::Tuple(t) = s.slice.as_ref() else {
                 return Err("Expected Annotated[type, option].".into());
             };
-            if declaration.is_some() {
+            if declaration.is_some() && !matches!(t.elts.as_slice(), [_, Expr::StringLiteral(_)]) {
                 return Err("Duplicate command declaration.".into());
             }
             match t.elts.as_slice() {
@@ -120,7 +125,8 @@ fn parameter(annotation: &Expr, imports: &Imports, marker: Option<&Expr>) -> Res
                         help = Some(meta);
                     }
                 }
-                [inner, meta, description] => {
+                [inner, description @ Expr::StringLiteral(_), meta @ Expr::Call(_)]
+                | [inner, meta, description] => {
                     base = inner;
                     declaration = Some(meta);
                     help = Some(description);
@@ -136,11 +142,8 @@ fn parameter(annotation: &Expr, imports: &Imports, marker: Option<&Expr>) -> Res
             imports,
         )?;
     }
-    if let Some(description) = help {
-        if field.get("help").is_some() {
-            return Err("Duplicate inline help.".into());
-        }
-        field["help"] = text(description)
+    if let Some(description) = help.filter(|_| field.get("help").is_none()) {
+        field["shared_help"] = text(description)
             .map(|s| json!(s))
             .unwrap_or_else(|_| json!({"unresolved":true}));
     }
@@ -403,6 +406,11 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
                 .map(|s| json!(s))
                 .unwrap_or_else(|_| json!({"unresolved":true}));
         }
+        if let Some(shared) = field.as_object_mut().unwrap().remove("shared_help") {
+            if field.get("help").is_none() && !super::super::hide_default(k) {
+                field["help"] = shared;
+            }
+        }
         if k.starts_with('_')
             || !matches!(
                 field["type"].as_str(),
@@ -506,7 +514,10 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
     if let Some(k) = options.keys().next() {
         return Err(format!("Unknown command parameter {k}."));
     }
-    Ok(json!({"name":key,"parameters":fields,"result":"exit","result_source":"standalone"}))
+    let mut report =
+        json!({"name":key,"parameters":fields,"result":"exit","result_source":"standalone"});
+    result_prose(body, f, &mut report);
+    Ok(report)
 }
 
 pub(super) fn read(body: &[Stmt]) -> Contract {

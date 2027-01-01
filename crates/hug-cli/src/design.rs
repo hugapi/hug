@@ -31,12 +31,22 @@ pub fn explain(symbol: &Symbol) -> Result<Value, String> {
     let (names, presentation) = settings(symbol)?;
     let path = symbol.path.with_extension("hug.toml");
     let source = path.file_name().unwrap_or_default().to_string_lossy();
-    Ok(hug_render::describe_presentation(
-        &names,
-        &symbol.name,
-        &presentation,
-        &source,
-    ))
+    let mut report =
+        hug_render::describe_presentation(&names, &symbol.name, &presentation, &source);
+    for field in &symbol.fields {
+        if let Some(text) = &field.description {
+            let hint = &mut report["fields"][&field.name]["hint"];
+            if hint["value"].is_null() {
+                *hint = serde_json::json!({"value":text,"source":"signature"});
+            }
+        }
+    }
+    if let Some(text) = &symbol.return_description {
+        if report["result_hint"].is_null() {
+            report["result_hint"] = serde_json::json!({"value":text,"source":"signature"});
+        }
+    }
+    Ok(report)
 }
 
 fn render(symbol: &Symbol, named: bool) -> Result<String, String> {

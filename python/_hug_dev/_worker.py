@@ -167,6 +167,8 @@ def _fields(
     object_defaults=None,
     codec_context=None,
     field_path=None,
+    descriptions=None,
+    item_descriptions=None,
     http=False,
 ):
     from functools import partial
@@ -191,7 +193,16 @@ def _fields(
             continue
         if name in overrides:
             param = param.replace(default=overrides[name])
-        annotation = param.annotation
+        from hug._prose import help_text, without_help
+
+        key = field_path or name
+        if (
+            descriptions is not None
+            and not _hide_default(key)
+            and (text := help_text(param.annotation, key))
+        ):
+            descriptions[key] = text
+        annotation = without_help(param.annotation)
         if annotation is empty and param.default is not empty:
             annotation = type(param.default)
             if cli and annotation is list:
@@ -213,7 +224,12 @@ def _fields(
             yield from describe(
                 annotation,
                 name,
-                partial(_fields, codec_context=codec_context),
+                partial(
+                    _fields,
+                    codec_context=codec_context,
+                    descriptions=descriptions,
+                    item_descriptions=item_descriptions,
+                ),
                 converters,
                 records,
             )
@@ -252,10 +268,18 @@ def _fields(
         if get_origin(annotation) in (UnionType, Union):
             members = get_args(annotation)
             if len(members) == 2 and NoneType in members:
-                annotation = next(t for t in members if t is not NoneType)
+                annotation = without_help(next(t for t in members if t is not NoneType))
                 nullable = True
                 if param.default is None:
                     param = param.replace(default=empty)
+        if get_origin(annotation) is list and len(get_args(annotation)) == 1:
+            (item,) = get_args(annotation)
+            bare = without_help(item)
+            if bare is not item:
+                text = help_text(item, key)
+                if item_descriptions is not None and text and not _hide_default(key):
+                    item_descriptions[key] = text
+                annotation = list[bare]
         wrapped = isinstance(annotation, MarshmallowInputSchema)
         if wrapped and records is not None:
             annotation = annotation.schema
@@ -1241,6 +1265,18 @@ def _application(
         native_action = {"command": "run", "run": "run-file"}.get(action, action)
         if action == "command" and binding is None:
             native_action = "run-module"
+        if args == ["--help"]:
+            from hug._prose import cli_summary
+
+            handler, label, doc, fields = plan
+            doc = cli_summary(doc, (field[0] for field in fields))
+            lines = [
+                f"{key}: {text}"
+                for key, text in getattr(fields, "descriptions", {}).items()
+            ]
+            if text := getattr(fields, "result_help", None):
+                lines.append(f"Returns: {text}")
+            plan = handler, label, "\n".join([doc, *lines]), fields
         return _native.execute(
             native_action,
             plan,
@@ -1961,11 +1997,19 @@ def _adapter(
                 or "{" + name + "}" in binding.name
             ):
                 raise ValueError(f"{name}: use hug.UNSET only for a PATCH body field")
+    from hug._prose import help_text, sections
+
+    fallback = sections(_command_doc(function))
+    descriptions = {}
+    item_descriptions = {}
+    result_help = help_text(signature.return_annotation) or fallback.get("return")
     for field in _fields(
         signature,
         overrides,
         converters,
         records,
+        descriptions=descriptions,
+        item_descriptions=item_descriptions,
         patch=bool(binding and binding.kind == "patch"),
         cli=action == "command",
         object_defaults=object_defaults,
@@ -2145,8 +2189,19 @@ def _adapter(
         if (schema := getattr(converter, "__hug_schema__", None))
     }
     formats.update(filter_formats)
+    # Commands parse Args in _argument_help, including explicit {default} opt-ins.
+    argument_docs = {} if action == "command" else fallback
+    descriptions = {
+        key: text
+        for key, *_ in fields
+        if not _hide_default(key)
+        and (text := descriptions.get(key) or argument_docs.get(key))
+    }
     if (
-        references
+        descriptions
+        or item_descriptions
+        or result_help
+        or references
         or checks
         or durations
         or switches
@@ -2156,6 +2211,9 @@ def _adapter(
         or explicit_body
     ):
         fields = InputFields(fields, references, checks)
+        fields.descriptions = descriptions
+        fields.item_descriptions = item_descriptions
+        fields.result_help = result_help
         fields.form_only = form_only
         fields.strict_sources = sorted(strict_sources)
         fields.locations = locations
@@ -2545,17 +2603,22 @@ def _http_routes(target, plans, bridge, *, local_docs=False):
 
 def describe_formats(fields, properties):
     """Attach codec metadata only to leaves already in the public native plan."""
-    for path, schema in getattr(fields, "formats", {}).items():
-        if path in properties:  # Query parameters keep their full dotted names.
-            properties[path].update(schema)
-            continue
-        node = {"properties": properties}
-        for part in path.split("."):
-            node = node.get("items", node).get("properties", {}).get(part)
-            if node is None:
-                break
-        else:
-            node.update(schema)
+    formats = dict(getattr(fields, "formats", {}))
+    for key, text in getattr(fields, "descriptions", {}).items():
+        formats[key] = {"description": text, **formats.get(key, {})}
+    items = getattr(fields, "item_descriptions", {})
+    for path in formats.keys() | items.keys():
+        node = properties.get(path)  # Query parameters keep their full dotted names.
+        if node is None:
+            node = {"properties": properties}
+            for part in path.split("."):
+                node = node.get("items", node).get("properties", {}).get(part)
+                if node is None:
+                    break
+        if node is not None:
+            node.update(formats.get(path, {}))
+            if path in items and isinstance(node.get("items"), dict):
+                node["items"]["description"] = items[path]
 
 
 if __name__ == "__main__":

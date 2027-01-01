@@ -328,7 +328,12 @@ fn describe(
         if !a.simple || !seen.insert(name) || (optional && a.value.is_none()) {
             return None;
         }
-        let ty = a.annotation.as_ref();
+        let ty = super::prose::bare(&a.annotation, aliases);
+        let description = || {
+            (!redaction(name).1)
+                .then(|| super::prose::description(&a.annotation, aliases))
+                .flatten()
+        };
         let decl = declaration(a.value.as_deref(), field)?;
         if !decl.input && decl.default.is_none() {
             // A default factory or explicit assignment produces an output.
@@ -357,6 +362,7 @@ fn describe(
             }
             if !name.starts_with('_') {
                 record.columns.push(OutputField {
+                    description: description(),
                     name: name.into(),
                     kind: kind.into(),
                     fields: None,
@@ -448,6 +454,7 @@ fn describe(
             }
             _ => base,
         };
+        let resolved = super::prose::bare(resolved, aliases);
         let kind = match resolved {
             Expr::Subscript(sub)
                 if matches!(sub.value.as_ref(), Expr::Name(n) if n.id=="list" && names.unbound("list"))
@@ -519,7 +526,7 @@ fn describe(
             }
             parameter(
                 name,
-                Some(ty),
+                Some(&a.annotation),
                 decl.default,
                 "keyword_only",
                 aliases,
@@ -536,6 +543,7 @@ fn describe(
             }
         }
         record.columns.push(OutputField {
+            description: description(),
             name: name.into(),
             kind: if matches!(kind, "choice" | "enum") {
                 "str"
@@ -546,7 +554,11 @@ fn describe(
             fields: None,
         });
     }
-    record.list_cost = record.columns.iter().map(|f| 128 + f.name.len()).sum();
+    record.list_cost = record
+        .columns
+        .iter()
+        .map(|f| 128 + f.name.len() + f.description.as_ref().map_or(0, String::len))
+        .sum();
     (pending.is_empty() && !record.leaves.is_empty()).then_some(record)
 }
 
@@ -558,6 +570,7 @@ fn cost(record: &Record, prefix: &str) -> usize {
             + f.name.len()
             + f.default.as_ref().map_or(0, String::len)
             + f.reason.len()
+            + f.description.as_ref().map_or(0, String::len)
             + f.annotation.as_ref().map_or(0, String::len)
             + f.choices.iter().map(|s| 24 + s.len()).sum::<usize>()
     }

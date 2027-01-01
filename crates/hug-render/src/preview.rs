@@ -132,9 +132,23 @@ pub fn render(symbol: &Symbol, presentation: &Presentation) -> Result<String, St
         return Err("Choose a public function to preview.".into());
     }
     presentation.validate_controls(symbol)?;
+    let mut presentation = presentation.clone();
+    if presentation.result_hint.is_none() {
+        presentation
+            .result_hint
+            .clone_from(&symbol.return_description);
+    }
     let mut values = Inputs::new();
     let mut fields = Vec::new();
     for input in &symbol.fields {
+        if let Some(text) = &input.description {
+            presentation
+                .fields
+                .entry(input.name.clone())
+                .or_default()
+                .hint
+                .get_or_insert_with(|| text.clone());
+        }
         let (field, value) = sample(input)?;
         values.insert(field.name.clone(), value);
         fields.push(field);
@@ -152,7 +166,7 @@ pub fn render(symbol: &Symbol, presentation: &Presentation) -> Result<String, St
     Ok(crate::reviewed_preview(
         &plan,
         &values,
-        presentation,
+        &presentation,
         review.as_deref(),
     ))
 }
@@ -326,4 +340,23 @@ result_hint = "Keep <tabs>."
         assert!(candidate(&symbol, "").is_err());
         assert!(render(&symbol, &Presentation::default()).is_err());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn public_hints_are_escaped_and_local_captions_win() {
+    let source = "from typing import Annotated\nraise AssertionError\ndef quote(weight: Annotated[float, 'Weight <kg>']) -> Annotated[float, 'Price & tax']: pass";
+    let symbol = hug_source::symbols_from_text(std::path::Path::new("app.py"), source)
+        .unwrap()
+        .remove(0);
+    let html = render(&symbol, &Presentation::default()).unwrap();
+    assert!(html.contains("Weight &lt;kg&gt;") && html.contains("Price &amp; tax"));
+    let settings = candidate(
+        &symbol,
+        "[quote]\nresult_hint = 'Local price'\n[quote.fields.weight]\nhint = 'Local weight'",
+    )
+    .unwrap();
+    let html = render(&symbol, &settings).unwrap();
+    assert!(html.contains("Local price") && html.contains("Local weight"));
+    assert!(!html.contains("Price &amp; tax") && !html.contains("Weight &lt;kg&gt;"));
 }

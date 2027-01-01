@@ -1,0 +1,293 @@
+"""Run with installed split wheels and again with the full toolkit."""
+
+import asyncio
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from dataclasses import dataclass
+from importlib.util import find_spec
+from pathlib import Path
+from typing import Annotated, Literal
+from unittest.mock import Mock
+
+import hug
+
+Price = Annotated[float, "Coût en €."]
+Label = Annotated[str, "Étiquette."]
+
+
+@dataclass
+class Parcel:
+    label: Label
+    tags: Annotated[list[str], "Packing notes."] | None = None
+    _owner: Annotated[str, "hidden metadata"] = "hidden default"
+
+
+@dataclass
+class Order:
+    parcel: Parcel
+
+
+def ship(order: Order) -> Annotated[list[Order], "Packages sent."]:
+    raise AssertionError("Never call for inspection")
+
+
+class Prose(unittest.TestCase):
+    def test_records(self):
+        fields = hug.describe(ship)["inputs"]
+        self.assertEqual([f["help"] for f in fields], ["Étiquette.", "Packing notes."])
+        self.assertTrue(fields[1]["many"] and fields[1]["nullable"])
+        self.assertEqual(hug.describe(ship)["return_description"], "Packages sent.")
+
+    def test_precedence_and_conflicts(self):
+        def quote(
+            weight: Annotated[float, "Packed mass."],
+            units: int,
+            mode: Literal["kg", "lb"],
+        ) -> Price:
+            """Calculate.
+
+            Args:
+                weight: old
+                units: Parcel count.
+            Returns:
+                old price
+            """
+
+        weight, units, mode = hug.describe(quote)["inputs"]
+        self.assertEqual(weight["help"], "Packed mass.")
+        self.assertEqual(units["help"], "Parcel count.")
+        self.assertNotIn("help", mode)
+        self.assertEqual(hug.describe(quote)["result"]["help"], "Coût en €.")
+
+        def bad(n: Annotated[int, "first", "second"]): ...
+
+        def ambiguous() -> Annotated[Price, "second"]: ...
+
+        for fn in (bad, ambiguous):
+            with self.assertRaisesRegex(TypeError, "declare help only once"):
+                hug.describe(fn)
+
+        def private(pin: Annotated[int, "hidden"] = 1234):
+            """One sentence.\fhidden text"""
+
+        data = json.dumps(hug.describe(private))
+        self.assertNotIn("hidden", data)
+        self.assertNotIn("1234", data)
+
+    @unittest.skipUnless(find_spec("_hug_cli"), "needs hug-cli")
+    def test_override_and_validation(self):
+        def count(
+            *,
+            units: Annotated[
+                int, "Shared.", hug.Range(gt=0), hug.Option(help="Command only.")
+            ],
+        ) -> int:
+            return units
+
+        text = hug.Command(count).format_help("count")
+        self.assertIn("Command only.", text)
+        self.assertNotIn("Shared.", text)
+        self.assertEqual(hug.describe(count)["inputs"][0]["help"], "Shared.")
+        with self.assertRaises(hug.InputError):
+            hug.prepare(count).call({"units": 0})
+        self.assertEqual(count(units=0), 0)
+
+    @unittest.skipUnless(find_spec("_hug_cli"), "needs hug-cli")
+    def test_help_shows_only_selected_descriptions(self):
+        def quote(weight: Annotated[float, "Packed mass."], units: int) -> Price:
+            """Calculate.
+
+            Args:
+                weight: old weight
+                units: Parcel count.
+            Returns:
+                old price
+            """
+            raise AssertionError("Never invoke for help")
+
+        outputs = [hug.Command(quote).format_help("quote")]
+        if hug._dev is not None:
+            app = hug.CLI()
+            app.cli()(quote)
+            outputs.append(hug.CliRunner(app).invoke(["quote", "--help"]).stdout)
+        for text in outputs:
+            self.assertNotIn("old", text)
+            for value in ("Calculate.", "Packed mass.", "Parcel count.", "Coût en €."):
+                self.assertEqual(text.count(value), 1, text)
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs hug-http")
+    def test_documented_converted_field(self):
+        @dataclass
+        class Money:
+            cents: int
+
+        @dataclass
+        class Invoice:
+            price: Annotated[Money, "Price €."]
+
+        def bill() -> Annotated[Invoice, "Final bill."]:
+            return Invoice(Money(35))
+
+        app = hug.Group()
+
+        @app.format(Money, to="json")
+        def amount(value: Money) -> int:
+            return value.cents
+
+        app.get("/bill")(bill)
+        response = app.openapi()["paths"]["/bill"]["get"]["responses"]["200"]
+        self.assertEqual(response["description"], "Final bill.")
+        schema = response["content"]["application/json"]["schema"]
+        field = schema["properties"]["price"]
+        self.assertEqual(field["type"], "integer")
+        self.assertEqual(field["description"], "Price €.")
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/bill").json(), {"price": 35})
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs hug-http")
+    def test_list_item_alias(self):
+        def print_labels(labels: list[Label]) -> int:
+            raise AssertionError("Never invoke for inspection")
+
+        field = hug.describe(print_labels)["inputs"][0]
+        self.assertEqual(field["item_help"], "Étiquette.")
+        if hug._dev is not None:
+            import inspect
+
+            from hug import _worker
+
+            plan = _worker._handler(
+                print_labels, inspect.signature(print_labels), "ui", None, None
+            )
+            self.assertEqual(plan[3][0][:2], ("labels", "strings"))
+        group = hug.Group()
+        group.get("/labels")(print_labels)
+        op = group.openapi()["paths"]["/labels"]["get"]
+        schema = op["parameters"][0]["schema"]
+        self.assertEqual(schema["items"]["type"], "string")
+        self.assertEqual(schema["items"]["description"], "Étiquette.")
+        self.assertNotIn("description", schema)
+
+    @unittest.skipUnless(find_spec("_hug_http"), "needs hug-http")
+    def test_nested_schemas(self):
+        group = hug.Group()
+        group.post("/ship")(ship)
+        op = group.openapi()["paths"]["/ship"]["post"]
+        self.assertNotIn("hidden", json.dumps(op))
+        schema = op["responses"]["200"]["content"]["application/json"]["schema"]
+        self.assertEqual(schema["description"], "Packages sent.")
+        parcel = schema["items"]["properties"]["parcel"]
+        self.assertEqual(parcel["properties"]["label"]["description"], "Étiquette.")
+
+    @unittest.skipUnless(
+        all(find_spec(m) for m in ("_hug_cli", "_hug_http", "_hug_mcp", "_hug_tui"))
+        and (hug._dev is None or find_spec("mcp")),
+        "needs all interfaces",
+    )
+    def test_shipping_edit(self):
+        from hug._tui_form import Form
+
+        path = Path(__file__).resolve().parents[2] / "examples/shipping/file.py"
+        source = path.read_text()
+        for weight, price in (
+            ("Packed weight in kilograms.", "Shipping cost in US dollars."),
+            ("Poids en kg.", "Prix en $."),
+        ):
+            edited = source.replace("Packed weight in kilograms.", weight).replace(
+                "Shipping cost in US dollars.", price
+            )
+            # Only execute this trusted fixture for live adapters.
+            namespace = {"__name__": "shipping"}
+            exec(compile(edited, str(path), "exec"), namespace)  # noqa: S102
+            quote = namespace["calculate_shipping"]
+            prepared = hug.prepare(quote)
+            self.assertEqual(prepared.call({"weight": 10.0}), 12.5)
+            with self.assertRaises(hug.InputError):
+                prepared.call({"weight": "bad"})
+            screen = Mock()
+            Form(quote).render(screen)
+            group = hug.Group()
+            group.get("/quote")(quote)
+            op = group.openapi()["paths"]["/quote"]["get"]
+            self.assertEqual(op["parameters"][0]["schema"]["description"], weight)
+            self.assertNotIn("description", op["parameters"][1]["schema"])
+            self.assertEqual(op["responses"]["200"]["description"], price)
+            app = hug.MCP("shipping")
+            app.tool()(quote)
+
+            async def listing(app=app):
+                async with hug.MCPClient(app) as client:
+                    return await client.list_tools()
+
+            (tool,) = asyncio.run(listing())
+            self.assertEqual(
+                tool.inputSchema["properties"]["weight"]["description"], weight
+            )
+            self.assertEqual(
+                tool.outputSchema["properties"]["result"]["description"], price
+            )
+            outputs = [
+                str(prepared.description),
+                hug.Command(quote, result="print").format_help("quote"),
+                str(screen.paragraph.call_args_list),
+            ]
+            if hug._dev is not None:
+                import inspect
+
+                from hug import _app_session, _worker
+
+                plan = _worker._handler(
+                    quote, inspect.signature(quote), "ui", None, None
+                )
+                form = _app_session.Session().form("quote", plan, {})
+                self.assertEqual(form["fields"][0]["hint"], weight)
+                self.assertEqual(form["result_hint"], price)
+                with tempfile.TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    (root / "file.py").write_text(
+                        "raise RuntimeError('never import')\n" + edited
+                    )
+
+                    def run(*args, root=root):
+                        return subprocess.check_output(
+                            [str(Path(sys.executable).with_name("hug")), *args],
+                            cwd=root,
+                            text=True,
+                        )
+
+                    outputs.append(
+                        run("inspect", "calculate_shipping", "--json", "--presentation")
+                    )
+                    run("docs", ".", "--build", "site")
+                    outputs.append(
+                        (
+                            root / "site/reference/file/calculate_shipping/index.html"
+                        ).read_text()
+                    )
+            for output in outputs:
+                self.assertIn(weight, output)
+                self.assertIn(price, output)
+
+    @unittest.skipIf(hug._dev is None, "needs registered HTTP selection")
+    def test_result_documentation_respects_selection(self):
+        @dataclass
+        class Receipt:
+            price: Price
+            internal: Annotated[str, "excluded metadata"]
+
+        def receipt() -> Annotated[Receipt, "Public receipt."]:
+            return Receipt(12.5, "excluded value")
+
+        group = hug.Group()
+        group.get("/receipt", include=["price"])(receipt)
+        op = group.openapi()["paths"]["/receipt"]["get"]
+        self.assertNotIn("excluded", json.dumps(op))
+        with hug.TestClient(group) as client:
+            self.assertEqual(client.get("/receipt").json(), {"price": 12.5})
+
+
+if __name__ == "__main__":
+    unittest.main()

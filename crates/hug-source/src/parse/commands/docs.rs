@@ -81,7 +81,6 @@ impl Prose {
     }
 
     pub(super) fn describe(mut self, report: &mut Value) -> Result<()> {
-        let fields = report["parameters"].as_array_mut().unwrap();
         self.help = self
             .help
             .split('\x0c')
@@ -89,6 +88,17 @@ impl Prose {
             .unwrap()
             .trim_end()
             .to_owned();
+        if let Some((body, result)) = self.help.split_once("\nReturns:\n") {
+            if let Some(text) =
+                super::super::prose::clean(result).filter(|_| result.trim().lines().count() == 1)
+            {
+                if report.get("return_description").is_none() {
+                    report["return_description"] = json!(text);
+                }
+                self.help = body.trim_end().to_owned();
+            }
+        }
+        let fields = report["parameters"].as_array_mut().unwrap();
         let mut lines = self.help.lines();
         let description = lines
             .by_ref()

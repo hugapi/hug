@@ -2097,10 +2097,13 @@ def _labels(
             label += f" / --null-{flag}"
         if isinstance(conversion, _Collection) and conversion.count:
             label += f" (exactly {conversion.count} values)"
-        help_text = option.help or (descriptions or {}).get(key, "")
+        shared = getattr(fields, "descriptions", {}).get(key, "")
+        help_text = option.help or shared or (descriptions or {}).get(key, "")
         # A final, standalone token opts in. No Python formatting or markup
         # interpretation of the value, even for Rich command descriptions.
-        show_default = help_text == "{default}" or help_text.endswith(" {default}")
+        show_default = (option.help or not shared) and (
+            help_text == "{default}" or help_text.endswith(" {default}")
+        )
         if show_default:
             help_text = help_text.removesuffix("{default}").rstrip()
         if isinstance(option, _Positional) and option.passthrough:
@@ -2237,6 +2240,10 @@ def _help(
     version = entry.command_version
     if entry.command_help is not None:
         doc = entry.command_help
+    else:
+        from hug._prose import cli_summary
+
+        doc = cli_summary(doc)
     doc, descriptions = _argument_help(doc.partition("\f")[0].rstrip(), fields)
     doc, epilog = _help_prose(
         doc, entry.command_epilog, markup, width, entry.command_reflow
@@ -2265,6 +2272,8 @@ def _help(
         _output(_help_layout.section("Arguments", positionals, markup))
     _print_options(width, flags, markup, completion=standalone)
     _print_panels(panels, markup)
+    if text := getattr(fields, "result_help", None):
+        _output(f"\nReturns: {text}")
     if epilog:
         _output("\n" + epilog)
     if entry is not None and (agree := stated(entry.function)[1]):

@@ -361,6 +361,8 @@ def _describe(fn, bridge, *, inputs=None, resource=False, prompt=False, dispatch
     operation = json.loads(_native.openapi_operation(plan, "post", "/", "{}", None))
     schema = operation["requestBody"]["content"]["application/json"]["schema"]
     _worker.describe_formats(plan[3], schema.get("properties", {}))
+    if result and (text := getattr(plan[3], "result_help", None)):
+        result = {**result, "description": text}
     if inputs is not None:
         for key, default in inputs["defaults"].items():
             if key in schema.get("required", ()):

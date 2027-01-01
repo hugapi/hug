@@ -261,7 +261,7 @@ class Command:
             )
             title, text = help_text.pop(name, (None, None))
             own = getattr(marker, "help", "")
-            if sum(map(bool, (text is not None, own, field.get("help")))) > 1:
+            if text is not None and own:
                 raise TypeError(f"{name}: declare help only once.")
             if title and getattr(marker, "group", ""):
                 raise TypeError(f"{name}: declare its section only once.")
@@ -293,9 +293,15 @@ class Command:
         if given:
             raise TypeError(f"Unknown parameters: {', '.join(given)}")
         first = described["inputs"][0]["name"] if described["inputs"] else None
+        from hug._prose import cli_summary
+
         plan = {
             "plan": _launch.PLAN,
-            "description": described["text"] if description is None else description,
+            "description": cli_summary(
+                described["text"], (field["name"] for field in described["inputs"])
+            )
+            if description is None
+            else description,
             "usage": usage if usage is None or isinstance(usage, str) else list(usage),
             "version": version,
             "abbreviate": abbreviate,

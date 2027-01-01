@@ -19,6 +19,7 @@ on:
       - setup.py
       - MANIFEST.in
       - examples/composed_calculator/**
+      - examples/shipping/file.py
       - examples/household_dial/**
 
 permissions:
@@ -51,6 +52,7 @@ jobs:
           python -m venv target/core-env
           target/core-env/bin/python -m pip install --no-index --find-links target/shared --pre hug
           target/core-env/bin/python -I packages/tests/test_core.py
+          target/core-env/bin/python -I packages/tests/test_prose.py
           target/core-env/bin/python -I packages/tests/test_progress.py
           target/core-env/bin/python -I packages/tests/test_records.py
           target/core-env/bin/python -I packages/tests/test_content.py
@@ -89,6 +91,8 @@ jobs:
             target/$name-env/bin/python -I packages/tests/test_declarations.py
           done
           target/http-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-cli
+          target/http-env/bin/python -m pip install --no-index --find-links target/shared --pre hug-tui
+          target/http-env/bin/python -I packages/tests/test_prose.py
           target/http-env/bin/python -I tests/corpus/run.py http-alone mcp-alone --rounds 150
           target/shared-env/bin/python -I tests/corpus/run.py --rounds 150
           python -m pip install mypy
