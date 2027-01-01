@@ -11,6 +11,15 @@ Ideally, within a virtual environment.
 
 Changelog
 =========
+### 2.7.4 - January 1, 2027
+- File responses now handle suffix ranges, clamp oversized endpoints to the last byte, and return HTTP 416 when a range starts past the end of a nonempty file (#945).
+- CLI commands accept mapping keys and required boolean arguments. Multiple-value options handle empty defaults and repeated arguments while preserving explicit scalar defaults such as `0` and `False` (#946).
+- `hug.static(cache=...)` now sends Cache-Control on successful file responses and respects explicit cache policies. Check your settings before upgrading. `cache=True` enables a public one-year lifetime (#947).
+- Chained routers preserve `parse_body=False`, `directives=False`, and `validate=False` until explicitly re-enabled (#948).
+- `allow_origins` now applies to the configured route. Applications that relied on one route enabling CORS for other routes should configure those routes explicitly or use `CORSMiddleware`. The wildcard `"*"` allows all origins. Generated OPTIONS responses select the requested method and version. Configure `methods` and `headers` for preflight requests as needed (#949).
+
+Thanks to @itzzdev09 for all five pull requests and their tests.
+
 ### 2.7.3 - December 28, 2026
 - HTTP service methods now forward URL parameters and honor the configured timeout. A per-call timeout takes precedence. Named fields such as `users/{id}` work alongside existing positional templates such as `users/{0[id]}`. Local service methods also forward URL parameters (#941).
 - Output format selection handles missing headers and media ranges such as `text/*`. A more specific media range determines the quality for that format, including explicit `q=0` exclusions. Missing Content-Type uses the configured fallback or returns 406 (#942).
