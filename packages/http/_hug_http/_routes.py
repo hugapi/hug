@@ -9,6 +9,7 @@ import hug
 from hug._check import _own
 from hug._formats import formats, projection, runtime_text
 from hug._group import _checks
+from hug._prose import without_help
 from hug._sensitive import _sensitive
 
 F = typing.TypeVar("F", bound=Callable[..., typing.Any])
@@ -242,11 +243,12 @@ class Operation:
         human = formats(self.function, "text", "http", self.groups)
         base = formats(self.function, "structured", "http", self.groups)
         self.runtime_text = lambda value: runtime_text(value, human, base)
+        declared = without_help(self.hint)
         self.human = (
             projection(self.hint, human)
             if self.hint is typing.Any
-            or isinstance(self.hint, type)
-            and human.get(self.hint) != base.get(self.hint)
+            or isinstance(declared, type)
+            and human.get(declared) != base.get(declared)
             else None
         )
         self.checks = [(check, _wanted(check)) for check in self.entry.requires]

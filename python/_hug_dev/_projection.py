@@ -42,7 +42,7 @@ def _selection(annotation, include):
 
     record = without_help(annotation)
     if get_origin(record) is list and len(get_args(record)) == 1:
-        record = get_args(record)[0]
+        record = without_help(get_args(record)[0])
     if is_model(record):
         names = public_fields(record)
     elif isinstance(record, type) and is_dataclass(record):

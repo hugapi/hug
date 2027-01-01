@@ -6,6 +6,7 @@ from contextvars import ContextVar
 
 from hug._formats import applies, formats, projection
 from hug._json_schema import result
+from hug._prose import without_help
 
 http_choice = ContextVar("http_choice", default=None)
 mcp_text = ContextVar("mcp_text", default=None)
@@ -23,11 +24,15 @@ def choices_for(fn, hint, binding, to, host, include=None, explicit=False):
     groups = getattr(binding, "format_groups", ())
     choices = formats(fn, to, host, groups)
     if explicit:
+        declared = without_help(hint)
         base = formats(fn, "structured", host, groups)
         if (
             choices == base
             or host == "http"
-            and (not isinstance(hint, type) or choices.get(hint) == base.get(hint))
+            and (
+                not isinstance(declared, type)
+                or choices.get(declared) == base.get(declared)
+            )
         ):
             return None
     semantic = host != "http" or to == "text"

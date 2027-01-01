@@ -259,7 +259,7 @@ def _responses(entry, op, result, annotation):
                 "schema": {"type": "string", "format": "binary"}
             }
         }
-    elif 300 <= status < 400 and result == {"type": "null"}:
+    elif 300 <= status < 400 and result.get("type") == "null":
         success.pop("content", None)
     from ._output_plan import offers_text
 

@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Annotated, Literal
@@ -273,6 +273,74 @@ class Prose(unittest.TestCase):
                 self.assertIn(weight, output)
                 self.assertIn(price, output)
 
+    @unittest.skipUnless(find_spec("_hug_http"), "needs hug-http")
+    def test_description_preserves_text_negotiation(self):
+        @dataclass
+        class Money:
+            cents: int
+
+        app = hug.Group()
+
+        @app.format(Money, to="text")
+        def display(value: Money) -> str:
+            return f"{value.cents} cents"
+
+        @app.get("/bill")
+        def bill() -> Annotated[Money, "Price."]:
+            return Money(35)
+
+        success = app.openapi()["paths"]["/bill"]["get"]["responses"]["200"]
+        self.assertIn("text/plain", success["content"])
+        self.assertEqual(success["description"], "Price.")
+        with hug.TestClient(app) as client:
+            reply = client.get("/bill", headers={"Accept": "text/plain"})
+            self.assertEqual(reply.content, b"35 cents")
+
+    @unittest.skipIf(hug._dev is None, "needs registered HTTP selection")
+    def test_documented_defaults_and_selected_items(self):
+        @dataclass
+        class Batch:
+            tags: Annotated[list[str], "Labels."] = field(default_factory=list)
+
+        @dataclass
+        class Stock:
+            count: int
+            editor: str
+
+        app = hug.Group()
+
+        @app.post("/stock", include=["count"])
+        def stock(data: Batch) -> list[Annotated[Stock, "Stock."]]:
+            return [Stock(len(data.tags), "internal")]
+
+        op = app.openapi()["paths"]["/stock"]["post"]
+        body = op["requestBody"]["content"]["application/json"]["schema"]
+        self.assertEqual(body["properties"]["tags"]["description"], "Labels.")
+        self.assertNotIn("editor", json.dumps(op))
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.post("/stock", json={}).json(), [{"count": 0}])
+
+    @unittest.skipIf(hug._dev is None, "needs response envelopes")
+    def test_redirect_description_has_no_body(self):
+        app = hug.Group()
+
+        @app.get("/old", status=307)
+        def moved() -> hug.Response[None]:
+            """Moved.
+
+            Returns:
+                New URL.
+            """
+            return hug.redirect("/new")
+
+        success = app.openapi()["paths"]["/old"]["get"]["responses"]["307"]
+        self.assertEqual(success["description"], "New URL.")
+        self.assertNotIn("content", success)
+        with hug.TestClient(app) as client:
+            reply = client.get("/old")
+            self.assertEqual(reply.status_code, 307)
+            self.assertEqual(reply.content, b"")
+
     @unittest.skipIf(hug._dev is None, "needs repeated row plans")
     def test_repeated_row_descriptions_keep_their_paths(self):
         @dataclass
@@ -281,7 +349,7 @@ class Prose(unittest.TestCase):
 
         @dataclass
         class Batch:
-            steps: list[Step]
+            steps: Annotated[list[Step], "Batch steps."]
 
         app = hug.Group()
 
@@ -292,7 +360,10 @@ class Prose(unittest.TestCase):
         body = app.openapi()["paths"]["/steps"]["post"]["requestBody"]
         fields = body["content"]["application/json"]["schema"]["properties"]
         self.assertNotIn("description", fields["label"])
-        for parent in (fields, fields["batch"]["properties"]):
+        nested = fields["batch"]["properties"]
+        self.assertEqual(nested["steps"]["description"], "Batch steps.")
+        self.assertNotIn("description", fields["steps"])
+        for parent in (fields, nested):
             label = parent["steps"]["items"]["properties"]["label"]
             self.assertEqual(label["description"], "Étiquette.")
 
